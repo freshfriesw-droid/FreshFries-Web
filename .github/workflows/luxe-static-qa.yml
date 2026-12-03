@@ -32,6 +32,15 @@ jobs:
         run: python scripts/luxe-burger-picker-qa.py
       - name: Verify A02 order draft cart and note preservation
         run: python scripts/a02-order-draft-qa.py
+      - name: Verify FF360 live center rendering and scope isolation (offline fixtures)
+        run: python scripts/ff360-center-qa.py
+      - name: Retain FF360 center evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ff360-center
+          path: ff360-center-evidence/
+          if-no-files-found: warn
       - name: Retain A02 cart evidence
         if: always()
         uses: actions/upload-artifact@v4

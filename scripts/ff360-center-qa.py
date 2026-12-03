@@ -1,0 +1,59 @@
+from pathlib import Path
+import ast,re,base64,json,copy,datetime,os,shutil
+from playwright.sync_api import sync_playwright
+root=Path(os.environ.get('FF_QA_ROOT',Path(__file__).resolve().parents[1])); wr=Path(os.environ.get('FF_QA_OUTPUT',root/'ff360-center-evidence'));wr.mkdir(parents=True,exist_ok=True); source=Path(os.environ.get('FF_QA_INDEX',root/'index.html'))
+fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a06-navigation-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+# Pin the actual tested HTML; external SDK/network deliberately blocked.
+def inline_host():
+ h=source.read_text(); deferred=[]
+ def script(m):
+  src=m.group(1)
+  if src.startswith('http'):return '<!-- external SDK omitted -->'
+  b=(root/src.split('?')[0]).read_text();assert not re.search(r'</script',b,re.I);deferred.append('<script>\n'+b+'\n</script>');return '<!-- deferred -->'
+ h=re.sub(r'<script[^>]*\bsrc="([^"]+)"[^>]*>\s*</script>',script,h,flags=re.I)
+ def link(m):
+  tag=m.group(0);src=m.group(1)
+  if 'rel="stylesheet"' in tag:return '<style>'+ (root/src.split('?')[0]).read_text()+'</style>'
+  return '<!-- offline link -->'
+ h=re.sub(r'<link[^>]*\bhref="([^"]+)"[^>]*>',link,h,flags=re.I)
+ h=h.replace('</body>','\n'.join(deferred)+'\n</body>');h=h.replace('./assets/ff-official-logo.png','data:image/png;base64,'+base64.b64encode((root/'assets/ff-official-logo.png').read_bytes()).decode())
+ stub="""<script>(()=>{for(const k of ['localStorage','sessionStorage']){const m=new Map();Object.defineProperty(window,k,{configurable:true,value:{getItem:x=>m.has(String(x))?m.get(String(x)):null,setItem:(x,v)=>m.set(String(x),String(v)),removeItem:x=>m.delete(String(x)),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}});}})();</script>"""
+ return h.replace('<head>','<head>'+stub,1)
+keys=['orders_today','late_today','completed_today','available_drivers']
+mods=['knowledge','operations','sales','cashboxes','accounting','inventory','human_resources','digital_menu','digital_management','governance','integration','reports']
+ints=['google_business','digital_menu','whatsapp_business','meta_social','github','canva','windsor','google_maps','google_analytics_search','google_workspace','google_cloud_services','telegram']
+def envelope(branch=None):
+ codes=['cairo','khamseen','sam_mall'] if branch is None else [{'b1':'cairo','b2':'sam_mall','b3':'khamseen'}[branch]]
+ branches=[dict(branch_code=c,metrics=dict(zip(keys,[3,1,2,1] if c=='cairo' else [0,0,0,0]))) for c in codes]
+ start=datetime.date(2026,11,28); audit=dict(source='ff_audit_log',timezone='Asia/Aden',scope='operating_branches_only',start=start.isoformat(),end=(start+datetime.timedelta(days=6)).isoformat(),days=[dict(calendar_date=(start+datetime.timedelta(days=i)).isoformat(),event_count=i) for i in range(7)]); health=dict(status='healthy',source_at='2026-12-03T23:00:00Z',checked_at='2026-12-03T23:05:00Z',option_count=30,sku_count=26,updated_items=0,unmapped_offers=0,job_active=True)
+ return dict(audit=audit,menu_sync=health,schema_version=1,source='A08',environment='development',timezone='Asia/Aden',mode='existing_read_only',business_day='2026-12-03',as_of='2026-12-03T23:00:00Z',branch_id=branch,branch_count=len(codes),branches=branches,totals={k:sum(b['metrics'][k] for b in branches) for k in keys},cards=[dict(metric_key=k,title_ar='مؤشر '+k,definition_ar='تعريف '+k,period_key='live' if k=='available_drivers' else 'business_day',definition_version=1) for k in keys],modules=[dict(module_key=k,title_ar=k,can_open=False) for k in mods],integrations=[dict(destination_key=k,title_ar=k,eligibility='approval_required' if k=='whatsapp_business' else 'verify_existing',gate_key='F1-OAUTH',can_open=False) for k in ints])
+checks=[]
+def ck(label,v):
+ checks.append((label,bool(v)));print('PASS' if v else 'FAIL',label,flush=True);assert v,label
+# Existing A08 cache lives inside a closure. Inject test-only hooks into the in-memory document, never production source.
+host=inline_host();anchor="let dailyKpi={key:'',request:0,last:0,pending:false,values:null,error:false};"
+assert host.count(anchor)==1
+host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
+with sync_playwright() as pw:
+ b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
+ for w in [390,1280]:
+  c=b.new_context(viewport={'width':w,'height':850},service_workers='block',reduced_motion='reduce');c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('data:') else r.abort());p=c.new_page();p.set_default_timeout(3500);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
+  home=p.locator('#ff360-primary');vals=home.locator('[data-ff360-live-metric] .ff360-value');
+  ck(f'{w} manager home four cards and 12 modules',home.is_visible() and vals.count()==4 and home.locator('[data-module]').count()==12)
+  ck(f'{w} no envelope means unknown not zero',vals.all_text_contents()==['—']*4)
+  def setval(v,branch=None,mode='valid'):
+   p.evaluate('([v,b,m])=>__qaCenterSet(v,b,m)',[v,branch,mode]);p.wait_for_timeout(100)
+  setval(envelope());ck(f'{w} global totals rendered',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} real source labels and date','A08' in home.locator('[data-ff360-live-status]').inner_text() and '2026-12-03' in home.locator('[data-ff360-live-status]').inner_text());ck(f'{w} definition tooltip',home.locator('[data-ff360-live-metric=late_today]').get_attribute('title')=='تعريف late_today')
+  setval(envelope('b2'),'b2');ck(f'{w} branch true zero distinct from missing',vals.all_text_contents()==['0']*4)
+  setval(envelope(),'b2');ck(f'{w} mismatched branch hidden',vals.all_text_contents()==['—']*4)
+  bad=envelope();bad['totals']['orders_today']=99;setval(bad);ck(f'{w} mismatched total rejected',vals.all_text_contents()==['—']*4)
+  bad=envelope();bad['branches'][0]['branch_code']='qa';setval(bad);ck(f'{w} QA branch rejected',vals.all_text_contents()==['—']*4)
+  setval(envelope(),None,'stale');ck(f'{w} stale cache rejected',vals.all_text_contents()==['—']*4)
+  setval(envelope(),None,'error');ck(f'{w} failed refresh hides cached values',vals.all_text_contents()==['—']*4)
+  setval(envelope(),None,'wrongkey');ck(f'{w} previous account scope rejected',vals.all_text_contents()==['—']*4)
+  setval(envelope());search=home.locator('input[type=search]');search.fill('التقارير');p.wait_for_timeout(100);ck(f'{w} search retains text across refresh',search.input_value()=='التقارير' and home.locator('[data-module=reports]').is_visible());search.fill('١٢٣');p.wait_for_timeout(100);ck(f'{w} scoped order search in Arabic digits',home.locator('[data-ff360-order-result="123"]').count()==1);setval(envelope('b2'),'b2');ck(f'{w} other branch order hidden',home.locator('[data-ff360-order-result]').count()==0);setval(envelope());ck(f'{w} order returns for authorized scope',home.locator('[data-ff360-order-result="123"]').count()==1);setval(envelope(),None,'stale');ck(f'{w} stale session removes order search results',home.locator('[data-ff360-order-result]').count()==0);setval(envelope());search.fill('123');home.locator('[data-ff360-order-result="123"]').click();p.wait_for_timeout(150);ck(f'{w} existing authorized order route',p.locator('#orderSearch').input_value()=='123' and p.locator('#staffOrders').is_visible());p.locator('#ff360-home-button').click();p.wait_for_timeout(100);setval(envelope());
+  home.locator('[data-module=integration]').click();p.wait_for_timeout(1100);setval(envelope());ck(f'{w} 12 live eligibility cards',home.locator('[data-ff360-destination]').count()==12 and 'يتطلب اعتمادًا محددًا' in home.locator('[data-ff360-destination=whatsapp_business]').inner_text());ck(f'{w} no misleading connected badge','ليست إثبات اتصال' in home.inner_text());ck(f'{w} audit seven days',home.locator('[data-ff360-audit] tbody tr').count()==7);ck(f'{w} sync health shows mapped scope','26 رمزًا / 30 خيارًا' in home.locator('[data-ff360-sync-health]').inner_text());bad=envelope();bad['audit']['days'][0]['event_count']=-1;bad['menu_sync']['status']='invented';setval(bad);ck(f'{w} invalid auxiliary results hidden',home.locator('[data-ff360-audit] tbody tr').count()==0 and 'غير متاحة' in home.locator('[data-ff360-sync-health]').inner_text());
+  p.locator('#ff360-home-button').click();p.wait_for_timeout(100);setval(envelope());ck(f'{w} back home values preserved',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} no overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  p.evaluate("()=>{data.role='customer_service';window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");p.wait_for_timeout(150);ck(f'{w} role change clears center',home.is_hidden() and home.locator('[data-ff360-live-metric]').count()==0);ck(f'{w} no unexpected JS errors',not errs);c.close()
+ b.close()
+print('SUMMARY',len(checks),'/',len(checks));(wr/'test-aux-results.json').write_text(json.dumps(checks,ensure_ascii=False))

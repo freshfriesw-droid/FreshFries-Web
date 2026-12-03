@@ -41,6 +41,11 @@ jobs:
             assert final.scheme=='https'
             assert final.hostname in ('freshfriesz.com','delivery.freshfriesz.com'), final.hostname
             print('HTTPS',path,'->',r.geturl(),flush=True)""".replace('\n    ','\n'))
+          # Allow bounded deployment propagation before exact-byte comparison.
+          # No relaxed hash checks, no accepted mismatches.
+          for old,new in (("for attempt in range(3):","for attempt in range(8):"),("if attempt==2:raise","if attempt==7:raise"),("sleep(10)","sleep(20)"),("  print('HTML source/root/index bytes and hashes:'","  normalized(remote); normalized(explicit)\n  print('HTML source/root/index bytes and hashes:'")):
+           assert src.count(old)==1
+           src=src.replace(old,new)
           src += """
           # PWA entry files are not script/href CSS references in the HTML.
           # Verify both ordinary requests and cache-busted requests exactly.

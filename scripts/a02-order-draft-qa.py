@@ -129,7 +129,11 @@ with sync_playwright() as pw:
         # Reject changed price and preserve draft. Re-open exact same route.
         before=draft.input_value();remote['options']['m2']['price']=1600
         if inline:page.evaluate("__remote.options.m2.price=1600")
-        page.locator('#ff360MainPicker').click();dialog.wait_for(state='visible');frame=page.frame_locator('#ff360PickerDialog iframe');frame.locator('#choose').click();frame.locator('#result').filter(has_text='false').wait_for()
+        page.locator('#ff360MainPicker').click();dialog.wait_for(state='visible');frame=page.frame_locator('#ff360PickerDialog iframe');frame.locator('#choose').wait_for()
+        # A delayed close event from the previous modal must not destroy the reopened picker.
+        dialog.evaluate("d=>d.dispatchEvent(new Event('close'))")
+        assert dialog.locator('iframe').count()==1
+        frame.locator('#choose').click();frame.locator('#result').filter(has_text='false').wait_for()
         assert draft.input_value()==before and page.evaluate('__qaWrites.length')==0
         dialog.get_by_role('button',name='إغلاق',exact=True).click();assert not errors,errors
         print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
