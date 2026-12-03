@@ -361,17 +361,24 @@ with sync_playwright() as playwright:
                   };
                 }""")
                 page.locator("#ffx-menu").click()
-                # FIX-03: administrative links live in a six-group, keyboard-accessible
-                # accordion. Verify opening, not just existence of a hidden DOM node.
+                # Decision 71: manager navigation groups are institutional modules.
+                # Empty modules are visible on the command center, not in the actionable drawer.
+                # Keep the accordion, per-device preferences and real route checks.
                 nav_groups = page.locator("#ffx-nav [data-ffx-group-toggle]")
-                page.locator("#ffx-nav [data-ffx-group-toggle=system]").wait_for(state="attached", timeout=20000)
-                assert nav_groups.count() == 6, nav_groups.count()
-                system_group = page.locator("#ffx-nav [data-ffx-group-toggle=system]")
+                page.locator("#ffx-nav [data-ffx-group-toggle=governance]").wait_for(state="attached", timeout=20000)
+                actual_groups = set(nav_groups.evaluate_all("els=>els.map(e=>e.dataset.ffxGroupToggle)"))
+                expected_groups = {"home", "operations", "sales", "cashboxes", "human_resources", "digital_menu", "digital_management", "reports", "integration", "governance"}
+                assert actual_groups == expected_groups, actual_groups
+                assert nav_groups.count() == len(expected_groups)
+                assert page.locator("#ff360-primary [data-module]").count() == 12
+                for route, group in (("orders", "operations"), ("new", "sales"), ("settlements", "cashboxes"), ("team", "human_resources"), ("catalog", "digital_menu"), ("reports", "reports"), ("studio", "governance"), ("data_center", "governance")):
+                    assert page.locator(f"#ffx-nav [data-ffx-group={group}] [data-key={route}]").count() == 1, (route, group)
+                system_group = page.locator("#ffx-nav [data-ffx-group-toggle=governance]")
                 assert system_group.get_attribute("aria-expanded") == "false"
                 search = page.locator("#ffx-nav-search")
                 mode = page.get_by_role("combobox", name="طريقة عرض القائمة")
                 mode.select_option("flat")
-                assert page.locator("#ffx-group-links-system").is_visible()
+                assert page.locator("#ffx-group-links-governance").is_visible()
                 # Crossing the breakpoint in the same session must load each device's preference.
                 for viewport_width, expected_mode in [(1024, "default"), (390, "flat")]:
                     page.set_viewport_size({"width": viewport_width, "height": 800})
@@ -382,9 +389,9 @@ with sync_playwright() as playwright:
                     if page.locator("#ffx-sidebar").is_hidden():
                         page.locator("#ffx-menu").click()
                     # Default inherits accordion; a stored flat selection must remain open.
-                    assert page.locator("#ffx-group-links-system").is_visible() == (expected_mode == "flat")
+                    assert page.locator("#ffx-group-links-governance").is_visible() == (expected_mode == "flat")
                 mode.select_option("accordion")
-                assert page.locator("#ffx-group-links-system").is_hidden()
+                assert page.locator("#ffx-group-links-governance").is_hidden()
                 page.evaluate("""() => {
                   document.getElementById('staffView').classList.remove('hidden');
                   document.getElementById('staffAdminCard').hidden=false;
@@ -674,7 +681,7 @@ with sync_playwright() as playwright:
                 system_group.focus()
                 page.keyboard.press("Enter")
                 assert system_group.get_attribute("aria-expanded") == "true"
-                assert page.locator("#ffx-group-links-system").is_visible()
+                assert page.locator("#ffx-group-links-governance").is_visible()
                 entry = page.locator("#ffx-nav [data-key=data_center]")
                 entry.click()
                 dialog = page.locator("#ff62DataCenter")
