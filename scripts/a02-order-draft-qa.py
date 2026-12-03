@@ -1,70 +1,138 @@
-"""A02 regression on actual application, offline Chrome. No real orders or accounts."""
+"""A02: real application parser/cart callbacks and decision-71 official picker.
+All identities, prices and cross-origin responses are test fixtures. No live writes.
+CI exercises browser-native cross-origin messages; FF_QA_INLINE supports isolated
+local browsers without loopback/network access and labels the simulated origin.
+"""
+import base64
+import copy
+import datetime
+import json
+import os
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright
 
-root=Path(__file__).resolve().parents[1]
-out=root/"a02-evidence";out.mkdir(exist_ok=True)
-server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=root))
-Thread(target=server.serve_forever,daemon=True).start()
-origin=f"http://127.0.0.1:{server.server_port}/"
-fixture="""async () => {
- document.body.dataset.access='staff';
- document.body.classList.remove('ff-booting');
- document.getElementById('loginOverlay').classList.add('hidden');
- user={id:'a02-fixture'};
+root = Path(os.environ.get('FF_QA_ROOT', Path(__file__).resolve().parents[1]))
+inline = os.environ.get('FF_QA_INLINE') == '1'
+source = Path(os.environ.get('FF_QA_INDEX', root/'index.html'))
+out = root/'a02-evidence'; out.mkdir(exist_ok=True)
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=root))
+Thread(target=server.serve_forever, daemon=True).start()
+origin = f'http://127.0.0.1:{server.server_port}/'
+menu_url = 'https://menu.freshfriesz.com/?ff360=items'
+api_url = 'https://bnlwciukxfpsmdbjhclr.supabase.co/rest/v1/rpc/ff_public_menu_live'
+rows = [
+    dict(id='chicken', name='تشكن فرايز', price=1500, active=True, parser_aliases=['تشكن'], ff360_sku='FF-MN-002', ff360_options=['m2']),
+    dict(id='burger', name='سماش برجر دبل أسمر', price=2000, active=True, parser_aliases=['برجر اسمر دبل'], ff360_sku='FF-BG-004', ff360_options=['b4']),
+    dict(id='fries-addon', name='إكسترا فرايز', price=500, active=True, parser_aliases=[], ff360_sku='FF-ADD-002', ff360_options=['a2']),
+]
+# Minimal controlled fixture with V14 shape; unused options are not real catalog data.
+options = {f'x{i}': dict(sku=f'FIXTURE-{i}', price=1, available=False, requiresMeal=False, name=f'fixture {i}', linkAddonIds=[]) for i in range(27)}
+options.update(m2=dict(sku='FF-MN-002', price=1500, available=True, requiresMeal=False, name='تشكن فرايز', linkAddonIds=[]), b4=dict(sku='FF-BG-004', price=2000, available=True, requiresMeal=False, name='سماش برجر دبل أسمر', linkAddonIds=[]), a2=dict(sku='FF-ADD-002', price=500, available=True, requiresMeal=True, name='إكسترا فرايز', linkAddonIds=['extra_fries']))
+catalog = dict(version='V14', options=options, rules={'m2':[{'addonId':'extra_fries','maxPerUnit':1}]}, addonSkus={'extra_fries':'FF-ADD-002'}, onionOptions=['بصل عادي','بصل مكرمل'], offers=[], allergyStatus='hidden')
+message = dict(type='ff360:selection', version='V14', lines=[dict(id='m2~1', option_id='m2', sku='FF-MN-002', quantity=1, unit_price=1500, onion=None, addons=[dict(id='extra_fries', sku='FF-ADD-002', quantity=1, unit_price=500)])], total=2000)
+fixture = """rows=>{
+ document.body.dataset.access='staff'; document.body.classList.remove('ff-booting');
+ document.getElementById('loginOverlay').classList.add('hidden'); user={id:'a02-fixture'};
  const branches=[{id:'fixture-cairo',name:'القاهرة',code:'cairo'}];
- const menu=[{id:'chicken',name:'تشكن فرايز',price:1500,active:true,parser_aliases:['تشكن']},{id:'burger',name:'سماش برجر دبل أسمر',price:2000,active:true,parser_aliases:['برجر اسمر دبل']}];
  data={role:'customer_service',branches,orders:[],drivers:[],offers:[]};
  selfPermissions={create_order:true,edit_order:true};
- rpc=async name=>name==='ff49_catalog'?menu:name==='ff_luxe_dispatch_preview'?{state:'waiting'}:[];
- ff49Catalog=menu;ff49CatalogActor=user.id;ff49CatalogAt=Date.now();
- draw();
- document.getElementById('staffView').classList.remove('hidden');
- document.getElementById('serviceOnly').classList.remove('hidden');
- document.getElementById('ffx-hero-new').click();
+ window.__qaWrites=[];
+ rpc=async(name,args)=>{if(name==='ff49_catalog')return structuredClone(rows);if(name==='ff_luxe_dispatch_preview')return {state:'waiting'};if(/submit|create.*order|create.*addition|burger_send/.test(name)){__qaWrites.push(name);throw Error('QA writes forbidden');}return [];};
+ ff49Catalog=rows;ff49CatalogActor=user.id;ff49CatalogAt=Date.now();draw();
+ document.getElementById('staffView').classList.remove('hidden'); document.getElementById('serviceOnly').classList.remove('hidden');
+ document.getElementById('ffx-hero-new').click();document.getElementById('newBranch').value='fixture-cairo';
+ window.dispatchEvent(new Event('ff-assembly-snapshot-success'));
 }"""
+
+def child_html(simulated=False):
+    # Fixed origin handshake for CI; offline mode uses explicit synthetic MessageEvent.
+    send = "m=>parent.dispatchEvent(new MessageEvent('message',{origin:'https://menu.freshfriesz.com',source:window,data:m}))" if simulated else 'm=>parent.postMessage(m,'+json.dumps(origin.rstrip('/'))+')'
+    child = '''<!doctype html><meta charset="utf-8"><button id="choose" disabled>اعتماد اختيار الاختبار</button><p id="result"></p><script>
+ const send=SEND, selection=SELECTION; let context=null;
+ window.addEventListener('message',e=>{if(e.source!==parent||e.origin!==PARENT)return;
+ if(e.data?.type==='ff360:context'){context=e.data;document.querySelector('#choose').disabled=false;}
+ if(e.data?.type==='ff360:result')document.querySelector('#result').textContent=String(e.data.ok);});
+ document.querySelector('#choose').onclick=()=>send({...selection,nonce:context.nonce,branch:context.branch});
+ send({type:'ff360:ready',version:'V14'});
+ </script>'''.replace('SEND',send).replace('SELECTION',json.dumps(message,ensure_ascii=False)).replace('PARENT',json.dumps('https://freshfriesz.com' if simulated else origin.rstrip('/')))
+    if simulated:
+        child=child.replace('<script>',"<script>window.postMessage=(m,o)=>window.dispatchEvent(new MessageEvent('message',{origin:'https://freshfriesz.com',source:parent,data:m}));",1)
+    return child
+
+def inline_host():
+    h=source.read_text();deferred=[]
+    def script(m):
+        src=m.group(1)
+        if src.startswith('http'): return '<!-- external SDK omitted in fixture -->'
+        b=(root/src.split('?')[0]).read_text();assert not re.search(r'</script',b,re.I)
+        deferred.append('<script>\n'+b+'\n</script>');return '<!-- deferred -->'
+    h=re.sub(r'<script[^>]*\bsrc="([^"]+)"[^>]*>\s*</script>',script,h,flags=re.I)
+    def link(m):
+        if 'rel="stylesheet"' in m.group(0):return '<style>'+(root/m.group(1).split('?')[0]).read_text()+'</style>'
+        return '<!-- fixture link -->'
+    h=re.sub(r'<link[^>]*\bhref="([^"]+)"[^>]*>',link,h,flags=re.I)
+    h=h.replace('</body>','\n'.join(deferred)+'\n</body>')
+    h=h.replace('./assets/ff-official-logo.png','data:image/png;base64,'+base64.b64encode((root/'assets/ff-official-logo.png').read_bytes()).decode())
+    stub='''<script>(()=>{for(const k of ['localStorage','sessionStorage']){const m=new Map();Object.defineProperty(window,k,{configurable:true,value:{getItem:x=>m.has(String(x))?m.get(String(x)):null,setItem:(x,v)=>m.set(String(x),String(v)),removeItem:x=>m.delete(String(x)),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}});}window.__remote=CATALOG;window.fetch=async()=>{const c=structuredClone(__remote);c.serverNow=new Date().toISOString();return {ok:true,status:200,json:async()=>c}};window.__child=CHILD;const d=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'src');Object.defineProperty(HTMLIFrameElement.prototype,'src',{configurable:true,get:d.get,set(v){if(String(v)===MENU&&this.closest('#ff360PickerDialog'))this.srcdoc=__child;else d.set.call(this,v)}});})();</script>'''
+    for a,b in [('CATALOG',json.dumps(catalog,ensure_ascii=False)),('CHILD',json.dumps(child_html(True),ensure_ascii=False).replace('</','<\\/')),('MENU',json.dumps(menu_url))]:stub=stub.replace(a,b)
+    return h.replace('<head>','<head>'+stub,1)
+
 with sync_playwright() as pw:
- browser=pw.chromium.launch(channel="chrome")
- for width in (390,1280):
-  ctx=browser.new_context(viewport={"width":width,"height":900},is_mobile=width<850,service_workers="block")
-  ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin) else route.abort())
-  page=ctx.new_page()
-  page.on("pageerror",lambda error:print("PAGE ERROR:",error,flush=True))
-  page.goto(origin)
-  page.wait_for_function("typeof window.ffLuxeOrderText?.appendText==='function'")
-  page.evaluate(fixture)
-  # Activate actual menu action rather than duplicating its implementation.
-  page.locator("#ffbTabMenu").evaluate("""b=>{
-    const parents=[];for(let n=b;n;n=n.parentElement)parents.push(n);
-    for(const n of parents.reverse()){
-      if(n.matches("details"))n.open=true;
-      if(n.matches(".ff-menu-closed,.ffl-collapsed"))n.querySelector(":scope > .ff-menu-toggle[aria-expanded=false],:scope > .ffl-fold-toggle[aria-expanded=false]")?.click();
-    }b.click();
-  }""")
-  page.wait_for_function("document.querySelectorAll('#ffbMenuGrid .ffb-v2-item').length===2")
-  draft=page.locator("#newItems")
-  raw="١ تشكن بدون شطّة | 1200\n2 برجر اسمر دبل\nملاحظة: اتصل بالعميل"
-  draft.evaluate("(el,raw)=>{el.value=raw;el.dispatchEvent(new Event('input',{bubbles:true}))}",raw)
-  print("A02 cart diagnostics:",page.evaluate("""()=>({actor:user?.id, catalog:ff49Catalog.length, parsed:window.ffLuxeOrderText.itemRows(document.querySelector("#newItems")),cart:document.querySelector("#ffbCart").textContent,ancestors:(()=>{const a=[];for(let n=document.querySelector("#ffbCart");n;n=n.parentElement)a.push({id:n.id,cls:n.className,display:getComputedStyle(n).display,hidden:n.hidden});return a})()})"""),flush=True)
-  page.locator("#ffbCart").get_by_role("button",name="زيادة تشكن فرايز",exact=True).click(timeout=10000)
-  assert draft.input_value()=="2 تشكن بدون شطّة | 1200\n2 برجر اسمر دبل\nملاحظة: اتصل بالعميل"
-  page.locator("#ffbMenuGrid .ffb-v2-item").filter(has_text="تشكن فرايز").click()
-  assert draft.input_value().endswith("1 تشكن فرايز")
-  page.locator("#ffbUndoCart").evaluate("(b)=>b.click()")
-  assert not draft.input_value().endswith("1 تشكن فرايز")
-  page.locator("#ffbCart").get_by_role("button",name="تقليل تشكن فرايز",exact=True).evaluate("(b)=>b.click()")
-  page.locator("#ffbCart").get_by_role("button",name="تقليل تشكن فرايز",exact=True).evaluate("(b)=>b.click()")
-  assert draft.input_value()=="2 برجر اسمر دبل\nملاحظة: اتصل بالعميل"
-  page.locator("#ffbUndoCart").evaluate("(b)=>b.click()")
-  assert "بدون شطّة | 1200" in draft.input_value()
-  # Changing a separate draft invalidates the previous undo operation.
-  draft.evaluate("(el)=>{el.value+='\\nملاحظة: جديدة';el.dispatchEvent(new Event('input',{bubbles:true}))}")
-  assert page.locator("#ffbUndoCart").count()==0
-  page.locator("#ffbCart").screenshot(path=out/f"cart-{width}.png")
-  print(f"PASS A02 actual cart DOM callbacks at {width}px: notes, price, add, decrement, delete, undo, stale undo")
-  ctx.close()
- browser.close()
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox']) if inline else pw.chromium.launch(channel='chrome')
+    for width in (390,1280):
+        remote=copy.deepcopy(catalog)
+        ctx=browser.new_context(viewport={'width':width,'height':900},is_mobile=width<850,service_workers='block')
+        def route(r):
+            if inline:return r.abort()
+            if r.request.url.startswith(origin):return r.continue_()
+            if r.request.url==menu_url:return r.fulfill(status=200,content_type='text/html; charset=utf-8',body=child_html())
+            if r.request.url==api_url:
+                headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'apikey,content-type'}
+                if r.request.method=='OPTIONS':return r.fulfill(status=204,headers=headers)
+                body=copy.deepcopy(remote);body['serverNow']=datetime.datetime.now(datetime.timezone.utc).isoformat()
+                return r.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(body,ensure_ascii=False))
+            return r.abort()
+        ctx.route('**/*',route);page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+        page.set_default_timeout(12000)
+        if inline: page.set_content(inline_host(),wait_until='load',timeout=30000)
+        else: page.goto(origin)
+        page.wait_for_function("typeof window.ffLuxeOrderText?.appendText==='function' && typeof window.ff360OfficialMenu?.convert==='function'")
+        page.evaluate(fixture,rows)
+        page.locator('#ffbTabMenu').evaluate('''b=>{const parents=[];for(let n=b;n;n=n.parentElement)parents.push(n);for(const n of parents.reverse()){if(n.matches('details'))n.open=true;if(n.matches('.ff-menu-closed,.ffl-collapsed'))n.querySelector(':scope > .ff-menu-toggle[aria-expanded=false],:scope > .ffl-fold-toggle[aria-expanded=false]')?.click();}b.click()}''')
+        page.locator('#ff360MainPicker').wait_for(state='visible')
+        assert page.locator('#ffbMenuGrid').is_hidden(), 'legacy picker must not be accessible'
+        draft=page.locator('#newItems')
+        raw='١ تشكن بدون شطّة | 1200\n2 برجر اسمر دبل\nملاحظة: اتصل بالعميل'
+        draft.evaluate('(el,raw)=>{el.value=raw;el.dispatchEvent(new Event("input",{bubbles:true}))}',raw)
+        plus=page.locator('#ffbCart').get_by_role('button',name='زيادة تشكن فرايز',exact=True)
+        minus=page.locator('#ffbCart').get_by_role('button',name='تقليل تشكن فرايز',exact=True)
+        plus.click(); assert draft.input_value()=='2 تشكن بدون شطّة | 1200\n2 برجر اسمر دبل\nملاحظة: اتصل بالعميل'
+        page.locator('#ffbUndoCart').evaluate('(b)=>b.click()');assert draft.input_value()==raw
+        plus.click();minus.evaluate('(b)=>b.click()');minus.evaluate('(b)=>b.click()');assert draft.input_value()=='2 برجر اسمر دبل\nملاحظة: اتصل بالعميل'
+        page.locator('#ffbUndoCart').evaluate('(b)=>b.click()');assert 'بدون شطّة | 1200' in draft.input_value()
+        draft.evaluate('(el)=>{el.value+="\\nملاحظة: جديدة";el.dispatchEvent(new Event("input",{bubbles:true}))}');assert page.locator('#ffbUndoCart').count()==0
+        page.locator('#ffbCart').screenshot(path=out/f'cart-{width}.png')
+        # Real current launcher, real host protocol, no mutation RPC. Retain non-item notes.
+        draft.evaluate('(el)=>{el.value="ملاحظة: اختبار";el.dispatchEvent(new Event("input",{bubbles:true}))}')
+        page.locator('#ff360MainPicker').click(); dialog=page.locator('#ff360PickerDialog');dialog.wait_for(state='visible')
+        pick=page.frame_locator('#ff360PickerDialog iframe').locator('#choose');pick.wait_for();page.wait_for_function("document.getElementById('ff360PickerDialog').open")
+        pick.click();page.wait_for_function("document.getElementById('newItems').value.includes('إكسترا فرايز')")
+        parsed=page.evaluate("ff49ParseItemsAndNotes(document.querySelector('#newItems').value)");assert not parsed['errors']
+        assert len(parsed['items'])==2 and sum(i['qty']*i['price'] for i in parsed['items'])==2000
+        assert 'وجبة مرتبطة' in parsed['items'][0]['item_notes'] and 'إضافة مرتبطة' in parsed['items'][1]['item_notes']
+        assert 'ملاحظة: اختبار' in draft.input_value();dialog.wait_for(state='hidden')
+        assert page.evaluate('__qaWrites.length')==0
+        # Reject changed price and preserve draft. Re-open exact same route.
+        before=draft.input_value();remote['options']['m2']['price']=1600
+        if inline:page.evaluate("__remote.options.m2.price=1600")
+        page.locator('#ff360MainPicker').click();dialog.wait_for(state='visible');frame=page.frame_locator('#ff360PickerDialog iframe');frame.locator('#choose').click();frame.locator('#result').filter(has_text='false').wait_for()
+        assert draft.input_value()==before and page.evaluate('__qaWrites.length')==0
+        dialog.get_by_role('button',name='إغلاق',exact=True).click();assert not errors,errors
+        print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
+        ctx.close()
+    browser.close()
 server.shutdown()
