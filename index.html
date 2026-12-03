@@ -5755,24 +5755,24 @@ function convert(message,c,rows,scope,reference){
    // Burger kitchen has no pricing transaction. Its existing RPC allows one row per burger ID;
    // all linked additions are retained as explicit preparation notes, never extra charged rows.
    if(scope==='burger')adds.push({name:opts[0][1].name,qty:a.quantity,price:a.unit_price});
-   else{const item=mapped(a.sku,[opts[0][0]],a.unit_price);adds.push({id:item.id,name:item.name,qty:a.quantity,price:a.unit_price,item_notes:'إضافة مرتبطة '+ref});}
+   else{const item=mapped(a.sku,[opts[0][0]],a.unit_price);adds.push({id:item.id,name:item.name,qty:a.quantity,price:a.unit_price,item_notes:'إضافة مرتبطة '+ref,ff360_option_id:opts[0][0],ff360_sku:a.sku,ff360_ref:ref,ff360_addon_id:a.id});}
    total+=a.quantity*a.unit_price;
   }
   if(scope==='burger'){
-   const key=main.id,description=[notes,...adds.map(x=>x.name+'×'+x.qty)].filter(Boolean).join('؛ '),v=burgerItems.get(key)||{id:key,name:main.name,qty:0,groups:new Map()};
+   const key=main.id,description=[notes,...adds.map(x=>x.name+'×'+x.qty)].filter(Boolean).join('؛ '),v=burgerItems.get(key)||{id:key,name:main.name,qty:0,groups:new Map(),ff360_option_id:l.option_id,ff360_sku:l.sku};
    v.qty+=l.quantity;v.groups.set(description,(v.groups.get(description)||0)+l.quantity);burgerItems.set(key,v);
   }else{
    if(adds.length)notes=[notes,'وجبة مرتبطة '+ref].filter(Boolean).join('؛ ');
-   result.push({id:main.id,name:main.name,qty:l.quantity,price:l.unit_price,item_notes:notes});result.push(...adds);
+   result.push({id:main.id,name:main.name,qty:l.quantity,price:l.unit_price,item_notes:notes,ff360_option_id:l.option_id,ff360_sku:l.sku,...(adds.length?{ff360_ref:ref}:{})});result.push(...adds);
   }
  }
  if(total!==message.total||!money(total))fail('الإجمالي لا يطابق المنيو المركزي');
  if(scope==='burger'){
-  const items=[...burgerItems.values()].map(v=>({id:v.id,name:v.name,qty:v.qty,item_notes:[...v.groups].map(([description,n])=>n+'× '+description).join(' / ')}));
+  const items=[...burgerItems.values()].map(v=>({id:v.id,name:v.name,qty:v.qty,item_notes:[...v.groups].map(([description,n])=>n+'× '+description).join(' / '),ff360_option_id:v.ff360_option_id,ff360_sku:v.ff360_sku}));
   if(items.some(x=>x.qty>99||x.item_notes.length>300||!textSafe(x.item_notes)))fail('تفاصيل البرجر تتجاوز سعة أمر المطبخ؛ قسّم الاختيار');return {items,total};
  }
  // Group plain items and identical onion choices, while retaining references for customized meals.
- const grouped=new Map();for(const l of result){const key=JSON.stringify([l.id,l.name,l.price,l.item_notes]);const old=grouped.get(key);if(old&&old.qty+l.qty<=100)old.qty+=l.qty;else grouped.set(old?key+'|'+grouped.size:key,{...l});}
+ const grouped=new Map();for(const l of result){const key=JSON.stringify([l.id,l.name,l.price,l.item_notes,l.ff360_option_id,l.ff360_addon_id||'']);const old=grouped.get(key);if(old&&old.qty+l.qty<=100)old.qty+=l.qty;else grouped.set(old?key+'|'+grouped.size:key,{...l});}
  const items=[...grouped.values()];if(items.length>50||items.some(x=>!qty(x.qty)||!textSafe(x.item_notes)||x.item_notes.length>300))fail('تجاوزت الأصناف سعة الطلب أو طول ملاحظات الأصناف');return {items,total};
 }
 function linesFor(items){return items.map(x=>`${x.qty} ${x.name}${x.item_notes?' '+x.item_notes:''} | ${x.price}`).join('\n')}
@@ -5847,7 +5847,16 @@ async function recheck(d,id){
  const a=id==='burger'?null:$(id);if(!same(d.context,context(a,id==='burger'))||d.text!==(id==='burger'?burgerSnapshot():a?.value))fail('تغيرت المسودة المعتمدة؛ أعد اختيار الأصناف من المنيو الرسمي');
  const [catalog,rows]=await Promise.all([readSource(),rpc(id==='burger'?'ff_burger_menu':'ff49_catalog')]);
  if(!same(d.context,context(a,id==='burger'))||d.text!==(id==='burger'?burgerSnapshot():a?.value))fail('تغيرت المسودة أثناء التحقق');
- for(const batch of id==='burger'?[d]:d.batches){const selected=convert(batch.message,catalog,rows,d.context.scope,batch.reference);if(!same(id==='burger'?selected.items:normalizedItems(selected.items),batch.selected))fail('تغيرت الأسعار أو قواعد المنيو؛ أعد اختيار الأصناف');}
+ const checked=[];for(const batch of id==='burger'?[d]:d.batches){const selected=convert(batch.message,catalog,rows,d.context.scope,batch.reference);if(!same(id==='burger'?selected.items:normalizedItems(selected.items),batch.selected))fail('تغيرت الأسعار أو قواعد المنيو؛ أعد اختيار الأصناف');checked.push(...selected.items);}
+ return checked;
+}
+// Mark only the canonical rows verified in this draft. Existing manual rows retain their legacy path.
+function tagRows(items,checked,burger=false){
+ if(!Array.isArray(items)||!Array.isArray(checked)||!checked.length)fail('تعذر إثبات الأصناف الرسمية');
+ const key=x=>burger?JSON.stringify([String(x.id),Number(x.qty),String(x.item_notes||'')]):JSON.stringify(normalizedItems([x])[0]);
+ const tagged=items.map(x=>({...x})),used=new Set();
+ for(const row of checked){const i=tagged.findIndex((x,n)=>!used.has(n)&&key(x)===key(row));if(i<0||!row.ff360_option_id||!row.ff360_sku)fail('لم تتطابق أسطر المنيو مع المسودة');used.add(i);for(const k of ['ff360_option_id','ff360_sku','ff360_ref','ff360_addon_id'])if(row[k]!=null)tagged[i][k]=row[k];}
+ return tagged;
 }
 // Guard the existing RPCs, without changing their payload format, roles or idempotency keys.
 // This is a UI integrity check, not a replacement for database authorization.
@@ -5857,11 +5866,13 @@ function installRpcGuard(){
   let id=null,items=null;
   if(name==='ff27_submit'&&args.p_kind==='delivery'){id='newItems';items=args.p_input?.p_items;}
   else if(name==='ff27_submit'&&args.p_kind==='reservation'){id='ff49ReserveItems';items=args.p_input?.p_items;}
+  else if(name==='ff49_create_reservation'){id='ff49ReserveItems';items=args.p_items;}
+  else if(name==='ff62_create_pinned_order'){id='newItems';items=args.p_items;}
   else if(name==='ff50_change_request'){id='ff50RequestItems';items=args.p_items;}
-  else if(name==='ff52_regular_addition_create'){id='additionItemsInput';items=args.p_items;}
+  else if(name==='ff52_regular_addition_create'||name==='ff38_create_order_addition'){id='additionItemsInput';items=args.p_items;}
   else if(name==='ff52_late_addition_create'){id='ff52LateItems';items=args.p_items;}
   else if(name==='ff_burger_send'){id='burger';items=args.p_items;}
-  const d=id&&currentDraft(id);if(d){await recheck(d,id);if(id==='burger'){const sorted=x=>x?.map(v=>({id:v.id,qty:v.qty,item_notes:v.item_notes||''})).sort((a,b)=>a.id.localeCompare(b.id));if(!same(sorted(items),sorted(d.selected)))fail('تغير أمر البرجر بعد الاختيار');}else if(!Array.isArray(items)||!same(normalizedItems(items),d.items))fail('تغيرت الأصناف بعد الاعتماد؛ أعد المعاينة');}
+  const d=id&&currentDraft(id);if(d){const checked=await recheck(d,id);if(id==='burger'){const sorted=x=>x?.map(v=>({id:v.id,qty:v.qty,item_notes:v.item_notes||''})).sort((a,b)=>a.id.localeCompare(b.id));if(!same(sorted(items),sorted(d.selected)))fail('تغير أمر البرجر بعد الاختيار');}else if(!Array.isArray(items)||!same(normalizedItems(items),d.items))fail('تغيرت الأصناف بعد الاعتماد؛ أعد المعاينة');const tagged=tagRows(items,checked,id==='burger');args=name==='ff27_submit'?{...args,p_input:{...args.p_input,p_items:tagged}}:{...args,p_items:tagged};}
   const result=await original(name,args);if(d&&imported.get(id)===d)imported.delete(id);return result;
  };wrapped.ff360Guard=true;rpc=wrapped;
 }
@@ -5883,7 +5894,7 @@ window.addEventListener('ff-luxe-session-reset',()=>{closePicker();imported.clea
 function start(){scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});installRpcGuard();window.addEventListener('ff-assembly-snapshot-success',installRpcGuard);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 // Expose a pure read-only converter for reproducible tests, not a mutation bypass.
-window.ff360OfficialMenu=Object.freeze({convert,linesFor});
+window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
 })();
 
 </script></body></html>
