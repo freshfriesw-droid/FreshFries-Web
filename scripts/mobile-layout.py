@@ -367,12 +367,16 @@ with sync_playwright() as playwright:
                 nav_groups = page.locator("#ffx-nav [data-ffx-group-toggle]")
                 page.locator("#ffx-nav [data-ffx-group-toggle=governance]").wait_for(state="attached", timeout=20000)
                 actual_groups = set(nav_groups.evaluate_all("els=>els.map(e=>e.dataset.ffxGroupToggle)"))
-                expected_groups = {"home", "operations", "sales", "cashboxes", "human_resources", "digital_menu", "digital_management", "reports", "integration", "governance"}
+                # This particular fixture has no visible settlements, catalog or diagnostics launcher.
+                # Those modules remain in the 12-card directory, but the drawer must not bypass its gates.
+                expected_groups = {"home", "operations", "sales", "human_resources", "digital_management", "reports", "governance"}
                 assert actual_groups == expected_groups, actual_groups
                 assert nav_groups.count() == len(expected_groups)
                 assert page.locator("#ff360-primary [data-module]").count() == 12
-                for route, group in (("orders", "operations"), ("new", "sales"), ("settlements", "cashboxes"), ("team", "human_resources"), ("catalog", "digital_menu"), ("reports", "reports"), ("studio", "governance"), ("data_center", "governance")):
+                for route, group in (("orders", "operations"), ("new", "sales"), ("team", "human_resources"), ("reports", "reports"), ("studio", "governance"), ("data_center", "governance")):
                     assert page.locator(f"#ffx-nav [data-ffx-group={group}] [data-key={route}]").count() == 1, (route, group)
+                for gated in ("settlements", "catalog", "diagnostics"):
+                    assert page.locator(f"#ffx-nav [data-key={gated}]").count() == 0, gated
                 system_group = page.locator("#ffx-nav [data-ffx-group-toggle=governance]")
                 assert system_group.get_attribute("aria-expanded") == "false"
                 search = page.locator("#ffx-nav-search")
