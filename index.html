@@ -492,6 +492,16 @@ body.ffx-menu-open .ffx-screen-dimmer{display:block!important}
 .ff360-header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:var(--ff-p2-space-3,12px);background:#1b1b1b;color:#fff;padding:12px 20px;flex-wrap:wrap}.ff360-brand,.ff360-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ff360-brand strong{direction:ltr;font-size:14px}.ff360-logo{width:46px;height:46px;object-fit:contain}.ff360-btn{border:1px solid var(--ffx-line,#ddd);color:var(--ffx-ink,#222);background:var(--ffx-surface,#fff);border-radius:var(--ff-p2-radius-button,9px);padding:8px 14px;min-height:var(--ff-p2-touch,44px);cursor:pointer}.ff360-header .ff360-btn{color:#fff;background:#303030;border-color:#626262}.ff360-shell .ff360-btn:disabled{opacity:1;color:var(--ffx-muted,#666);background:var(--ffb-soft,#eee);cursor:not-allowed}.ff360-primary{background:#b91c2c;color:#fff;border-color:#b91c2c}.ff360-body{padding:clamp(14px,3vw,32px);display:grid;gap:16px}.ff360-shell h1{font-size:clamp(22px,3vw,32px);font-weight:900;line-height:1.4}.ff360-shell h2{font-size:18px}.ff360-shell h3{font-size:15px;overflow-wrap:anywhere}.ff360-muted{color:var(--ffx-muted,#666);font-size:13px}.ff360-notice{border-inline-start:3px solid var(--ffx-red,#b91c2c);padding:10px;background:var(--ffx-surface,#fff);border-radius:8px;font-size:13px}.ff360-kpis,.ff360-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ff-p2-space-3,12px)}.ff360-kpi,.ff360-module{border:1px solid var(--ffx-line,#ddd);background:var(--ffx-surface,#fff);border-radius:var(--ff-p2-radius-card,14px);box-shadow:var(--ffx-shadow,0 3px 14px #0001);padding:16px;min-width:0;display:flex;flex-direction:column;gap:7px}.ff360-shell[data-theme=dark] .ff360-kpi,.ff360-shell[data-theme=dark] .ff360-module,.ff360-shell[data-theme=dark] .ff360-notice,.ff360-shell[data-theme=dark] .ff360-integration{background:var(--ffx-surface,#222);color:var(--ffx-ink,#eee);border-color:var(--ffx-line,#444)}.ff360-value{font-size:32px;line-height:1.35;display:block}.ff360-toolbar,.ff360-module-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.ff360-search{width:min(100%,300px);min-height:var(--ff-p2-touch,44px);border:1px solid var(--ffx-line,#ddd);background:var(--ffx-surface,#fff);color:var(--ffx-ink,#222);border-radius:var(--ff-p2-radius-control,10px);padding:8px 12px}.ff360-symbol{color:var(--ffx-red,#b91c2c);font-size:24px}.ff360-state{font-size:12px;color:var(--ffx-muted,#666);overflow-wrap:anywhere}.ff360-module .ff360-btn{margin-top:auto}.ff360-integration{border:1px solid var(--ffx-line,#ddd);padding:12px;border-radius:var(--ff-p2-radius-card,14px);background:var(--ffx-surface,#fff)}.ff360-integration summary{cursor:pointer;min-height:44px;font-weight:700}.ff360-integration[open] .ff360-grid{margin-top:12px}.ff360-footer{margin:0;text-align:right}
 @media(max-width:1000px){.ff360-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:700px){.ff360-shell{max-width:98vw;width:98vw;max-height:96dvh}.ff360-grid,.ff360-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ff360-header{padding:10px;gap:8px;position:relative}.ff360-header .ff360-btn{font-size:12px;padding:7px 8px}.ff360-module,.ff360-kpi{padding:10px}.ff360-shell h3{font-size:14px}.ff360-footer .ff360-btn{width:100%}}@media(max-width:340px){.ff360-grid,.ff360-kpis{grid-template-columns:1fr}}
 </style>
+<style id="ff360-primary-css">/* Primary FF360 section — scope legacy work areas without changing their authorization state. */
+#ff360-primary{width:100%;max-width:none;max-height:none;border:0;border-radius:14px;overflow:visible;margin:0 0 16px;background:var(--ffx-bg,#f5f5f5)}
+#ff360-primary[hidden],#ff360-home-button[hidden]{display:none!important}
+#ff360-primary .ff360-header{position:relative;border-radius:14px 14px 0 0}
+#ff360-primary .ff360-module-link{color:inherit;text-align:right;cursor:pointer;min-height:90px;width:100%;align-items:flex-start;font:inherit}
+#ff360-primary .ff360-module-link:disabled{cursor:not-allowed;opacity:.65}
+main[data-ff360-view=directory]>:not(#ff360-primary),main[data-ff360-view=route]>:not(#ff360-primary):not([data-ff360-visible]),main[data-ff360-view=route]>#staffView>.split[data-ff360-visible]>.card:not([data-ff360-visible]),main[data-ff360-view=route]>#staffView>:not([data-ff360-visible]){display:none!important}
+main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8px}
+#ff360-primary .ff360-body>a{display:inline-flex;width:fit-content;text-decoration:none}
+</style>
 </head>
 <body class="ff-booting" data-access="locked"><div id="ff65Boot" role="status" aria-live="polite" style="text-align:center;padding:20px"><div id="ff65BootMessage">جارِ استعادة جلسة فريش فرايز…</div><noscript><p style="font-size:14px">يلزم تفعيل JavaScript في المتصفح لاستخدام نظام فريش فرايز.</p></noscript></div>
 <script id="ff-luxe-boot-watchdog">
@@ -3633,10 +3643,11 @@ function getNavExpansion(){
   return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_){return {}}
 }
 function setSidebarNav(){
+ const navGroups=(userLogged()&&data.role==='manager'&&ff360NavigationGroups)||groups;
  const actor=typeof user!=='undefined'&&user?.id?String(user.id):'';
  const role=userLogged()?data.role:'';
  const device=mobileNav.matches?'mobile':'desktop';
- const sig=[actor,role,device,$x('ffx-branch')?.value||'',window.ffA06NavConfig?.revision||'',groups.map(g=>g.items.filter(i=>roleAllowed(i[2])).map(i=>i[2]).join(',')).join(';')].join('|');
+ const sig=[actor,role,device,$x('ffx-branch')?.value||'',window.ffA06NavConfig?.revision||'',navGroups.map(g=>g.items.filter(i=>roleAllowed(i[2])).map(i=>i[2]).join(',')).join(';')].join('|');
  if(sig===navSig){
   updateNavAlertBadge();
   return;
@@ -3686,7 +3697,7 @@ function setSidebarNav(){
   filterSections();
  });
  const write=()=>{try{localStorage.setItem(navStorageKey(),JSON.stringify(saved))}catch(_){}};
- groups.forEach(group=>{
+ navGroups.forEach(group=>{
   const shown=group.items.filter(item=>roleAllowed(item[2]));
   if(!shown.length)return;
   const expanded=Object.prototype.hasOwnProperty.call(saved,group.key)?saved[group.key]===true:['home','operations'].includes(group.key);
@@ -3752,116 +3763,60 @@ function scrollToEl(element){
 function navigate(key){closeNav();if(!['home','refresh','logout','settings'].includes(key)&&!roleAllowed(key)){showToast('هذا القسم غير متاح لصلاحيات حسابك');return}if(!['refresh','logout','settings'].includes(key)){activeKey=key;markActive();drawMobile()}if(key==='home'){window.scrollTo({top:0,behavior:prefs.motion?'smooth':'auto'});return}if(key==='settings'){openPrefs();return}if(key==='refresh'){if(userLogged()){void reload(true);void updateOverdue(true)}else showToast('سجل الدخول للتحديث من قاعدة البيانات');return}if(key==='logout'){$x('logoutBtn')?.click();return}
 if(key==='new'){scrollToEl($x('ffbTextPanel')||$x('serviceOnly'));requestAnimationFrame(()=>$x('ffbQuickInput')?.focus({preventScroll:true}));window.dispatchEvent(new Event('ff:open-order'));return}if(key==='orders'){scrollToEl($x('staffOrders'));return}if(key==='offers'){scrollToEl($x(data.role==='driver'?'driverOffers':'openOffers'));return}if(key==='attendance'){scrollToEl($x('clockInBtn'));return}if(key==='burger'){const b=$x('ffBurgerPanelToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl($x('ffBurgerCashierPanel'));return}if(key==='cashier_finished'){const b=$x('fflCashierFinishedToggle')||$x('ffCompletedToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl(b);return}if(key==='branch_policy'){$x('ffA05BranchPolicyBtn')?.click();return}if(key==='staff_link'){scrollToEl($x('managerLinks'));return}if(key==='applications'||key==='application_alerts'){$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut')?.click();return}if(key==='drivers'){scrollToEl($x('driversRoster'));return}if(key==='cashier'){scrollToEl($x('cashierView'));return}if(key==='driver'){scrollToEl($x('driverView'));return}if(key==='studio'){window.ffDashboardStudio?.open();return}if(key==='data_center'){$x('ff62DataCenter').showModal();return}if(key==='team'){scrollToEl($x('staffAdminCard'));return}if(key==='rewards'){const codeArea=$x('ffRewardManager');if(codeArea){codeArea.hidden=false;scrollToEl(codeArea)}return}if(key==='assembly_admin'){scrollToEl($x('staffAdminList'));return}if(key==='late'){scrollToEl($x('ffx-overdue'));void updateOverdue(true);return}
 if(key==='reports'){window.ff76OpenReports?.();return}const btn=originalButton(key);if(btn){btn.click();const panel=btn.id.replace('Btn','Panel');setTimeout(()=>{const id={catalog:'ff51CatalogPanel',customers:'ff51CustomersPanel',archive:'ff51ArchivePanel',ratings:'ff51RatingsPanel',changes:'ff50ChangesPanel',reservations:'ff49ReservationsPanel',transfer:'ff49TransferPanel',routes:'ff52RoutesPanel',reports:'ff40ReportsPanel',settlements:'ff42Panel',messages:'ff39Panel',cases:'ff41Panel',security:'ff43SecurityPanel',integrity:'ff44IntegrityPanel',access:'ff45AccessPanel',readiness:'ff46ReadinessPanel',qa:'ff47QAPanel',diagnostics:'ff48DiagnosticsPanel'}[key];scrollToEl($x(id)||$x(panel)||btn)},100)}}
-/* FF360 F3 development candidate; default-off; no production activation. */
+let ff360NavigationGroups=null;
+/* FF360 primary home and functional routing. Existing LUXE navigation/authorization retained. */
 (function(){
-const FF360_DEVELOPMENT_ENABLED=true;
-if(!FF360_DEVELOPMENT_ENABLED)return;
-/* Fresh Fries 360 / F3.05. Existing LUXE navigation adapter only.
- * Presentation-side guard, not authorization. Server RPC remains authoritative.
- * No API, storage, new authentication or mutation. Feature remains disabled.
- */
-const allowed = Object.freeze({operations:'home',settings:'settings',logout:'logout',switchAccount:'logout'});
-function createLuxeHost({readIdentity,readPresentation,navigate,onReset,isDevelopmentEnabled=()=>false}) {
-  if (![readIdentity,readPresentation,navigate,onReset,isDevelopmentEnabled].every(x=>typeof x==='function')) throw new TypeError('Invalid host dependencies');
-  let epoch=0, closed=false, awaitingReset=false;
-  const unsub=onReset(()=>{epoch++;awaitingReset=false});
-  function current(){
-    if(closed || awaitingReset) return null;
-    try {
-      if(isDevelopmentEnabled()!==true) return null;
-      const identity=readIdentity();
-      if(!identity || identity.role!=='manager' || typeof identity.actor!=='string'||!identity.actor||identity.loggedIn!==true) return null;
-      return identity;
-    } catch { return null; }
-  }
-  function acquire(){
-    const identity=current();if(!identity)return null;
-    const actor=identity.actor,issued=epoch; let revoked=false;
-    function active(){if(revoked)return false;const now=current();if(!now||now.actor!==actor||issued!==epoch){revoked=true;return false;}return true;}
-    return Object.freeze({
-      presentation(){if(!active())return null;try {const p=readPresentation();return Object.freeze({theme:p?.theme==='dark'?'dark':'light',logoPath:'./assets/ff-official-logo.png'});}catch{return null;}},
-      dispatch(action){
-        if(!active()||typeof action!=='string'||!Object.hasOwn(allowed,action))return Object.freeze({dispatched:false,reason:'denied'});
-        // No fabricated completion: existing LUXE UI handles the action and server authorization.
-        if(action==='logout'||action==='switchAccount'){epoch++;awaitingReset=true;}
-        try{navigate(allowed[action]);return Object.freeze({dispatched:true});}catch{return Object.freeze({dispatched:false,reason:'host_error'});}
-      }
-    });
-  }
-  return Object.freeze({acquire,dispose(){if(!closed){closed=true;epoch++;if(typeof unsub==='function')unsub();}}});
+'use strict';
+const MODULES=Object.freeze([
+ ['operations','التشغيل وخدمة العملاء والتوصيل','bike',['operations_overview','orders','drivers','late','offers','transfer','routes','changes','messages','cases','assembly_admin']],
+ ['sales','المبيعات والفواتير والتحصيل','orders',['new','reservations','cashier','cashier_finished','burger']],
+ ['cashboxes','الصناديق والعهد والورديات','wallet',['settlements']],
+ ['accounting','المحاسبة والقيود المالية','wallet',[]],
+ ['inventory','المخزون والمشتريات','folder',[]],
+ ['human_resources','الموارد البشرية','users',['team','applications','application_alerts','attendance','staff_link']],
+ ['knowledge','القاعدة المعرفية وبطاقات المنتجات','folder',[]],
+ ['digital_menu','المنيو الرقمي والأصناف والعروض','grid',['catalog']],
+ ['digital_management','الإدارة الرقمية والتسويق','star',['customers','rewards']],
+ ['reports','التقارير والرقابة','report',['reports','archive','ratings']],
+ ['integration','التكاملات والمزامنة','refresh',['diagnostics']],
+ ['governance','الإدارة والحوكمة','shield',['branch_policy','studio','security','integrity','access','readiness','qa','data_center','settings']]
+].map(Object.freeze));
+const labels=new Map(groups.flatMap(g=>g.items).map(([label,ic,key])=>[key,[label,ic]]));labels.set('operations_overview',['لوحة التشغيل الحالية','home']);labels.set('settings',['إعدادات النظام','settings']);
+const routeModule=new Map(MODULES.flatMap(m=>m[3].map(k=>[k,m[0]])));
+const legacyNavigate=navigate;
+const managerGroups=[{key:'home',title:'الرئيسية',items:[['مركز القيادة','home','home']]},...MODULES.map(([key,title,,routes])=>({key,title,items:routes.filter(k=>labels.has(k)&&k!=='operations_overview'&&k!=='settings').map(k=>[...labels.get(k),k])}))];
+ff360NavigationGroups=managerGroups;
+const home=doc.createElement('section');home.id='ff360-primary';home.className='ff360-shell';home.lang='ar';home.dir='rtl';home.hidden=true;main.insertBefore(home,main.firstChild);
+const back=S('button',{type:'button',id:'ff360-home-button',class:'ffx-top-icon','aria-label':'العودة إلى الرئيسية',title:'الرئيسية'});back.innerHTML=icon('home');back.hidden=true;topbar.querySelector('.ffx-top-right').prepend(back);
+const create=(tag,cls,txt)=>{const e=doc.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const btn=(txt,fn,cls='ff360-btn')=>{const e=create('button',cls,txt);e.type='button';e.onclick=fn;return e};
+let actor=null,view='home',currentModule=null,currentRoute=null,signature='',pending=false;
+const identity=()=>userLogged()&&data.role==='manager'&&typeof user.id==='string'&&user.id&&doc.body.dataset.access==='staff'?user.id:null;
+const permitted=k=>k==='operations_overview'||k==='settings'||roleAllowed(k);
+function clearScope(){main.removeAttribute('data-ff360-view');for(const e of main.querySelectorAll('[data-ff360-visible]'))e.removeAttribute('data-ff360-visible');}
+function mark(e){if(!e||!main.contains(e))return;for(let n=e;n&&n!==main;n=n.parentElement)n.setAttribute('data-ff360-visible','');}
+const sectionIds={reports:['ff76Center','ff40ReportsPanel'],catalog:['ff51CatalogPanel'],customers:['ff51CustomersPanel'],archive:['ff51ArchivePanel'],ratings:['ff51RatingsPanel'],changes:['ff50ChangesPanel'],reservations:['ff49ReservationsPanel','ff52LatePanel'],transfer:['ff49TransferPanel'],routes:['ff52RoutesPanel'],settlements:['ff42Panel'],messages:['ff39Panel'],cases:['ff41Panel'],security:['ff43SecurityPanel'],integrity:['ff44IntegrityPanel'],access:['ff45AccessPanel'],readiness:['ff46ReadinessPanel'],qa:['ff47QAPanel'],diagnostics:['ff48DiagnosticsPanel'],branch_policy:['ffA05BranchCard'],new:['serviceOnly','ffbTextPanel'],orders:['staffOrders','orderSearch','ff49ManualPanel','ff52LatePanel','ff50ChangesPanel','ff49TransferPanel','ff40AlertsPanel'],drivers:['driversRoster'],offers:['openOffers'],late:['ffx-dashboard','ff40AlertsPanel'],team:['staffAdminCard'],assembly_admin:['staffAdminCard'],staff_link:['managerLinks'],rewards:['ffRewardManager'],cashier:['cashierView'],cashier_finished:['cashierView'],burger:['cashierView'],attendance:['driverView'],operations_overview:['ffx-dashboard','metrics','ff40AlertsPanel','staffOrders','orderSearch','driversRoster','openOffers','ff49ManualPanel','ff52LatePanel','ff50ChangesPanel','ff49TransferPanel']};
+function scope(){clearScope();if(!actor)return;main.dataset.ff360View=view==='route'?'route':'directory';if(view==='route')for(const id of sectionIds[currentRoute]||[])mark($x(id));}
+function guard(){const id=identity();if(!id||actor!==id){sync();return false}return true;}
+function showHome(){if(!guard())return;view='home';currentModule=currentRoute=null;signature='';scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
+function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;view='module';currentModule=key;currentRoute=null;signature='';scope();render();closeNav();window.scrollTo(0,0);}
+function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
+function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const header=create('header','ff360-header');const brand=create('div','ff360-brand');const logo=create('img','ff360-logo');logo.src=FF_OFFICIAL_LOGO;logo.alt='الشعار الرسمي لفريش فرايز';brand.append(logo,create('strong','','FRESH FRIES 360'));const controls=create('div','ff360-actions');if(view!=='home')controls.append(btn('الرئيسية',showHome));controls.append(btn('المظهر',()=>{$x('ffx-theme-toggle')?.click();schedule()}),btn('الإعدادات',()=>showRoute('settings')),btn('تبديل الحساب',()=>legacyNavigate('logout')),btn('خروج',()=>legacyNavigate('logout')));header.append(brand,controls);home.append(header);const body=create('div','ff360-body');home.append(body);
+ if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const label of ['طلبات التوصيل في اليوم التشغيلي','الطلبات المتأخرة','الطلبات المنجزة','الموصلون الجاهزون']){const k=create('article','ff360-kpi');k.append(create('span','ff360-muted',label),create('strong','ff360-value','—'),create('small','ff360-muted','الربط الحي قيد الاستكمال'));kpis.append(k)}body.append(kpis);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة');body.append(search);const grid=create('div','ff360-grid');body.append(grid);const norm=s=>String(s).normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').toLowerCase();const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' ');if(!norm(title+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=fill;fill();return;}
+ const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
+ const grid=create('div','ff360-grid');body.append(grid);for(const k of m[3]){const label=labels.get(k)?.[0]||k;const b=btn(label,()=>showRoute(k),'ff360-module ff360-module-link');b.dataset.route=k;b.disabled=!permitted(k);if(b.disabled)b.title='غير متاح للصلاحية الحالية';grid.append(b)}if(!m[3].length)body.append(create('p','ff360-notice','هذه الوحدة قيد التطوير؛ لم يتم تفعيل وظائف جديدة.'));
+ if(m[0]==='integration'){const destinations=['ملفات Google للأعمال','المنيو الرقمي','واتساب للأعمال','إنستغرام وفيسبوك','GitHub','Canva','Windsor.ai','خرائط Google وRoutes وPlaces','Analytics وSearch Console','Google Workspace','Google Cloud وFirebase وAds وYouTube','Telegram'];body.append(create('h2','','مركز التكاملات'));const list=create('div','ff360-grid');for(const label of destinations){const card=create('article','ff360-module');card.append(create('h3','',label),create('p','ff360-muted','التفعيل والربط حسب الخطة المعتمدة'));list.append(card)}body.append(list);}
+ if(m[0]==='digital_menu'||m[0]==='knowledge'){const a=create('a','ff360-btn','المنيو الرقمي الرسمي — عرض الأصناف');a.href='https://menu.freshfriesz.com/';a.target='_blank';a.rel='noopener noreferrer';body.append(a,create('p','ff360-muted','مرجع العرض الرسمي. ربط اختيار الأصناف داخل العمليات والمزامنة الكاملة قيد الاستكمال.'));}
 }
-
-/* F3.05/06 recovery from the preserved offline shell (V1) and pinned LUXE source.
- * Metadata only. Never an authorization authority. No API, credentials or business data. */
-const MODULES = Object.freeze([
- ['knowledge','القاعدة المعرفية وبطاقات المنتجات','مرجع مؤسسي','F4','existing_components','▤'],
- ['operations','التشغيل وخدمة العملاء والتوصيل','نواة LUXE الحالية','F6','existing_components','◉'],
- ['sales','المبيعات والفواتير والتحصيل','دورة البيع والتحصيل','F7','partial_components','▧'],
- ['cashboxes','الصناديق والعهد والورديات','إدارة النقد والعهد','F7','planned','▣'],
- ['accounting','المحاسبة والقيود المالية','دفاتر وقيود وتقارير مالية','F8','planned','≡'],
- ['inventory','المخزون والمشتريات','المواد والاستلام والتحويل','F8','planned','▦'],
- ['human_resources','الموارد البشرية','الموظفون والحضور والاستحقاقات','F9','partial_components','♙'],
- ['digital_menu','المنيو الرقمي والأصناف والعروض','كتالوج وعروض','F5','existing_components','▥'],
- ['digital_management','الإدارة الرقمية والتسويق','المحتوى والمنصات','F5','partial_components','◎'],
- ['governance','الفروع والصلاحيات والأمان','الهوية والأدوار والرقابة','F3','existing_components','◇'],
- ['integration','المزامنة والاعتمادات والتدقيق','حالات التكامل والتغيير','F10','partial_components','↻'],
- ['reports','التقارير والرقابة ومركز القيادة','مؤشرات وتقارير','F11','partial_components','▥']
-].map(Object.freeze));
-const METRICS=Object.freeze([
- ['orders_today','طلبات التوصيل في اليوم التشغيلي','business_day','Asia/Aden'],['late_today','طلبات التوصيل المتأخرة','business_day','Asia/Aden'],['completed_today','طلبات التوصيل المنجزة','business_day','Asia/Aden'],['available_drivers','الموصلون الجاهزون والمتصلون','live','Asia/Aden']
-].map(Object.freeze));
-const DESTINATIONS=Object.freeze([
- ['google_business','ملفات Google للأعمال','F1-OAUTH','verify_existing'],
- ['digital_menu','المنيو الرقمي','F2-CHANNELS','verify_existing'],
- ['whatsapp_business','واتساب للأعمال','F2-CHANNELS','approval_required'],
- ['meta_social','إنستغرام وفيسبوك','F2-CHANNELS','approval_required'],
- ['github','GitHub','F2-CHANNELS','verify_existing'],
- ['canva','Canva','F2-CHANNELS','verify_existing'],
- ['windsor','Windsor.ai','F2-CHANNELS','verify_existing'],
- ['google_maps','Google Maps وRoutes وPlaces وGeocoding','F2-CHANNELS','future_review'],
- ['google_analytics_search','Analytics وSearch Console','F2-CHANNELS','future_review'],
- ['google_workspace','Google Workspace','F2-CHANNELS','future_review'],
- ['google_cloud_services','خدمات Google Cloud وFirebase وAds وYouTube','F2-CHANNELS','future_review'],
- ['telegram','Telegram','F2-CHANNELS','approval_required']
-].map(Object.freeze));
-function registrySnapshot(){return {modules:MODULES.map(([key,title,,phase,state])=>({key,title,phase,state})),metrics:METRICS.map(([key,title,period,timezone])=>({key,title,period,timezone})),destinations:DESTINATIONS.map(([key,title,gate,eligibility])=>({key,title,gate,eligibility}))};}
-const STATES=Object.freeze({existing_components:'مكونات قائمة',partial_components:'مكونات جزئية',planned:'مخطط للتطوير',verify_existing:'التحقق من القائم',approval_required:'يتطلب اعتمادًا',future_review:'مراجعة مستقبلية'});
-const normalize=s=>String(s??'').normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').trim().toLocaleLowerCase('ar');
-function installDevelopmentShell({doc,host,launcherParent,onReset,onContextChange,isDevelopmentEnabled=()=>false,onThemeToggle}){
- if(!doc||!host||!launcherParent||![onReset,onContextChange,isDevelopmentEnabled,onThemeToggle].every(x=>typeof x==='function'))throw new TypeError('Invalid shell host');
- // Default build is inert, even with a logged-in manager. No feature flags are changed.
- if(isDevelopmentEnabled()!==true)return Object.freeze({installed:false,dispose(){}});
- let disposed=false,lease=null,dialog=null,opener=null;
- const el=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
- const button=(label,fn,cls='ff360-btn')=>{const n=el('button',cls,label);n.type='button';n.addEventListener('click',fn);return n;};
- const launch=button('360',open,'ffx-top-icon ff360-launch');launch.setAttribute('aria-label','مركز القيادة المؤسسي — معاينة تطويرية');launch.title='Fresh Fries 360 — معاينة تطويرية';launch.hidden=true;launcherParent.append(launch);
- function clear(restore=false){const old=dialog,focus=opener;dialog=null;lease=null;opener=null;if(old){if(old.open)old.close();old.replaceChildren();old.remove();}if(restore&&focus?.isConnected&&!focus.hidden)focus.focus({preventScroll:true});}
- function permitted(){try{return isDevelopmentEnabled()===true&&!!host.acquire()}catch{return false}}
- function sync(){if(disposed)return;const ok=permitted();launch.hidden=!ok;if(!ok){clear(false);return}if(dialog){const view=lease?.presentation();if(!view){clear(false);return}dialog.dataset.theme=view.theme;}}
- function open(){if(disposed||dialog||!permitted())return;const next=host.acquire(),view=next?.presentation();if(!view)return;lease=next;opener=doc.activeElement;
-  dialog=el('dialog','ff360-shell');dialog.lang='ar';dialog.dir='rtl';dialog.dataset.theme=view.theme;dialog.setAttribute('aria-labelledby','ff360-title');
-  const root=dialog;const isCurrent=()=>!disposed&&dialog===root&&lease===next&&!!next.presentation();
-  const guard=()=>{if(isCurrent())return true;clear(false);return false;};
-  const run=action=>{if(!guard())return;clear(action==='operations');next.dispatch(action);sync();};
-  const header=el('header','ff360-header');const brand=el('div','ff360-brand');const logo=el('img','ff360-logo');logo.src=view.logoPath;logo.alt='الشعار الرسمي لفريش فرايز';logo.addEventListener('error',()=>logo.hidden=true,{once:true});brand.append(logo,el('strong','','FRESH FRIES 360'));header.append(brand);
-  const controls=el('div','ff360-actions');const close=button('إغلاق',()=>clear(true));const theme=button('تغيير المظهر',()=>{if(guard()){onThemeToggle();sync();}});controls.append(theme,button('الإعدادات',()=>run('settings')),button('تبديل الحساب',()=>run('switchAccount')),button('خروج',()=>run('logout')),close);header.append(controls);root.append(header);
-  const body=el('section','ff360-body');const title=el('h1','','مركز القيادة المؤسسي');title.id='ff360-title';body.append(title,el('p','ff360-muted','معاينة تطويرية — بيانات تعريفية فقط؛ ليست لوحة تشغيل أو مصادقة حية.'),el('p','ff360-notice','جميع الوحدات الجديدة مغلقة. لا قراءة أو كتابة خارجية ولا مؤشرات غير موثقة.'));
-  body.append(el('h2','','المؤشرات التشغيلية'));const kpis=el('div','ff360-kpis');for(const [key,label,period,timezone] of METRICS){const c=el('article','ff360-kpi');c.dataset.metric=key;c.append(el('span','ff360-muted',label),el('strong','ff360-value','—'),el('small','ff360-muted',period==='business_day'?'اليوم التشغيلي · بتوقيت عدن':'لحظي · بتوقيت عدن'),el('small','ff360-muted','الربط غير مفعّل'));c.dataset.period=period;c.dataset.timezone=timezone;kpis.append(c);}body.append(kpis);
-  const toolbar=el('div','ff360-toolbar');toolbar.append(el('h2','','الوحدات المؤسسية'));const search=el('input','ff360-search');search.type='search';search.maxLength=80;search.setAttribute('aria-label','البحث عن وحدة');search.placeholder='ابحث عن وحدة…';toolbar.append(search);body.append(toolbar);const grid=el('div','ff360-grid');body.append(grid);
-  const render=()=>{if(!guard())return;grid.replaceChildren();const q=normalize(search.value);const matches=MODULES.filter(m=>!q||normalize(m.slice(0,3).join(' ')).includes(q));for(const [key,label,desc,phase,state,symbol] of matches){const c=el('article','ff360-module');c.dataset.module=key;const top=el('div','ff360-module-top');const icon=el('span','ff360-symbol',symbol);icon.setAttribute('aria-hidden','true');top.append(icon,el('span','ff360-state',phase));const lock=button('غير مفعّلة',()=>{});lock.disabled=true;c.append(top,el('h3','',label),el('p','ff360-muted',desc),el('span','ff360-state',STATES[state]),lock);grid.append(c);}if(!matches.length)grid.append(el('p','ff360-muted','لا توجد وحدة مطابقة.'));};search.addEventListener('input',render);render();
-  const integration=el('details','ff360-integration');integration.append(el('summary','','تعريفات مركز التكاملات — 12 وجهة، لا حالة اتصال حية'));const items=el('div','ff360-grid');for(const [key,label,gate,eligibility] of DESTINATIONS){const c=el('article','ff360-module');c.dataset.destination=key;c.append(el('h3','',label),el('span','ff360-state',gate),el('p','ff360-muted',STATES[eligibility]),el('p','ff360-muted','التفعيل مغلق'));items.append(c);}integration.append(items);body.append(integration);
-  body.append(el('p','ff360-notice','مركز التدقيق: الربط ببيانات التدقيق الحية معطل إلى حين اعتماد مسار الخادم واختبار الصلاحيات.'));const foot=el('footer','ff360-footer');foot.append(button('العودة إلى LUXE القائمة',()=>run('operations'),'ff360-btn ff360-primary'));body.append(foot);root.append(body);
-  root.addEventListener('cancel',e=>{e.preventDefault();clear(true);});root.addEventListener('close',()=>{if(dialog===root)clear(true)});doc.body.append(root);try{root.showModal();close.focus({preventScroll:true});}catch{clear(false);}
- }
- let offReset,offContext;try{offReset=onReset(()=>{clear(false);sync();});offContext=onContextChange(sync);}catch(e){disposed=true;launch.remove();offReset?.();throw e;}sync();
- return Object.freeze({installed:true,dispose(){if(disposed)return;disposed=true;clear(false);launch.remove();if(typeof offReset==='function')offReset();if(typeof offContext==='function')offContext();}});
-}
-
-const subscribe=(target,event,fn)=>{target.addEventListener(event,fn);return()=>target.removeEventListener(event,fn);};
-const onReset=fn=>subscribe(window,'ff-luxe-session-reset',fn);
-const onContextChange=fn=>{const off=subscribe(window,'ff-assembly-snapshot-success',fn);const observer=new MutationObserver(fn);observer.observe(doc.body,{attributes:true,attributeFilter:['class','data-access']});return()=>{off();observer.disconnect();};};
-const host=createLuxeHost({readIdentity:()=>userLogged()?{actor:user.id,role:data.role,loggedIn:true}:null,readPresentation:()=>({theme:doc.body.classList.contains('ffx-dark')?'dark':'light'}),navigate,onReset,isDevelopmentEnabled:()=>FF360_DEVELOPMENT_ENABLED});
-installDevelopmentShell({doc,host,launcherParent:topbar.querySelector('.ffx-top-right'),onReset,onContextChange,isDevelopmentEnabled:()=>FF360_DEVELOPMENT_ENABLED,onThemeToggle:()=>$x('ffx-theme-toggle')?.click()});
+function sync(){pending=false;const id=identity();if(!id){actor=null;signature='';currentModule=currentRoute=null;view='home';clearScope();home.hidden=true;home.replaceChildren();back.hidden=true;return}if(id!==actor){actor=id;view='home';currentModule=currentRoute=null;signature='';scope();navSig='';setSidebarNav();window.scrollTo(0,0)}if(view==='route'&&!permitted(currentRoute)){view='module';currentRoute=null;scope();signature=''}render();}
+function schedule(){if(!pending){pending=true;requestAnimationFrame(sync)}}
+back.onclick=showHome;
+navigate=function(key){if(!identity()){legacyNavigate(key);return}if(key==='home'){showHome();return}if(routeModule.has(key)){showRoute(key);return}legacyNavigate(key)};
+window.addEventListener('ff-luxe-session-reset',()=>{actor=null;sync()});window.addEventListener('ff-assembly-snapshot-success',schedule);
+new MutationObserver(schedule).observe(doc.body,{attributes:true,attributeFilter:['class','data-access']});
+// Existing sidebar and mobile controls still dispatch through the authorized legacy routes.
+// Refresh context after draw() updates role-dependent visibility.
+setInterval(schedule,1000);schedule();
 })();
 const quickKeys=[['طلب جديد','plus','new'],['الطلبات','orders','orders'],['الموصلون','bike','drivers'],['المتأخرة','alert','late'],['مركز التقارير الإداري','report','reports'],['حسابات التجميع','grid','assembly_admin'],['🎟️ الأكواد','star','rewards'],['الرسائل','message','messages'],['بوابة الموصل','bike','driver'],['الكاشير','wallet','cashier'],['الإعدادات','settings','settings']];
 const extraQuickKeys=[['الحجوزات','plus','reservations'],['الحضور','clock','attendance'],['العروض','bell','offers'],['الشكاوى والتظلمات','message','cases'],['العملاء','users','customers'],['البرجر','grid','burger'],['المنتهية للكاشير','orders','cashier_finished']];
