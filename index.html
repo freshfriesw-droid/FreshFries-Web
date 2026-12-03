@@ -3800,7 +3800,7 @@ function scope(){clearScope();if(!actor)return;main.dataset.ff360View=view==='ro
 function guard(){const id=identity();if(!id||actor!==id){sync();return false}return true;}
 function showHome(){if(!guard())return;view='home';currentModule=currentRoute=null;signature='';scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
 function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;view='module';currentModule=key;currentRoute=null;signature='';scope();render();closeNav();window.scrollTo(0,0);}
-function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
+function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
 function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const header=create('header','ff360-header');const brand=create('div','ff360-brand');const logo=create('img','ff360-logo');logo.src=FF_OFFICIAL_LOGO;logo.alt='الشعار الرسمي لفريش فرايز';brand.append(logo,create('strong','','FRESH FRIES 360'));const controls=create('div','ff360-actions');if(view!=='home')controls.append(btn('الرئيسية',showHome));controls.append(btn('المظهر',()=>{$x('ffx-theme-toggle')?.click();schedule()}),btn('الإعدادات',()=>showRoute('settings')),btn('تبديل الحساب',()=>legacyNavigate('logout')),btn('خروج',()=>legacyNavigate('logout')));header.append(brand,controls);home.append(header);const body=create('div','ff360-body');home.append(body);
  if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const label of ['طلبات التوصيل في اليوم التشغيلي','الطلبات المتأخرة','الطلبات المنجزة','الموصلون الجاهزون']){const k=create('article','ff360-kpi');k.append(create('span','ff360-muted',label),create('strong','ff360-value','—'),create('small','ff360-muted','الربط الحي قيد الاستكمال'));kpis.append(k)}body.append(kpis);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة');body.append(search);const grid=create('div','ff360-grid');body.append(grid);const norm=s=>String(s).normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').toLowerCase();const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' ');if(!norm(title+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=fill;fill();return;}
  const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
@@ -3809,7 +3809,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  if(m[0]==='digital_menu'||m[0]==='knowledge'){
   const a=create('a','ff360-btn','فتح المنيو العام في صفحة مستقلة');a.href='https://menu.freshfriesz.com/';a.target='_blank';a.rel='noopener noreferrer';body.append(a);
   const title=create('h2','','الأصناف الرسمية — المصدر المركزي');body.append(title);
-  const notice=create('p','ff360-muted','عرض الأصناف والإضافات والصور من نفس المنيو الرقمي. المعاينة هنا لا تسجل طلبًا؛ ربط مسارات الحفظ التشغيلي لم يكتمل.');body.append(notice);
+  const notice=create('p','ff360-muted','عرض الأصناف والإضافات والصور من نفس المنيو الرقمي. تعديل بيانات المنيو من المرجع المركزي؛ المعاينة هنا لا تحفظ طلبًا.');body.append(notice);
   const frame=create('iframe','ff360-official-menu-frame');frame.title='الأصناف الرسمية من المنيو المركزي';frame.setAttribute('sandbox','allow-scripts allow-same-origin');frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:clamp(480px,78dvh,980px);border:1px solid var(--ffx-line,#ddd);border-radius:12px;background:#fff';
   frame.src='https://menu.freshfriesz.com/?ff360=items';body.append(frame);
  }
@@ -5678,4 +5678,212 @@ const reset=resetUI;resetUI=function(){mode='';document.body.classList.remove('f
 <script src="./scripts/luxe-a07-elements.js?v=20261125-step10" defer></script>
 <script src="./scripts/luxe-a07-design.js?v=20261125-step05" defer></script>
 <script src="./scripts/luxe-a08-dashboard.js?v=20261125-step04" defer></script>
-<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script></body></html>
+<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
+/* FF360 Decision 71: one canonical product picker, legacy transport only.
+ * No customer information, credentials or order identifiers cross the menu origin.
+ * Operational RPCs still enforce their existing session/branch permissions. */
+(()=>{'use strict';
+const ORIGIN='https://menu.freshfriesz.com', MENU=ORIGIN+'/?ff360=items';
+const SOURCE='https://bnlwciukxfpsmdbjhclr.supabase.co/rest/v1/rpc/ff_public_menu_live';
+const PUBLIC_KEY='sb_publishable_g7KPUEZVmCw9zwoG2YQp0w_bfcErTgm';
+const targets=['newItems','ffbQuickInput','ff49ReserveItems','ff50RequestItems','ff52LateItems','additionItemsInput'];
+const $=id=>document.getElementById(id), node=(tag,txt)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e};
+const fail=msg=>{throw Error(msg)};
+const BRANCH_NAMES=Object.freeze({cairo:'شارع القاهرة',sam_mall:'سام مول',khamseen:'شارع الخمسين'});
+const qty=n=>Number.isSafeInteger(n)&&n>=1&&n<=100;
+const money=n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000;
+const own=(o,k)=>o&&typeof o==='object'&&Object.prototype.hasOwnProperty.call(o,k);
+const safeName=s=>typeof s==='string'&&s.length>0&&s.length<=200&&!/[\r\n|<>]/.test(s);
+const textSafe=s=>typeof s==='string'&&!/[\r\n|<>]/.test(s);
+const currentActor=()=>typeof user!=='undefined'&&user?.id?String(user.id):'';
+const role=()=>typeof data!=='undefined'?data?.role:null;
+const assembly=()=>typeof ffV12AssemblyActive!=='undefined'&&ffV12AssemblyActive&&ffV12AssemblyOpened;
+const isBurgerRole=()=>currentActor()&&(role()==='cashier'||assembly());
+const branchNameFor=(id,select)=>{
+ const b=(typeof data!=='undefined'?data?.branches:[])?.find(x=>String(x.id)===String(id));
+ if(b&&own(BRANCH_NAMES,b.code))return BRANCH_NAMES[b.code];
+ const label=String(select?.selectedOptions?.[0]?.textContent||b?.name||'').trim();
+ const candidates=Object.values(BRANCH_NAMES).filter(x=>x===label||(x==='شارع القاهرة'&&label==='القاهرة')||(x==='شارع الخمسين'&&label==='الخمسين'));
+ return candidates.length===1?candidates[0]:null;
+};
+function context(area,burger=false){
+ const actor=currentActor(),r=role();if(!actor)fail('سجل الدخول أولًا');
+ let orderId='',branch='',select=null;
+ if(burger){if(!isBurgerRole()||!$('ffBurgerDialog')?.open)fail('لا توجد جلسة إرسال للبرجر');select=$('ffBurgerForm')?.elements.namedItem('branch');branch=select?.value||'';}
+ else{
+  if(!area?.isConnected||!targets.includes(area.id)||!['manager','customer_service'].includes(r))fail('المسار غير متاح لصلاحية حسابك');
+  if(['newItems','ffbQuickInput'].includes(area.id)){if(!canAction('create_order'))fail('إنشاء الطلب غير مصرح');select=$('newBranch');branch=select?.value||'';}
+  else if(area.id==='ff49ReserveItems'){select=$('ff49ReserveBranch');branch=select?.value||'';}
+  else{
+   if(!canAction('edit_order'))fail('تعديل الطلب غير مصرح');
+   orderId=area.id==='ff50RequestItems'?ff50RequestOrderId:area.id==='ff52LateItems'?ff52LateOrderId:activeAdditionForm;
+   branch=(data?.orders||[]).find(x=>x.id===orderId)?.branch_id||'';
+  }
+  if(!area.getClientRects().length)fail('افتح شاشة الأصناف أولًا');
+ }
+ const name=branchNameFor(branch,select);if(!branch||!name)fail('حدد فرعًا تشغيليًا مصرحًا به قبل اختيار الأصناف');
+ return {actor,role:r,orderId,branchId:String(branch),branch:name,scope:burger?'burger':'order',target:burger?'burger':area.id};
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function readSource(){
+ const response=await fetch(SOURCE,{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:'{}',cache:'no-store',signal:AbortSignal.timeout(9000)});
+ if(!response.ok)fail('تعذر الاتصال بالمنيو المركزي');const c=await response.json();
+ const now=Date.parse(c?.serverNow);if(c?.version!=='V14'||!c.options||Object.keys(c.options).length!==30||!c.rules||!c.addonSkus||!Array.isArray(c.onionOptions)||!Number.isFinite(now)||Math.abs(Date.now()-now)>180000)fail('تعذر التحقق من إصدار المنيو أو وقت المرجع');return c;
+}
+// Validate against an independently refreshed catalog AND the existing authenticated operational rows.
+function convert(message,c,rows,scope,reference){
+ if(message?.version!=='V14'||!Array.isArray(message.lines)||message.lines.length<1||message.lines.length>100||!money(message.total)||!Array.isArray(rows))fail('بيانات الاختيار غير صالحة');
+ const seen=new Set(),result=[],burgerItems=new Map();let total=0;
+ function mapped(sku,optionIds,price){
+  const found=rows.filter(x=>x?.ff360_sku===sku&&Array.isArray(x.ff360_options)&&optionIds.some(id=>x.ff360_options.includes(id))&&x.active!==false);
+  if(found.length!==1||!safeName(found[0].name)||Number(found[0].price)!==price)fail('الصنف غير مربوط أو السعر التشغيلي لم يتزامن بعد؛ حدّث المنيو');return found[0];
+ }
+ for(const [i,l] of message.lines.entries()){
+  if(!l||typeof l.id!=='string'||l.id.length>48||seen.has(l.id)||!own(c.options,l.option_id)||!qty(l.quantity)||!money(l.unit_price)||!Array.isArray(l.addons)||l.addons.length>20)fail('صنف أو عرض غير مربوط بالمنيو التشغيلي');seen.add(l.id);
+  const base=c.options[l.option_id],rules=own(c.rules,l.option_id)?c.rules[l.option_id]:[];
+  const isBurger=/^b[1-4]$/.test(l.option_id);
+  if(base.sku!==l.sku||base.available!==true||base.requiresMeal!==false||base.price!==l.unit_price||!money(base.price)||!Array.isArray(rules)||(scope==='burger'&&!isBurger))fail('تغير سعر أو توفر الصنف؛ أعد الاختيار');
+  if(rules.length){if(l.quantity!==1||!new RegExp('^'+l.option_id+'~[1-9][0-9]*$').test(l.id))fail('يجب فصل كل وجبة قابلة للتخصيص');}else if(l.id!==l.option_id)fail('معرف سطر غير صحيح');
+  if(isBurger?!c.onionOptions.includes(l.onion):l.onion!==null)fail('خيار البصل غير صالح');
+  const main=mapped(l.sku,[l.option_id],l.unit_price);let notes=l.onion||'';const ref=reference+'-'+String(i+1);const adds=[],seenAdds=new Set();
+  total+=l.quantity*l.unit_price;
+  for(const a of l.addons){
+   const rule=rules.find(x=>x?.addonId===a?.id);
+   if(!a||!rule||seenAdds.has(a.id)||!qty(a.quantity)||!Number.isSafeInteger(rule.maxPerUnit)||a.quantity>rule.maxPerUnit*l.quantity||c.addonSkus[a.id]!==a.sku||!money(a.unit_price))fail('إضافة غير مسموحة لهذه الوجبة');seenAdds.add(a.id);
+   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id));
+   if(opts.length!==1||opts[0][1].price!==a.unit_price)fail('سعر الإضافة أو توفرها تغير');
+   // Burger kitchen has no pricing transaction. Its existing RPC allows one row per burger ID;
+   // all linked additions are retained as explicit preparation notes, never extra charged rows.
+   if(scope==='burger')adds.push({name:opts[0][1].name,qty:a.quantity,price:a.unit_price});
+   else{const item=mapped(a.sku,[opts[0][0]],a.unit_price);adds.push({id:item.id,name:item.name,qty:a.quantity,price:a.unit_price,item_notes:'إضافة مرتبطة '+ref});}
+   total+=a.quantity*a.unit_price;
+  }
+  if(scope==='burger'){
+   const key=main.id,description=[notes,...adds.map(x=>x.name+'×'+x.qty)].filter(Boolean).join('؛ '),v=burgerItems.get(key)||{id:key,name:main.name,qty:0,groups:new Map()};
+   v.qty+=l.quantity;v.groups.set(description,(v.groups.get(description)||0)+l.quantity);burgerItems.set(key,v);
+  }else{
+   if(adds.length)notes=[notes,'وجبة مرتبطة '+ref].filter(Boolean).join('؛ ');
+   result.push({id:main.id,name:main.name,qty:l.quantity,price:l.unit_price,item_notes:notes});result.push(...adds);
+  }
+ }
+ if(total!==message.total||!money(total))fail('الإجمالي لا يطابق المنيو المركزي');
+ if(scope==='burger'){
+  const items=[...burgerItems.values()].map(v=>({id:v.id,name:v.name,qty:v.qty,item_notes:[...v.groups].map(([description,n])=>n+'× '+description).join(' / ')}));
+  if(items.some(x=>x.qty>99||x.item_notes.length>300||!textSafe(x.item_notes)))fail('تفاصيل البرجر تتجاوز سعة أمر المطبخ؛ قسّم الاختيار');return {items,total};
+ }
+ // Group plain items and identical onion choices, while retaining references for customized meals.
+ const grouped=new Map();for(const l of result){const key=JSON.stringify([l.id,l.name,l.price,l.item_notes]);const old=grouped.get(key);if(old&&old.qty+l.qty<=100)old.qty+=l.qty;else grouped.set(old?key+'|'+grouped.size:key,{...l});}
+ const items=[...grouped.values()];if(items.length>50||items.some(x=>!qty(x.qty)||!textSafe(x.item_notes)||x.item_notes.length>300))fail('تجاوزت الأصناف سعة الطلب أو طول ملاحظات الأصناف');return {items,total};
+}
+function linesFor(items){return items.map(x=>`${x.qty} ${x.name}${x.item_notes?' '+x.item_notes:''} | ${x.price}`).join('\n')}
+function normalizedItems(items){return items.map(x=>({name:x.name??x.item_name,qty:Number(x.qty??x.quantity),price:Number(x.price??x.unit_price),item_notes:String(x.item_notes||'')}))}
+const dialog=node('dialog');dialog.id='ff360PickerDialog';dialog.dir='rtl';dialog.style.cssText='width:min(96vw,860px);max-width:96vw;max-height:94dvh;padding:12px;border:1px solid #c92136;border-radius:16px;color:var(--ffb-ink,#222);background:var(--ffb-surface,#fff)';
+const heading=node('h2','المنيو الرسمي — اختيار الأصناف');const status=node('p');status.setAttribute('role','status');const controls=node('div');controls.className='actions';
+const mode=node('select');mode.setAttribute('aria-label','طريقة نقل الأصناف');mode.add(new Option('إضافة إلى المسودة الحالية','append'));mode.add(new Option('استبدال أسطر الأصناف فقط','replace'));
+const close=node('button','إغلاق');close.type='button';close.className='outline';controls.append(mode,close);
+const frameSlot=node('div');dialog.append(heading,status,controls,frameSlot);document.body.append(dialog);
+let active=null, serial=0;const imported=new Map();
+const alert=msg=>{if(typeof toast==='function')toast(msg);else status.textContent=msg};
+function nonce(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')}
+function closePicker(){serial++;active=null;frameSlot.replaceChildren();if(dialog.open)dialog.close()}
+close.onclick=closePicker;dialog.addEventListener('close',()=>{active=null;serial++;frameSlot.replaceChildren()});
+function open(area,burger=false){
+ try{
+  const ctx=context(area,burger);if(dialog.open)return;const frame=node('iframe');frame.title='الأصناف الرسمية — فريش فرايز';frame.setAttribute('sandbox','allow-scripts allow-same-origin');frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:min(74dvh,760px);border:0;border-radius:9px;background:#fff';
+  const before=burger?burgerSnapshot():area.value;const t={ctx,area,burger,before,frame,nonce:nonce(),serial:++serial,busy:false,completed:false};active=t;mode.hidden=burger;mode.value='append';status.textContent='الفرع: '+ctx.branch+' — نقل الأصناف إلى المسودة فقط، دون حفظ أو إرسال الطلب';frameSlot.replaceChildren(frame);dialog.showModal();frame.src=MENU;
+ }catch(e){alert(e.message)}
+}
+function still(t){try{return active===t&&t.serial===serial&&dialog.open&&same(t.ctx,context(t.area,t.burger))&&(t.burger?burgerSnapshot():t.area.value)===t.before}catch{return false}}
+function burgerSnapshot(){return JSON.stringify([...($('ffBurgerForm')?.querySelectorAll('[data-burger-item],[data-burger-item-note]')||[])].map(x=>[x.dataset.burgerItem||x.dataset.burgerItemNote,x.value]));}
+function burgerApply(items){
+ const form=$('ffBurgerForm'),inputs=[...form.querySelectorAll('[data-burger-item]')],notes=[...form.querySelectorAll('[data-burger-item-note]')];
+ const actions=items.map(x=>({row:x,input:inputs.find(y=>y.dataset.burgerItem===x.id),note:notes.find(y=>y.dataset.burgerItemNote===x.id)}));
+ if(actions.some(x=>!x.input||!x.note))fail('تغيرت أصناف قسم البرجر؛ أعد فتح أمر المطبخ');
+ for(const input of inputs){input.value='0';input.dispatchEvent(new Event('input',{bubbles:true}));}for(const input of notes)input.value='';
+ for(const {row,input,note} of actions){input.value=String(row.qty);note.value=row.item_notes;input.dispatchEvent(new Event('input',{bubbles:true}));}
+ const summary=$('ff360BurgerSummary');if(summary)summary.textContent=items.map(x=>x.qty+' × '+x.name+' — '+x.item_notes).join('\n');
+}
+function applyText(t,items,rows,selectedMode){
+ if(!t.area?.isConnected)fail('المسودة لم تعد متاحة');
+ // Use the real parser, not an alternate order format. Preserve non-item fields and notes.
+ const oldCatalog=ff49Catalog;const oldActor=ff49CatalogActor;const oldAt=ff49CatalogAt;
+ try{
+  ff49Catalog=rows;ff49CatalogActor=t.ctx.actor;ff49CatalogAt=Date.now();
+  const added=linesFor(items),round=ff49ParseItemsAndNotes(added,{allowPartial:true});
+  if(round.errors.length||round.warnings.length||!same(normalizedItems(round.items),normalizedItems(items)))fail('تعذر تمثيل الاختيار في محلل الطلب دون فقد البيانات');
+  const previous=ff49ParseItemsAndNotes(t.before,{allowPartial:true,allowEmpty:true});if(previous.errors.length)fail('صحح المسودة الحالية قبل نقل الأصناف');
+  const existing=t.before.split(/\r?\n/);const itemLines=new Set(previous.details.filter(d=>d.kind==='item').map(d=>d.line));
+  const base=selectedMode==='replace'?existing.filter((_,i)=>!itemLines.has(i+1)).join('\n'):t.before;
+  const next=[base.trimEnd(),added].filter(Boolean).join('\n');const parsed=ff49ParseItemsAndNotes(next,{allowPartial:true});if(parsed.errors.length||parsed.items.length>50)fail('المسودة النهائية غير صالحة أو تتجاوز 50 سطر صنف');
+  // Metadata stays in the existing draft. No order creation, notification or public counters.
+  const old=currentDraft(t.area.id);if(selectedMode==='append'&&old&&(!same(old.context,t.ctx)||old.text!==t.before))fail('تغيرت المسودة السابقة؛ اختر استبدال الأصناف أو اعتمد التحرير اليدوي أولًا');const previousBatches=selectedMode==='append'&&old&&same(old.context,t.ctx)&&old.text===t.before?(old.batches||[]):[];t.area.value=next;t.area.dispatchEvent(new Event('input',{bubbles:true}));imported.set(t.area.id,{actor:t.ctx.actor,context:t.ctx,text:next,batches:[...previousBatches,{message:t.message,reference:t.reference,selected:normalizedItems(items)}],items:normalizedItems(parsed.items)});
+ }catch(e){ff49Catalog=oldCatalog;ff49CatalogActor=oldActor;ff49CatalogAt=oldAt;throw e}
+}
+window.addEventListener('message',async e=>{
+ const t=active,m=e.data;if(!t||e.origin!==ORIGIN||e.source!==t.frame.contentWindow||!m||typeof m!=='object')return;
+ if(m.type==='ff360:ready'&&m.version==='V14'&&still(t)){t.frame.contentWindow.postMessage({type:'ff360:context',nonce:t.nonce,scope:t.ctx.scope,branch:t.ctx.branch},ORIGIN);return;}
+ if(m.type!=='ff360:selection'||m.nonce!==t.nonce||m.branch!==t.ctx.branch||t.completed||t.busy||!still(t))return;
+ const reply=ok=>{if(active===t)t.frame.contentWindow.postMessage({type:'ff360:result',nonce:t.nonce,ok},ORIGIN)};t.busy=true;const selectedMode=mode.value;mode.disabled=true;status.textContent='جارٍ التحقق من المصدر المركزي والصلاحية والسعر…';
+ try{
+  const [catalog,rows]=await Promise.all([readSource(),rpc(t.burger?'ff_burger_menu':'ff49_catalog')]);if(!still(t))fail('تغير الفرع أو الجلسة أو المسودة؛ أعد الاختيار');
+  t.message=m;t.reference='FF360-'+t.nonce.slice(0,8);const selected=convert(m,catalog,rows,t.ctx.scope,t.reference);
+  if(t.burger){burgerApply(selected.items);imported.set('burger',{actor:t.ctx.actor,context:t.ctx,text:burgerSnapshot(),message:m,reference:t.reference,selected:selected.items});}
+  else applyText(t,selected.items,rows,selectedMode);
+  t.completed=true;reply(true);status.textContent='تم اعتماد الأصناف في المسودة — لم يُحفظ الطلب بعد';alert(status.textContent);setTimeout(()=>{if(active===t)closePicker()},200);
+ }catch(err){reply(false);if(active===t)status.textContent=String(err.message||err)}finally{t.busy=false;mode.disabled=false}
+});
+// Open the same picker from every existing text input. The old parser and draft actions remain.
+function launchButton(area){return area?.nextElementSibling?.classList.contains('ff-unified-wrapper')?area.nextElementSibling.querySelector('.actions > button:first-child'):null}
+function scan(){
+ for(const id of targets){const a=$(id),b=launchButton(a);if(b&&!b.dataset.ff360Official){b.dataset.ff360Official=id;b.textContent='🍟 المنيو الرسمي المتصل';}}
+ const panel=$('ffbMenuPanel');if(panel&&!$('ff360MainPicker')){const b=node('button','🍟 اختيار الأصناف من المنيو الرسمي');b.type='button';b.id='ff360MainPicker';b.className='primary';b.dataset.ff360Official='newItems';panel.prepend(b);}
+ const fields=$('ffBurgerMenuFields');if(fields&&$('ff360BurgerSummary')&&[...fields.querySelectorAll('[data-burger-item]')].every(x=>Number(x.value)===0)&&$('ff360BurgerSummary').textContent!=='لم يتم اختيار أصناف بعد'){$('ff360BurgerSummary').textContent='لم يتم اختيار أصناف بعد';imported.delete('burger');}if(fields&&!$('ff360BurgerPicker')){const b=node('button','🍔 اختيار أصناف البرجر من المنيو الرسمي');b.type='button';b.id='ff360BurgerPicker';b.className='primary';b.dataset.ff360Official='burger';const summary=node('p','لم يتم اختيار أصناف بعد');summary.id='ff360BurgerSummary';summary.style.whiteSpace='pre-wrap';fields.before(b,summary);}
+}
+const css=node('style');css.id='ff360OfficialPickerCss';css.textContent='#ffbMenuPanel .ffb-menu-head,#ffbCategories,#ffbMenuGrid,#ffBurgerMenuFields{display:none!important}#ffbMenuPanel .ffb-order-layout{display:block!important}#ffbMenuPanel .ffb-v2-cart>p{display:none!important}#ff360PickerDialog::backdrop{background:#0009}#ff360MainPicker,#ff360BurgerPicker{min-height:44px;width:100%;margin:6px 0}';document.head.append(css);
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-ff360-official]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();const id=b.dataset.ff360Official;open(id==='burger'?null:$(id),id==='burger')},true);
+// A changed branch or an edited draft invalidates the imported selection; re-selection is required for its guarded submit.
+function currentDraft(id){const d=imported.get(id);return d&&d.actor===currentActor()?d:null}
+async function recheck(d,id){
+ const a=id==='burger'?null:$(id);if(!same(d.context,context(a,id==='burger'))||d.text!==(id==='burger'?burgerSnapshot():a?.value))fail('تغيرت المسودة المعتمدة؛ أعد اختيار الأصناف من المنيو الرسمي');
+ const [catalog,rows]=await Promise.all([readSource(),rpc(id==='burger'?'ff_burger_menu':'ff49_catalog')]);
+ if(!same(d.context,context(a,id==='burger'))||d.text!==(id==='burger'?burgerSnapshot():a?.value))fail('تغيرت المسودة أثناء التحقق');
+ for(const batch of id==='burger'?[d]:d.batches){const selected=convert(batch.message,catalog,rows,d.context.scope,batch.reference);if(!same(id==='burger'?selected.items:normalizedItems(selected.items),batch.selected))fail('تغيرت الأسعار أو قواعد المنيو؛ أعد اختيار الأصناف');}
+}
+// Guard the existing RPCs, without changing their payload format, roles or idempotency keys.
+// This is a UI integrity check, not a replacement for database authorization.
+function installRpcGuard(){
+ if(typeof rpc!=='function'||rpc.ff360Guard)return;const original=rpc;
+ const wrapped=async function(name,args={}){
+  let id=null,items=null;
+  if(name==='ff27_submit'&&args.p_kind==='delivery'){id='newItems';items=args.p_input?.p_items;}
+  else if(name==='ff27_submit'&&args.p_kind==='reservation'){id='ff49ReserveItems';items=args.p_input?.p_items;}
+  else if(name==='ff50_change_request'){id='ff50RequestItems';items=args.p_items;}
+  else if(name==='ff52_regular_addition_create'){id='additionItemsInput';items=args.p_items;}
+  else if(name==='ff52_late_addition_create'){id='ff52LateItems';items=args.p_items;}
+  else if(name==='ff_burger_send'){id='burger';items=args.p_items;}
+  const d=id&&currentDraft(id);if(d){await recheck(d,id);if(id==='burger'){const sorted=x=>x?.map(v=>({id:v.id,qty:v.qty,item_notes:v.item_notes||''})).sort((a,b)=>a.id.localeCompare(b.id));if(!same(sorted(items),sorted(d.selected)))fail('تغير أمر البرجر بعد الاختيار');}else if(!Array.isArray(items)||!same(normalizedItems(items),d.items))fail('تغيرت الأصناف بعد الاعتماد؛ أعد المعاينة');}
+  const result=await original(name,args);if(d&&imported.get(id)===d)imported.delete(id);return result;
+ };wrapped.ff360Guard=true;rpc=wrapped;
+}
+// Keep typed/manual orders available by explicit draft choice, as in the existing approved workflow.
+// Do not silently treat an edited imported draft as a newly validated official selection.
+document.addEventListener('input',e=>{const d=currentDraft(e.target?.id);if(d&&d.text!==e.target.value){const a=e.target;if(!a.dataset.ff360DetachShown){a.dataset.ff360DetachShown='1';const b=node('button','اعتماد التحرير اليدوي (إلغاء ربط المسودة بالاختيار الرسمي)');b.type='button';b.className='outline';b.onclick=()=>{if(currentDraft(a.id)){imported.delete(a.id);alert('تم تحويل المسودة إلى الإدخال اليدوي؛ راجع الأسعار والملاحظات قبل الحفظ')}delete a.dataset.ff360DetachShown;b.remove()};a.after(b);}}},true);
+function forwardQuick(dest,d){try{const a=$(dest);if(!d||!a||d.actor!==currentActor()||$('ffbQuickInput').value!==d.text)return;const ctx=context(a,false);if(ctx.branchId!==d.context.branchId)return;const parsed=ff49ParseItemsAndNotes(a.value,{allowPartial:true});if(parsed.errors.length||!same(normalizedItems(parsed.items),d.items))return;imported.set(dest,{...d,context:ctx,text:a.value,items:normalizedItems(parsed.items)});}catch{}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='ffbQuickCommit'){const d=currentDraft('ffbQuickInput');if(d)setTimeout(()=>forwardQuick('newItems',d),0);}
+ if(b.id==='ffbQuickReservation'){const d=currentDraft('ffbQuickInput');if(d)setTimeout(()=>forwardQuick('ff49ReserveItems',d),90);}
+ if(b.id==='ffA06DiscardDraft')queueMicrotask(()=>{if(!$('newItems')?.value){imported.delete('newItems');imported.delete('ffbQuickInput');}});
+ if(b.id==='ff49ReservationsClose')imported.delete('ff49ReserveItems');
+ if(b.id==='ff50RequestCancel')imported.delete('ff50RequestItems');
+ if(b.id==='ff52LateClose')imported.delete('ff52LateItems');
+ if(b.dataset.closeAddition)imported.delete('additionItemsInput');
+ if(b.id==='ffBurgerCancel'){imported.delete('burger');if($('ff360BurgerSummary'))$('ff360BurgerSummary').textContent='لم يتم اختيار أصناف بعد';}
+},true);
+window.addEventListener('ff-luxe-session-reset',()=>{closePicker();imported.clear()});window.addEventListener('ff:order-created',()=>{imported.delete('newItems');imported.delete('ffbQuickInput');});
+function start(){scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});installRpcGuard();window.addEventListener('ff-assembly-snapshot-success',installRpcGuard);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+// Expose a pure read-only converter for reproducible tests, not a mutation bypass.
+window.ff360OfficialMenu=Object.freeze({convert,linesFor});
+})();
+
+</script></body></html>
