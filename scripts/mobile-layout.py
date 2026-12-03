@@ -755,8 +755,11 @@ with sync_playwright() as playwright:
                     if(name==='ff76_report_approval_save')return new Promise(resolve=>{window.__oldApproval=resolve});
                     return Promise.resolve([]);
                   };
-                  window.ff76OpenReports();
                 }""")
+                # Open reporting via its institutional module; a legacy direct opener does not change the 360 route.
+                page.locator('#ff360-home-button').evaluate('b=>{if(!b.hidden)b.click()}')
+                page.locator('#ff360-primary [data-module=reports]').click()
+                page.locator('#ff360-primary [data-route=reports]').click()
                 page.wait_for_function("!document.getElementById('ff76Run').disabled && !!document.querySelector('#ff76Body section')")
                 page.locator("#ff76Mode").select_option("custom")
                 for box in page.locator("#ff76Choices input").all():
