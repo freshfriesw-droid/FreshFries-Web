@@ -596,7 +596,9 @@ with sync_playwright() as playwright:
                 assert page.locator('label[for="newFee"]').text_content().strip() == "رسوم التوصيل"
                 assert page.locator("#newFee").get_attribute("placeholder") == "اكتب الأجرة أو 0 للمجاني"
                 # DEC-10: manager grant/revoke and staff draft/review; revoked UI closes.
-                page.evaluate("""() => {
+                # Re-establish the synthetic manager after reset, then use the real operations
+                # overview route: FF360 intentionally hides the legacy hero outside that route.
+                page.evaluate("""async () => {
                   const old=rpc;window.__qaDelegationOriginalRpc=old;window.__qaDelegation=null;window.__qaDelegationCalls=[];
                   rpc=async(name,args)=>{
                     if(name==='ff82_manager_accounts')return [{user_id:'fixture-delegate',role:'cashier',display_name:'موظف اختبار',branch_id:'qa-branch',branch_name:'القاهرة'}];
@@ -615,8 +617,13 @@ with sync_playwright() as playwright:
                     if(name==='ff82_delegate_review'){window.__qaDelegationCalls.push(args);return {ok:true}}
                     return old(name,args);
                   };
-                  data.role='manager';window.ffContentDelegation.sync(true);
+                  user={id:'fixture-manager'};data.role='manager';
+                  window.dispatchEvent(new Event('ff-luxe-session-reset'));
+                  await window.ffContentDelegation.sync(true);
                 }""")
+                page.locator("#ff360-primary [data-module=operations]").click()
+                page.locator("#ff360-primary [data-route=operations_overview]").click()
+                page.locator("#ff82Open").wait_for(state="visible")
                 page.locator("#ff82Open").click()
                 delegation=page.locator("#ff82Delegation")
                 delegation.locator("[data-d-account] option").wait_for(state="attached")
