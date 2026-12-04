@@ -12,7 +12,7 @@ permissions:
 jobs:
   verify-public-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - name: Verify deployed HTML and approved read-only menu contract
         shell: bash
@@ -26,7 +26,7 @@ jobs:
           import urllib.request
 
           EXPECTED_DESCRIPTIONS = '670300614c49d6d6cdd6329e195307f868e44d011f9074e519f9d2b48bec7d2f'
-          def read(url, headers=None, body=None):
+          def read(url, headers=None, body=None, evidence=False):
               request = urllib.request.Request(url, data=body, headers={
                   'Accept-Encoding': 'identity', 'User-Agent': 'FreshFries-release-QA/1.0',
                   'Cache-Control': 'no-cache', **(headers or {})
@@ -36,6 +36,8 @@ jobs:
                       with urllib.request.urlopen(request, timeout=20) as response:
                           if response.status != 200:
                               raise RuntimeError('Unexpected HTTP status')
+                          if evidence:
+                              print('HTTP cache metadata:', {k: response.headers.get(k) for k in ('Age', 'CF-Cache-Status', 'Cache-Control', 'ETag')}, flush=True)
                           return response.read()
                   except (OSError, RuntimeError):
                       if attempt == 2:
@@ -44,26 +46,33 @@ jobs:
           def git_blob(data):
               return hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\x00' + data).hexdigest()
           release = str(int(time.time()))
-          luxe = read('https://freshfriesz.com/?ff360_verify=' + release)
-          menu = read('https://menu.freshfriesz.com/?ff360=items&ff360_verify=' + release)
-          print('LUXE deployed blob:', git_blob(luxe))
-          print('Menu deployed blob:', git_blob(menu))
-          # Same tightly bounded edge-beacon normalization as the existing apex probe.
+          # Keep the strict custom query AND the ordinary paths. Retry propagation, never ignore mismatch.
           beacon = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]+" integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'\{[^<>\r\n]*\}\' crossorigin="anonymous"></script>\n(?=</body>\s*</html>\s*\Z)')
           errors = []
-          for name, remote, url in [
-              ('LUXE', luxe, 'https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/0cee64f7955e2755d690e840ec51572ab47fe40a/index.html'),
-              ('Menu', menu, 'https://raw.githubusercontent.com/freshfriesw-droid/freshfries-menu/decfa6c1c232fe18a3f32e995692efa0f8c4c34c/index.html'),
-          ]:
-              try:
-                  source = read(url)
-                  normalized, count = beacon.subn(b'', remote)
-                  matched = remote == source or (count == 1 and normalized == source)
-                  print(name, 'source blob', git_blob(source), 'normalized blob', git_blob(normalized), 'removed beacon count', count, 'exact parity', matched)
-                  if not matched:
-                      errors.append(name + ' deployed source differs')
-              except Exception as exc:
-                  errors.append(name + ' source comparison unavailable: ' + type(exc).__name__)
+          def verify(name, url, source):
+              last = None
+              for attempt in range(4):
+                  try:
+                      remote = read(url, evidence=True)
+                      normalized, count = beacon.subn(b'', remote)
+                      matched = remote == source or (count == 1 and normalized == source)
+                      print(name, 'attempt', attempt + 1, 'source blob', git_blob(source), 'normalized blob', git_blob(normalized), 'removed beacon count', count, 'exact parity', matched, flush=True)
+                      last = remote
+                      if matched:
+                          return remote
+                  except (OSError, RuntimeError) as exc:
+                      print(name, 'attempt', attempt + 1, 'HTTP unavailable', type(exc).__name__, flush=True)
+                  if attempt < 3:
+                      time.sleep(12)
+              errors.append(name + ' deployed source differs or is unavailable after bounded retry')
+              return last
+          luxe_source = read('https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/93a24c49bcc890d0bd0bd1bc1baf4910bd112fa1/index.html')
+          menu_source = read('https://raw.githubusercontent.com/freshfriesw-droid/freshfries-menu/decfa6c1c232fe18a3f32e995692efa0f8c4c34c/index.html')
+          verify('LUXE query', 'https://freshfriesz.com/?ff360_verify=' + release, luxe_source)
+          verify('LUXE root', 'https://freshfriesz.com/', luxe_source)
+          verify('LUXE index', 'https://freshfriesz.com/index.html', luxe_source)
+          menu = verify('Menu', 'https://menu.freshfriesz.com/?ff360=items&ff360_verify=' + release, menu_source)
+          assert menu is not None, 'Menu unavailable'
           text = menu.decode('utf-8')
           key = re.search(r"const FF_PUBLIC_KEY\s*=\s*'(sb_publishable_[A-Za-z0-9_-]+)'", text)
           assert key, 'Expected public read key not found'
@@ -94,5 +103,5 @@ jobs:
               assert set(offer['branches']) <= {'شارع القاهرة', 'سام مول', 'شارع الخمسين'}
           print('PASS: live public RPC; 26 SKUs / 30 options; approved descriptions; redaction; offer dates.')
           assert not errors, '; '.join(errors)
-          print('PASS: both deployed HTML files equal pinned source (only known edge beacon permitted).')
+          print('PASS: all required deployed HTML paths equal pinned source (only known edge beacon permitted).')
           PY
