@@ -19,7 +19,27 @@ def strip(s):
  return re.sub(r'<style\b[^>]*>[\s\S]*?</style>','',s,flags=re.I).replace('<link rel="stylesheet" href="./styles/luxe-p2-components.css?v=20261125-p2">\n','')
 current_html=strip((root/'index.html').read_text())
 baseline_html=strip((base/'index.html').read_text())
-if os.environ.get('P2_STEP04_REGRESSION')=='1':
+if os.environ.get('P2_FF360_REGRESSION')=='1':
+ # The institutional shell intentionally differs from closed P2. Preserve the
+ # historical test above/below; for this release allow only exact reviewed
+ # source hunks against a pinned institutional tree, including all inline CSS.
+ delta=json.loads((root/'docs/implementation/FF360-P2-reviewed-source-delta-20261204.json').read_text())
+ assert delta['base_commit']==os.environ['P2_FF360_BASE_SHA']
+ assert [h['id'] for h in delta['hunks']]==['settings_overlay_preserve_route','branch_manager_scoped_read_only_overview']
+ original=(base/'index.html').read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(original)).encode()+b'\x00'+original).hexdigest()==delta['base_index_blob']
+ candidate=(root/'index.html').read_text()
+ for h in delta['hunks']:
+  assert h['after']!=h['before'] and candidate.count(h['after'])==1,h['id']
+  candidate=candidate.replace(h['after'],h['before'],1)
+ assert candidate.encode('utf-8')==original,'unexpected institutional markup, script or inline style delta'
+ # Compare full sets of executable and style assets, not just existing files.
+ def app_assets(tree):
+  return {str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()
+          for directory in ('scripts','styles','assets')
+          for p in (tree/directory).rglob('*') if p.is_file() and p.suffix.lower() in ('.js','.mjs','.css')}
+ assert app_assets(root)==app_assets(base),'unexpected external JS/CSS delta'
+elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
  # Actual browser parity still renders the candidate, including new attributes.
  accessibility_delta=root/'docs/implementation/STEP13-accessibility-delta-20261126.json'
@@ -89,7 +109,9 @@ else:
  assert current_html==baseline_html,'non-CSS application markup or script changed'
 changed={str(f.relative_to(base)) for f in list((base/'scripts').glob('*.js'))+list((base/'assets').glob('*.js')) if f.read_bytes()!=(root/f.relative_to(base)).read_bytes()}
 step03_scripts={'scripts/luxe-a07-elements.js','scripts/luxe-a07-design.js','scripts/luxe-dashboard-studio.js','scripts/luxe-content-studio.js'}
-if os.environ.get('P2_STEP04_REGRESSION')=='1':
+if os.environ.get('P2_FF360_REGRESSION')=='1':
+ assert not changed,changed
+elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # No unrelated scripts changed; keep all visual/focus/pixel comparisons intact.
  assert changed==step03_scripts|{'scripts/luxe-a08-dashboard.js','scripts/luxe-shared-photo-menu-20261123.js','scripts/luxe-report-center-20261123.js','scripts/luxe-content-delegation.js','scripts/luxe-a11-communications.js'},changed
 elif os.environ.get('P2_STEP03_REGRESSION')=='1':
