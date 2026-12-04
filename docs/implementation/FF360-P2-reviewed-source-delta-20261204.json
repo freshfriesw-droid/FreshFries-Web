@@ -1,7 +1,7 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "1f5bcb0b8458d4013c9cb44b024688d7132fcb01",
+  "reviewed_candidate": "F7/F8/F11 POS journal scoped UI increment on 4e12dc100187e8af3ca094330b198c6515b98247",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
@@ -18,7 +18,32 @@
       "id": "linked_standalone_bread_compatibility",
       "before": "   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id));",
       "after": "   const breadLink=(id,o)=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.length===0&&((a.id==='white_bread'&&a.sku==='FF-ADD-008'&&id==='a13')||(a.id==='brown_bread'&&a.sku==='FF-ADD-009'&&id==='a14'));\n   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&((o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id))||breadLink(id,o)));"
+    },
+    {
+      "id": "pos_journal_review_validated_and_readonly_render",
+      "before": "function paintFinancialDev(v,scopeText){",
+      "after": "const POS_JOURNAL_COUNTS=[['events','إجمالي أحداث المطابقة'],['unposted','غير مرحلة'],['posted','مرحلة محاسبيًا'],['reversed','معكوسة محاسبيًا'],['review_required','تحتاج مراجعة']];\nfunction readPosJournalReview(v){\n const a=readFinancialDev(v),r=a?.pos_journal_review;\n if(!r||r.source!=='ff360_pos_journal_review'||r.mode!=='development_reconciliation_only'||!POS_JOURNAL_COUNTS.every(([k])=>safeCount(r[k])))return null;\n const total=a.invoices+a.collections+a.refunds,classified=r.unposted+r.posted+r.reversed+r.review_required;\n if(!safeCount(total)||!safeCount(classified)||r.events!==total||r.events!==classified)return null;\n return r;\n}\nfunction appendPosJournalReview(root,v){\n const r=readPosJournalReview(v),section=create('section','');section.dataset.ff360PosJournalReview='';\n section.append(create('h3','','مطابقة الفواتير والتحصيل والمرتجعات مع القيود'));\n if(!r){const p=create('p','ff360-muted','بيانات المطابقة غير متاحة أو غير متسقة؛ لا تعني عدم وجود معاملات');p.setAttribute('role','status');section.append(p);root.append(section);return;}\n const list=create('div','ff360-kpis');\n for(const [k,label] of POS_JOURNAL_COUNTS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360PosJournalCount=k;item.append(create('span','ff360-muted',label),value);list.append(item);}\n section.append(list,create('p','ff360-muted','المصدر: قاعدة التشغيل — جميع الأحداث التطويرية ضمن النطاق المحدد. الأعداد ليست مبالغ أو أرصدة. القيد العكسي لا يلغي الفاتورة أو يعيد النقد تلقائيًا.'));\n root.append(section);\n}\nfunction paintFinancialDev(v,scopeText){"
+    },
+    {
+      "id": "pos_journal_sales_and_cashbox_panel",
+      "before": " root.append(create('p','ff360-muted','هذه مؤشرات جاهزية وتطوير، وليست أرصدة أو إيرادات أو تأكيدًا لقبض الأموال. التشغيل الرسمي يتطلب القبول والاعتماد.'));",
+      "after": " appendPosJournalReview(root,v);\n root.append(create('p','ff360-muted','هذه مؤشرات جاهزية وتطوير، وليست أرصدة أو إيرادات أو تأكيدًا لقبض الأموال. التشغيل الرسمي يتطلب القبول والاعتماد.'));"
+    },
+    {
+      "id": "pos_journal_report_cache_key",
+      "before": "module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module]);",
+      "after": "module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v)]);"
+    },
+    {
+      "id": "pos_journal_accounting_and_reports",
+      "before": " if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV (Excel)');",
+      "after": " if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);\n if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV (Excel)');"
+    },
+    {
+      "id": "pos_journal_scoped_csv",
+      "before": " const cell=v=>{let x=String(v??'').replace(/[\\r\\n\\u0000-\\u001f]/g,' ');",
+      "after": " const reconciliation=readPosJournalReview(v);if(reconciliation){for(const [k,label] of POS_JOURNAL_COUNTS)rows.push(['مطابقة القيود',label,String(reconciliation[k]),branch,'A08 / ff360_pos_journal_review',new Date(v.financial_development.as_of).toISOString(),'جميع الأحداث التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}\n const cell=v=>{let x=String(v??'').replace(/[\\r\\n\\u0000-\\u001f]/g,' ');"
     }
   ],
-  "visual_contract": "No CSS or external JS asset changes. Unprivileged mock cashier must have no branch manager panel. Focus and actual mounted component computed style and exact component pixels remain strict."
+  "visual_contract": "No CSS or external JS asset changes. Unprivileged mock cashier must have no branch manager panel. Focus and actual mounted component computed style and exact component pixels remain strict. New read-only KPI cards in existing manager panels use existing style classes; no legacy visual guard relaxed."
 }
