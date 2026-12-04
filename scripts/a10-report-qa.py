@@ -99,8 +99,10 @@ with sync_playwright() as pw:
  if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {already_exists:false}}
  return prior(name,args);
  };
- window.ff76OpenReports();
  }""")
+ # Exercise the real institutional reports entry instead of opening a hidden legacy panel.
+ page.locator('#ff360-primary [data-module="reports"]').click()
+ page.locator('#ff360-primary [data-route="reports"]').click()
  page.locator('#ff76Body [data-report-section=finance]').wait_for()
  assert 'أصناف مخصصة اختباريًا' in page.locator('#ff76Body [data-report-section=items] h3').inner_text()
  assert 'المبالغ المسجلة ورسوم التوصيل' in page.locator('#ff76Body [data-report-section=finance] h3').inner_text()
