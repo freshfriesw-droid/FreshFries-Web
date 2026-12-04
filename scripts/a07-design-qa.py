@@ -448,6 +448,8 @@ with sync_playwright() as pw:
    dlg.locator("select[name=screen]").select_option("cashier")
    dlg.locator("select[name=role]").select_option("cashier")
    dlg.locator("#ffA07Gallery summary").click()
+   # The details toggle dispatches asynchronously; require exactly 16 rendered choices.
+   page.wait_for_function("()=>document.querySelectorAll('#ffStudio .ff-a07-gallery-choice').length===16")
    assert dlg.locator(".ff-a07-gallery-choice").count()==16
    dlg.locator(".ff-a07-gallery-choice").nth(7).click()
    assert dlg.locator("select[name=pack]").input_value()=="D08"
