@@ -6101,7 +6101,7 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
   for(const [k,label] of [['orders_today','طلبات اليوم'],['active_orders','طلبات جارية'],['completed_orders','طلبات مكتملة'],['late_orders','متأخرة (30 دقيقة)']]){
    const item=make('article',undefined,'ff360-kpi'),value=make('strong',String(v[k]),'ff360-value');value.dataset.ff360BranchMetric=k;item.append(make('span',label,'muted'),value);grid.append(item);
   }
-  const refresh=make('button','تحديث متابعة الفرع','outline');refresh.type='button';refresh.onclick=()=>void read(true);
+  const refresh=make('button','تحديث متابعة الفرع','outline');refresh.type='button';refresh.id='ff360BranchManagerRefresh';refresh.setAttribute('aria-label','تحديث متابعة الفرع');refresh.onclick=()=>void read(true);
   panel.append(grid,make('p','اليوم التشغيلي: '+v.business_day+' · المصدر: قاعدة التشغيل','muted'),refresh);panel.hidden=false;
  }
  async function read(force=false){
