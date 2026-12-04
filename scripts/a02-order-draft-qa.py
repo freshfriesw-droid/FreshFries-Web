@@ -28,12 +28,15 @@ rows = [
     dict(id='chicken', name='تشكن فرايز', price=1500, active=True, parser_aliases=['تشكن'], ff360_sku='FF-MN-002', ff360_options=['m2']),
     dict(id='burger', name='سماش برجر دبل أسمر', price=2000, active=True, parser_aliases=['برجر اسمر دبل'], ff360_sku='FF-BG-004', ff360_options=['b4']),
     dict(id='fries-addon', name='إكسترا فرايز', price=500, active=True, parser_aliases=[], ff360_sku='FF-ADD-002', ff360_options=['a2']),
+    dict(id='white-bread', name='قطعتين خبز أبيض', price=150, active=True, parser_aliases=[], ff360_sku='FF-ADD-008', ff360_options=['a13']),
+    dict(id='brown-bread', name='قطعتين خبز أسمر', price=200, active=True, parser_aliases=[], ff360_sku='FF-ADD-009', ff360_options=['a14']),
 ]
 # Minimal controlled fixture with V14 shape; unused options are not real catalog data.
-options = {f'x{i}': dict(sku=f'FIXTURE-{i}', price=1, available=False, requiresMeal=False, name=f'fixture {i}', linkAddonIds=[]) for i in range(27)}
+options = {f'x{i}': dict(sku=f'FIXTURE-{i}', price=1, available=False, requiresMeal=False, name=f'fixture {i}', linkAddonIds=[]) for i in range(25)}
 options.update(m2=dict(sku='FF-MN-002', price=1500, available=True, requiresMeal=False, name='تشكن فرايز', linkAddonIds=[]), b4=dict(sku='FF-BG-004', price=2000, available=True, requiresMeal=False, name='سماش برجر دبل أسمر', linkAddonIds=[]), a2=dict(sku='FF-ADD-002', price=500, available=True, requiresMeal=True, name='إكسترا فرايز', linkAddonIds=['extra_fries']))
-catalog = dict(version='V14', options=options, rules={'m2':[{'addonId':'extra_fries','maxPerUnit':1}]}, addonSkus={'extra_fries':'FF-ADD-002'}, onionOptions=['بصل عادي','بصل مكرمل'], offers=[], allergyStatus='hidden')
-message = dict(type='ff360:selection', version='V14', lines=[dict(id='m2~1', option_id='m2', sku='FF-MN-002', quantity=1, unit_price=1500, onion=None, addons=[dict(id='extra_fries', sku='FF-ADD-002', quantity=1, unit_price=500)])], total=2000)
+options.update(a13=dict(sku='FF-ADD-008', price=150, available=True, requiresMeal=False, name='قطعتين خبز أبيض', linkAddonIds=[]), a14=dict(sku='FF-ADD-009', price=200, available=True, requiresMeal=False, name='قطعتين خبز أسمر', linkAddonIds=[]))
+catalog = dict(version='V14', options=options, rules={'m2':[{'addonId':a,'maxPerUnit':1} for a in ('extra_fries','white_bread','brown_bread')]}, addonSkus={'extra_fries':'FF-ADD-002','white_bread':'FF-ADD-008','brown_bread':'FF-ADD-009'}, onionOptions=['بصل عادي','بصل مكرمل'], offers=[], allergyStatus='hidden')
+message = dict(type='ff360:selection', version='V14', lines=[dict(id='m2~1', option_id='m2', sku='FF-MN-002', quantity=1, unit_price=1500, onion=None, addons=[dict(id='extra_fries', sku='FF-ADD-002', quantity=1, unit_price=500),dict(id='white_bread',sku='FF-ADD-008',quantity=1,unit_price=150),dict(id='brown_bread',sku='FF-ADD-009',quantity=1,unit_price=200)])], total=2350)
 fixture = """rows=>{
  document.body.dataset.access='staff'; document.body.classList.remove('ff-booting');
  document.getElementById('loginOverlay').classList.add('hidden'); user={id:'a02-fixture'};
@@ -122,7 +125,9 @@ with sync_playwright() as pw:
         pick=page.frame_locator('#ff360PickerDialog iframe').locator('#choose');pick.wait_for();page.wait_for_function("document.getElementById('ff360PickerDialog').open")
         pick.click();page.wait_for_function("document.getElementById('newItems').value.includes('إكسترا فرايز')")
         parsed=page.evaluate("ff49ParseItemsAndNotes(document.querySelector('#newItems').value)");assert not parsed['errors']
-        assert len(parsed['items'])==2 and sum(i['qty']*i['price'] for i in parsed['items'])==2000
+        assert len(parsed['items'])==4 and sum(i['qty']*i['price'] for i in parsed['items'])==2350
+        for name in ('قطعتين خبز أبيض','قطعتين خبز أسمر'):
+            assert any(i['name']==name and 'إضافة مرتبطة' in i['item_notes'] for i in parsed['items']),parsed
         assert 'وجبة مرتبطة' in parsed['items'][0]['item_notes'] and 'إضافة مرتبطة' in parsed['items'][1]['item_notes']
         assert 'ملاحظة: اختبار' in draft.input_value();dialog.wait_for(state='hidden')
         assert page.evaluate('__qaWrites.length')==0
