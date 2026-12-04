@@ -25,7 +25,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  # source hunks against a pinned institutional tree, including all inline CSS.
  delta=json.loads((root/'docs/implementation/FF360-P2-reviewed-source-delta-20261204.json').read_text())
  assert delta['base_commit']==os.environ['P2_FF360_BASE_SHA']
- assert [h['id'] for h in delta['hunks']]==["settings_overlay_preserve_route","branch_manager_scoped_read_only_overview","linked_standalone_bread_compatibility","pos_journal_review_validated_and_readonly_render","pos_journal_sales_and_cashbox_panel","pos_journal_report_cache_key","pos_journal_accounting_and_reports","pos_journal_scoped_csv","material_reference_preview_validated_readonly_panel","material_reference_preview_inventory_only"]
+ assert [h['id'] for h in delta['hunks']]==["settings_overlay_preserve_route","branch_manager_scoped_read_only_overview","linked_standalone_bread_compatibility","pos_journal_review_validated_and_readonly_render","pos_journal_sales_and_cashbox_panel","pos_journal_report_cache_key","material_reference_preview_inventory_only","pos_journal_accounting_and_reports","pos_journal_scoped_csv","material_reference_preview_validated_readonly_panel"]
  original=(base/'index.html').read_bytes()
  assert hashlib.sha1(b'blob '+str(len(original)).encode()+b'\x00'+original).hexdigest()==delta['base_index_blob']
  candidate=(root/'index.html').read_text()
