@@ -29,12 +29,12 @@ Deno.serve(async(req:Request)=>{
       for(;;){const r=await reader.read();if(r.done)break;size+=r.value.byteLength;if(size>2000000)throw new Error("oversize");payload+=decoder.decode(r.value,{stream:true});}
       payload+=decoder.decode();
     }finally{await reader.cancel().catch(()=>{});}
-    stage='apply';const result=await db`select ff_private.ff360_supplier_sync_finish(${ticket}::uuid,${payload}::jsonb) as result`;
+    stage='apply';const result=await db`select ff_private.ff360_supplier_sync_finish(${ticket}::uuid,${db.json(JSON.parse(payload))}::jsonb) as result`;
     // Only non-sensitive revision, count, status leave this worker.
     const v=result[0]?.result;
     return reply({status:v?.status,revision:v?.revision,count:v?.count});
   }catch(e){
-    const code=(e as {code?:string})?.code;const msg=(e as Error)?.message;const diagnostic=typeof code==='string'&&/^[0-9A-Z]{5}$/.test(code)?code:typeof msg==='string'&&/^source_http_[0-9]{3}$/.test(msg)?msg:'unspecified';
+    const code=(e as {code?:string})?.code;const msg=(e as Error)?.message;const known=['invalid supplier snapshot','supplier snapshot digest or revision invalid','stale or conflicting supplier revision','duplicate or missing supplier identity','supplier field contract invalid','supplier field invalid'];const diagnostic=typeof msg==='string'&&known.includes(msg)?msg:typeof code==='string'&&/^[0-9A-Z]{5}$/.test(code)?code:typeof msg==='string'&&/^source_http_[0-9]{3}$/.test(msg)?msg:'unspecified';
     if(claimed)try{await db`select ff_private.ff360_supplier_sync_finish(${ticket}::uuid,null::jsonb)`;}catch{/* next schedule expires ticket */}
     return reply({status:"sync_failed",stage,diagnostic},503);
   }
