@@ -66,7 +66,7 @@ jobs:
                       time.sleep(12)
               errors.append(name + ' deployed source differs or is unavailable after bounded retry')
               return last
-          luxe_source = read('https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/93a24c49bcc890d0bd0bd1bc1baf4910bd112fa1/index.html')
+          luxe_source = read('https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/40d2b4931ec74c256c8cd6a77d99a3c4e7a34f37/index.html')
           menu_source = read('https://raw.githubusercontent.com/freshfriesw-droid/freshfries-menu/decfa6c1c232fe18a3f32e995692efa0f8c4c34c/index.html')
           verify('LUXE query', 'https://freshfriesz.com/?ff360_verify=' + release, luxe_source)
           verify('LUXE root', 'https://freshfriesz.com/', luxe_source)
