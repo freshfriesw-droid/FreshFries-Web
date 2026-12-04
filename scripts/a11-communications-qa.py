@@ -26,7 +26,10 @@ with sync_playwright() as pw:
  ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin) else r.abort())
  page=ctx.new_page();page.goto(origin,wait_until='load');page.evaluate(fixture,'manager')
  page.wait_for_function("()=>window.__a06Calls.some(x=>x.name==='ff_a11_message_access')")
- page.evaluate("()=>{document.getElementById('ff39Panel').classList.remove('hidden');document.getElementById('ff39InboxBtn').click();document.getElementById('ff39Panel').classList.remove('hidden')}")
+ # Enter the real institutional manager route; never force a hidden panel visible.
+ page.locator('#ff360-primary [data-module="operations"]').click()
+ page.locator('#ff360-primary [data-route="messages"]').click()
+ expect(page.locator('#ff39Panel')).to_be_visible()
  expect(page.locator('#ffA11Preview')).to_be_visible()
  page.locator('#ff39Role').select_option('cashier');page.locator('#ff39Branch').select_option('b1')
  page.locator('#ff39Title').fill('QA test');page.locator('#ff39Body').fill('<img src=x onerror=alert(1)>')
