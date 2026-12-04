@@ -1,7 +1,7 @@
 name: LUXE P2 component cascade QA
 on:
   pull_request:
-    paths: ['index.html','styles/**','assets/*.css','scripts/p2-component-qa.py','scripts/luxe-a07-design.js','scripts/luxe-a07-elements.js','scripts/luxe-dashboard-studio.js','scripts/luxe-content-studio.js','.github/workflows/luxe-p2-component-qa.yml','docs/implementation/P2-css-consolidation-20261125.json']
+    paths: ['index.html','styles/**','assets/*.css','scripts/p2-component-qa.py','scripts/luxe-a07-design.js','scripts/luxe-a07-elements.js','scripts/luxe-dashboard-studio.js','scripts/luxe-content-studio.js','.github/workflows/luxe-p2-component-qa.yml','docs/implementation/P2-css-consolidation-20261125.json','docs/implementation/FF360-P2-reviewed-source-delta-20261204.json']
   push:
     branches: [main]
     paths: ['scripts/p2-publish-probe.py','scripts/luxe-a07-design.js','scripts/luxe-a07-elements.js','scripts/luxe-dashboard-studio.js','styles/luxe-a07-design.css','styles/luxe-p2-components.css','docs/implementation/P2-css-consolidation-20261125.json','.github/workflows/luxe-p2-component-qa.yml']
@@ -36,8 +36,17 @@ jobs:
           mkdir -p p2-evidence/historical
           cp -a "$RUNNER_TEMP/p2-closed/p2-evidence/." p2-evidence/historical/ || true
           exit "$status"
-      - name: Compare current editor against closed P2 default workspaces
-        run: P2_CURRENT_CHROME=1 P2_BASELINE="$RUNNER_TEMP/p2-closed" P2_STEP04_REGRESSION=1 python scripts/p2-component-qa.py
+      - name: Load pinned institutional baseline for explicitly reviewed FF360 release
+        run: |
+          git fetch --no-tags --depth=1 origin bcf4ca7260a6585e4f4e6e956086d348661d70b3
+          mkdir -p "$RUNNER_TEMP/p2-ff360-base"
+          git archive bcf4ca7260a6585e4f4e6e956086d348661d70b3 | tar -x -C "$RUNNER_TEMP/p2-ff360-base"
+      - name: Compare current FF360 against pinned institutional workspaces
+        env:
+          P2_FF360_BASE_SHA: bcf4ca7260a6585e4f4e6e956086d348661d70b3
+          P2_FF360_REGRESSION: '1'
+          P2_CURRENT_CHROME: '1'
+        run: P2_BASELINE="$RUNNER_TEMP/p2-ff360-base" python scripts/p2-component-qa.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -77,6 +77,9 @@ with sync_playwright() as pw:
  page.evaluate("""async ()=>{window.__a09Content=[];await ffContentStudio.sync(true)}""")
  assert page.locator("#staffOrders [data-cancel-order=qa-order]").inner_text().strip()==page.evaluate("window.__a09OriginalCancelText")
  assert page.locator('[data-ff-guidance="orders.guidance"] a').count()==0
+ # Manager delegation lives on the operational dashboard, enter it through the real route.
+ page.locator('#ff360-primary [data-module="operations"]').click()
+ page.locator('#ff360-primary [data-route="operations_overview"]').click()
  page.locator("#ff82Open").click()
  dlg=page.locator("#ff82Delegation")
  dlg.locator("[data-d-account] option").wait_for(state="attached")

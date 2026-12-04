@@ -72,6 +72,11 @@ with sync_playwright() as pw:
   ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin) else route.abort())
   page=ctx.new_page();page.goto(origin,wait_until="load");page.evaluate(fixture,role)
   page.wait_for_function("()=>!!window.ffA08Dashboard&&!!window.ffDashboardStudio")
+  if role=="manager":
+   # Exercise the mounted legacy dashboard through the institutional route.
+   page.locator('#ff360-primary [data-module="operations"]').click()
+   page.locator('#ff360-primary [data-route="operations_overview"]').click()
+   page.locator("#ffx-dashboard").wait_for(state="visible")
   page.wait_for_function("()=>document.querySelector('#ffx-kpis [data-ffx-metric=orders_today] .ffx-kpi-value')?.textContent==='35'")
   assert page.locator("#ffx-kpis .ffx-kpi").count()==4
   ready=page.locator("#ffx-kpis [data-ffx-metric=available_drivers] .ffx-kpi-value")

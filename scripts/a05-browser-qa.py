@@ -101,15 +101,20 @@ def check_step09():
     page.expose_function("qaSharedRPC",shared_rpc)
     page.goto(origin,wait_until="load")
     page.wait_for_function("typeof window.ffLuxeOrderText?.appendText==='function'")
-    page.evaluate(base_fixture)
+    # A02 now accepts canonical catalog rows as a fixture argument.
+    # Load them through the shared mock RPC after changing the actor;
+    # never mark an empty/stale catalog fresh for a new session.
+    page.evaluate(base_fixture,menu)
     page.evaluate("""async actor=>{
       user={id:actor};selfPermissions={create_order:true,edit_order:true,assign_driver:true};
       client={channel:()=>({on(){return this},subscribe(){return this}}),removeChannel:async()=>{}};
       rpc=async(name,args={})=>window.qaSharedRPC(name,args);
-      ff49CatalogActor=user.id;ff49CatalogAt=Date.now();
+      ff49Catalog=[];ff49CatalogActor='';ff49CatalogAt=0;ff49CatalogLoad=null;
+      if(!await ff49LoadCatalog())throw Error('QA catalog not loaded');
       await reload(true);
     }""",actor)
-    page.wait_for_function("()=>data?.orders?.length===1")
+    page.wait_for_function("()=>data?.orders?.length===1 && ff49Catalog.some(x=>x.id==='chicken')")
+    assert page.evaluate("()=>ff49ParseItemsAndNotes('2 تشكن بدون شطة').items[0].qty===2")
     return ctx,page
    ca,a=session("step09-cs-a");cb,b=session("step09-cs-b")
    # New order draft: preserve value, selection, focused node, selected branch

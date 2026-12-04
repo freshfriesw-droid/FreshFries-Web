@@ -1,6 +1,8 @@
 """A04: real Chrome interactions using production pages and offline RPC fixtures.
 No production network, accounts, or records. Actual devices and push delivery are field acceptance.
 """
+import json
+from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,12 +15,37 @@ out.mkdir(exist_ok=True)
 server = ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=root))
 Thread(target=server.serve_forever,daemon=True).start()
 origin=f"http://127.0.0.1:{server.server_port}/"
+# Independent source and cross-origin menu fixtures, never real menu writes.
+menu_url='https://menu.freshfriesz.com/?ff360=items'
+api_url='https://bnlwciukxfpsmdbjhclr.supabase.co/rest/v1/rpc/ff_public_menu_live'
+catalog=dict(version='V14',options={f'x{i}':dict(sku=f'QA-{i}',available=False) for i in range(29)},rules={},addonSkus={},onionOptions=['بصل عادي','بصل مكرمل'],offers=[],allergyStatus='hidden')
+catalog['options']['b1']=dict(sku='FF-BG-001',name='سماش برجر',price=1000,available=True,requiresMeal=False,linkAddonIds=[])
+selection=dict(type='ff360:selection',version='V14',lines=[dict(id='b1',option_id='b1',sku='FF-BG-001',quantity=2,unit_price=1000,onion='بصل مكرمل',addons=[])],total=2000)
+def child_html():
+    return '''<!doctype html><meta charset="utf-8"><button id="choose" disabled>اختيار</button><script>
+    let ctx=null;
+    const target=PARENT;
+    addEventListener('message',e=>{
+     if(e.origin!==target||e.source!==parent)return;
+     if(e.data?.type==='ff360:context'){ctx=e.data;document.getElementById('choose').disabled=false;}
+    });
+    document.getElementById('choose').onclick=()=>parent.postMessage({...SELECTION,nonce:ctx.nonce,branch:ctx.branch},target);
+    parent.postMessage({type:'ff360:ready',version:'V14'},target);
+    </script>'''.replace('PARENT',json.dumps(origin.rstrip('/'))).replace('SELECTION',json.dumps(selection,ensure_ascii=False))
+def route(r):
+    if r.request.url.startswith(origin):return r.continue_()
+    if r.request.url==menu_url:return r.fulfill(status=200,content_type='text/html; charset=utf-8',body=child_html())
+    if r.request.url==api_url:
+        headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'apikey,content-type'}
+        if r.request.method=='OPTIONS':return r.fulfill(status=204,headers=headers)
+        return r.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(dict(catalog,serverNow=datetime.now(timezone.utc).isoformat()),ensure_ascii=False))
+    return r.abort()
 fixture="""async ({role})=>{
   document.body.dataset.access='staff';
   document.getElementById('loginOverlay').classList.add('hidden');
   user={id:'qa-'+role,email:'qa@example.invalid'};
   data=null; selfPermissions={};
-  const branch={id:'qa-cairo',name:'فرع تجريبي',code:'cairo'};
+  const branch={id:'qa-cairo',name:'شارع القاهرة',code:'cairo'};
   const ago=n=>new Date(Date.now()-n*60000).toISOString();
   const orders=[
    {id:'order-old',number:1,cashier_stage:'preparing',driver_id:'d1',driver_name:'QA',area:'QA',created_at:ago(45),items:[{name:'برجر',qty:1,item_notes:'بدون بصل'}]},
@@ -37,7 +64,7 @@ fixture="""async ({role})=>{
    if(window.__a04Revoked&&name==='ff_burger_my_branch')throw Error('QA revoked');
    if(name==='ff_v12_assembly_snapshot')return {role:'assembly',branch,orders};
    if(name==='ff_burger_my_branch')return {role,branches:[branch]};
-   if(name==='ff_burger_menu')return [{id:'qa-item',name:'سماش برجر',price:1000,category:'البرجر'}];
+   if(name==='ff_burger_menu')return [{id:'qa-item',name:'سماش برجر',price:1000,category:'البرجر',ff360_sku:'FF-BG-001',ff360_options:['b1']}];
    if(name==='ff_burger_list')return role==='burger_kitchen'?structuredClone(tickets):[];
    if(name==='ff_burger_online_status')return [{branch_id:branch.id,branch_name:branch.name,online_count:1}];
    if(name==='ff_burger_confirm_notes'){tickets.find(t=>t.id===args.p_ticket).notes_confirmed_at=new Date().toISOString();return true;}
@@ -54,7 +81,7 @@ try:
         for width in (390,1280):
             for role in ("assembly","burger_kitchen"):
                 ctx=browser.new_context(viewport={"width":width,"height":850},is_mobile=width<850,service_workers="block")
-                ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin) else route.abort())
+                ctx.route("**/*",route)
                 page=ctx.new_page()
                 page.goto(origin,wait_until="load")
                 page.evaluate(fixture,{"role":role})
@@ -74,12 +101,24 @@ try:
                     page.screenshot(path=out/f"assembly-{width}.png",animations="disabled")
                     page.locator("#ffV12BurgerOpen").click()
                     page.locator("#ffBurgerNew").click()
-                    page.locator('[data-burger-item="qa-item"]').fill("2")
-                    page.locator('[data-burger-item-note="qa-item"]').fill("بدون بصل")
+                    # Decision 71: use the official picker instead of inaccessible legacy quantity inputs.
+                    assert page.locator('#ffBurgerMenuFields').is_hidden()
+                    page.locator('#ff360BurgerPicker').click()
+                    picker=page.locator('#ff360PickerDialog')
+                    picker.wait_for(state='visible')
+                    picker_frame=page.frame_locator('#ff360PickerDialog iframe')
+                    picker_frame.locator('#choose').click()
+                    picker.wait_for(state='hidden')
+                    assert 'بصل مكرمل' in page.locator('#ff360BurgerSummary').inner_text()
+                    assert page.locator('[data-burger-item="qa-item"]').input_value()=="2"
+                    assert not page.evaluate("window.__a04Calls.some(c=>c.name==='ff_burger_send')")
+                    # Reinstall the real guard after the fixture replaced rpc.
+                    page.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))")
+                    assert page.evaluate("rpc.ff360Guard===true")
                     page.locator("#ffBurgerSubmit").click()
                     page.wait_for_function("window.__a04Calls.some(c=>c.name==='ff_burger_send')")
                     sent=page.evaluate("window.__a04Calls.find(c=>c.name==='ff_burger_send').args")
-                    assert sent["p_items"]==[{"id":"qa-item","qty":2,"item_notes":"بدون بصل"}]
+                    assert sent["p_items"]==[{"id":"qa-item","qty":2,"item_notes":"2× بصل مكرمل","ff360_option_id":"b1","ff360_sku":"FF-BG-001"}],sent
                     page.wait_for_function("!document.getElementById('ffBurgerDialog').open")
                     toggle.click()
                     assert toggle.get_attribute("aria-expanded")=="false"

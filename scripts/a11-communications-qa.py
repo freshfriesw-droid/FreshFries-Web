@@ -7,6 +7,9 @@ from threading import Thread
 from playwright.sync_api import sync_playwright,expect
 root=Path(__file__).resolve().parents[1]
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a10-report-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+# Mocked login bypasses ff28PortalLoad; reproduce its authenticated toolbar state.
+# Only the isolated QA fixture is affected, not application authorization.
+fixture=fixture.replace("draw();", "document.getElementById('ff39InboxBtn').classList.remove('hidden');draw();")
 fixture=fixture.replace("window.__a06Calls.push({name,args});", """window.__a06Calls.push({name,args});
  if(name==='ff_a11_message_access')return {manager:role==='manager'&&!window.a11Revoked,can_send:role==='manager'&&!window.a11Revoked,branches:[b,b2]};
  if(name==='ff_a11_message_preview')return {ok:true,count:2,people:[{user_id:'u1',display_name:'QA one',role:'cashier'},{user_id:'u2',display_name:'QA two',role:'cashier'}]};
@@ -26,7 +29,10 @@ with sync_playwright() as pw:
  ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin) else r.abort())
  page=ctx.new_page();page.goto(origin,wait_until='load');page.evaluate(fixture,'manager')
  page.wait_for_function("()=>window.__a06Calls.some(x=>x.name==='ff_a11_message_access')")
- page.evaluate("()=>{document.getElementById('ff39Panel').classList.remove('hidden');document.getElementById('ff39InboxBtn').click();document.getElementById('ff39Panel').classList.remove('hidden')}")
+ # Enter the real institutional manager route; never force a hidden panel visible.
+ page.locator('#ff360-primary [data-module="operations"]').click()
+ page.locator('#ff360-primary [data-route="messages"]').click()
+ expect(page.locator('#ff39Panel')).to_be_visible()
  expect(page.locator('#ffA11Preview')).to_be_visible()
  page.locator('#ff39Role').select_option('cashier');page.locator('#ff39Branch').select_option('b1')
  page.locator('#ff39Title').fill('QA test');page.locator('#ff39Body').fill('<img src=x onerror=alert(1)>')
