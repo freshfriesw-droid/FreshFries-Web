@@ -3,6 +3,20 @@ import ast,re,base64,json,copy,datetime,os,shutil,csv,io
 from playwright.sync_api import sync_playwright
 root=Path(os.environ.get('FF_QA_ROOT',Path(__file__).resolve().parents[1])); wr=Path(os.environ.get('FF_QA_OUTPUT',root/'ff360-center-evidence'));wr.mkdir(parents=True,exist_ok=True); source=Path(os.environ.get('FF_QA_INDEX',root/'index.html'))
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a06-navigation-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+# Keep periodic A08 refreshes coherent with explicitly seeded offline fixtures.
+# The shared navigation fixture otherwise returns a legacy envelope without ff360_center.
+# Do not disable production refreshes or loosen the freshness/scope checks.
+rpc_anchor="if(name==='ff80_dashboard_metrics')return {role,business_day:'2026-11-25',orders_today:1,late_today:0,completed_today:0,available_drivers:0};"
+assert fixture.count(rpc_anchor)==1
+fixture=fixture.replace("window.__a06Calls=[];","window.__a06Calls=[];window.__qaCenterReply=null;",1)
+fixture=fixture.replace(rpc_anchor,"""if(name==='ff80_dashboard_metrics'){
+  const reply=window.__qaCenterReply;
+  if(role==='manager'&&data?.role==='manager'&&reply){
+   if(reply.mode!=='valid'||(args.p_branch||null)!==reply.branch)throw Error('QA A08 unavailable for scope');
+   return {role,business_day:'2026-12-03',ff360_center:JSON.parse(JSON.stringify(reply.value))};
+  }
+  return {role,business_day:'2026-11-25',orders_today:1,late_today:0,completed_today:0,available_drivers:0};
+ }""",1)
 # Pin the actual tested HTML; external SDK/network deliberately blocked.
 def inline_host():
  h=source.read_text(); deferred=[]
@@ -30,6 +44,7 @@ def envelope(branch=None):
  finance=dict(schema_version=1,mode='development_only',scope='operating_branches_only',branch_id=branch,as_of='2026-12-03T23:00:00Z',gate_enabled=False,commercial_activation=False,desks=4 if branch is None else (2 if branch=='b1' else 1),assigned_desks=3 if branch is None else (0 if branch=='b3' else (2 if branch=='b1' else 1)),drafts=3 if branch is None else 0,local_drafts=1 if branch is None else 0,delivery_drafts=1 if branch is None else 0,reservation_drafts=1 if branch is None else 0,opening_proposals=1 if branch is None else 0,shifts=1 if branch is None else 0,open_shifts=0,closed_shifts=1 if branch is None else 0,invoices=2 if branch is None else 0,collections=3 if branch is None else 0,refunds=1 if branch is None else 0,closings=1 if branch is None else 0,voucher_receipts=1 if branch is None else 0,voucher_disbursements=2 if branch is None else 0,voucher_posted=1 if branch is None else 0,voucher_unposted=1 if branch is None else 0,voucher_reversed=1 if branch is None else 0)
  finance['pos_journal_review']=dict(source='ff360_pos_journal_review',mode='development_reconciliation_only',events=6 if branch is None else 0,unposted=2 if branch is None else 0,posted=2 if branch is None else 0,reversed=1 if branch is None else 0,review_required=1 if branch is None else 0)
  inst=dict(schema_version=1,mode='development_readiness_only',scope='operating_branches_plus_central_when_global',branch_id=branch,as_of='2026-12-03T23:00:00Z',commercial_activation=False,accounting=dict(gate_enabled=False,accounts=4 if branch is None else None,entries=2,sealed_entries=2,lines=4),inventory=dict(gate_enabled=False,materials=5 if branch is None else None,warehouses=4 if branch is None else 1,movements=3,balance_rows=2,drifts=0,dispatches=2,in_transit=1,confirmed_transfers=1),purchases=dict(supplier_refs=2 if branch is None else None,verified_supplier_refs=1 if branch is None else None,orders=1,lines=1,receipts=2,matched_invoices=1,matched_receipts=2),hr=dict(scope='global_identity_review_only',candidates=9,verified=0,pending=9,profile_candidates=4,staff_candidates=6) if branch is None else None)
+ inst['hr_day_review']=dict(source='ff360_hr_day_review_rollup',mode='development_day_review_only',branch_id=branch,review_records=5 if branch is None else 3 if branch=='b1' else 0,current_days=4 if branch is None else 2 if branch=='b1' else 0,superseded_records=1 if branch in [None,'b1'] else 0,present_review=1 if branch in [None,'b1'] else 0,absence_review=1 if branch is None else 0,leave_review=1 if branch in [None,'b1'] else 0,rest_day_review=1 if branch is None else 0)
  inst['inventory_count_review']=dict(source='ff360_inventory_count_review',mode='development_observations_only',branch_id=branch,observations=3 if branch is None else 2 if branch=='b1' else 0,matched=2 if branch is None else 1 if branch=='b1' else 0,variance_observed=1 if branch in [None,'b1'] else 0,same_book_revision=2 if branch is None else 1 if branch=='b1' else 0,changed_book_revision=1 if branch in [None,'b1'] else 0)
  inst['material_reference_preview']=dict(source_at='2026-12-04T06:47:29Z',source_hash='a'*64,snapshot=dict(schema_version=1,source='Fresh Fries Knowledge Hub',mode='reference_preview_only',total=4,approved=2,pending=1,excluded=1,cards=[dict(code='FF-MAT-001',name='QA fixed material',base_unit='كيلوجرام',dimension='وزن',decision=105,source_version=587,source_record=227,units=[dict(unit='شوال',factor=20,mode='fixed',weight_basis=None)]),dict(code='FF-MAT-008',name='QA measured material',base_unit='حبة',dimension='عدد',decision=101,source_version=580,source_record=234,units=[dict(unit='كرتون',factor=None,mode='measured_count',weight_basis=None)])])) if branch is None else None
  return dict(audit=audit,menu_sync=health,invoice_reference_review=invoice,financial_development=finance,institutional_development=inst,schema_version=1,source='A08',environment='development',timezone='Asia/Aden',mode='existing_read_only',business_day='2026-12-03',as_of='2026-12-03T23:00:00Z',branch_id=branch,branch_count=len(codes),branches=branches,totals={k:sum(b['metrics'][k] for b in branches) for k in keys},cards=[dict(metric_key=k,title_ar='مؤشر '+k,definition_ar='تعريف '+k,period_key='live' if k=='available_drivers' else 'business_day',definition_version=1) for k in keys],modules=[dict(module_key=k,title_ar=k,can_open=False) for k in mods],integrations=[dict(destination_key=k,title_ar=k,eligibility='approval_required' if k=='whatsapp_business' else 'verify_existing',gate_key='F1-OAUTH',can_open=False) for k in ints])
@@ -39,7 +54,7 @@ def ck(label,v):
 # Existing A08 cache lives inside a closure. Inject test-only hooks into the in-memory document, never production source.
 host=inline_host();anchor="let dailyKpi={key:'',request:0,last:0,pending:false,values:null,error:false};"
 assert host.count(anchor)==1
-host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
+host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{window.__qaCenterReply={value:v,branch:branch||null,mode};document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
 with sync_playwright() as pw:
  b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
  for w in [390,1280]:
@@ -50,6 +65,15 @@ with sync_playwright() as pw:
   def setval(v,branch=None,mode='valid'):
    p.evaluate('([v,b,m])=>__qaCenterSet(v,b,m)',[v,branch,mode]);p.wait_for_timeout(100)
   setval(envelope());ck(f'{w} global totals rendered',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} real source labels and date','A08' in home.locator('[data-ff360-live-status]').inner_text() and '2026-12-03' in home.locator('[data-ff360-live-status]').inner_text());ck(f'{w} definition tooltip',home.locator('[data-ff360-live-metric=late_today]').get_attribute('title')=='تعريف late_today')
+  before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  home.get_by_role('button',name='تحديث المؤشرات',exact=True).click()
+  p.wait_for_function("n=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length>n",arg=before)
+  ck(f'{w} actual refresh retains scoped fixture',vals.all_text_contents()==['3','1','2','1'])
+  p.evaluate("()=>{__qaCenterReply.mode='error'}")
+  home.get_by_role('button',name='تحديث المؤشرات',exact=True).click()
+  p.wait_for_function("()=>[...document.querySelectorAll('[data-ff360-live-metric] .ff360-value')].every(x=>x.textContent==='—')")
+  ck(f'{w} actual failed refresh hides prior fixture',vals.all_text_contents()==['—']*4)
+  setval(envelope())
   setval(envelope('b2'),'b2');ck(f'{w} branch true zero distinct from missing',vals.all_text_contents()==['0']*4)
   setval(envelope(),'b2');ck(f'{w} mismatched branch hidden',vals.all_text_contents()==['—']*4)
   bad=envelope();bad['totals']['orders_today']=99;setval(bad);ck(f'{w} mismatched total rejected',vals.all_text_contents()==['—']*4)
@@ -114,9 +138,18 @@ with sync_playwright() as pw:
   setval(envelope('b2'),'b2');ck(f'{w} actual zero count observations',cc.count()==5 and cr.locator('[data-ff360-stock-count=observations]').inner_text()=='0')
   setval(envelope());ck(f'{w} count review no overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
   ins=open_inst('human_resources');ic=ins.locator('[data-ff360-institutional-count]');ck(f'{w} HR identity candidates visible globally',ic.count()==5 and ins.locator('[data-ff360-institutional-count="hr.candidates"]').inner_text()=='9')
+  dr=ins.locator('[data-ff360-hr-day-review]');dc=dr.locator('[data-ff360-hr-day-count]')
+  ck(f'{w} HR day review and revision counts',dc.count()==7 and dr.locator('[data-ff360-hr-day-count=review_records]').inner_text()=='5' and dr.locator('[data-ff360-hr-day-count=current_days]').inner_text()=='4' and dr.locator('[data-ff360-hr-day-count=superseded_records]').inner_text()=='1')
+  bad=envelope();bad['institutional_development']['hr_day_review']['absence_review']=99;setval(bad);ck(f'{w} invalid HR day partition rejected',dc.count()==0 and ic.count()==5)
+  bad=envelope();bad['institutional_development'].pop('hr_day_review');setval(bad);ck(f'{w} missing day review not zero',dc.count()==0)
+  bad=envelope('b1');bad['institutional_development']['hr_day_review']['branch_id']=None;setval(bad,'b1');ck(f'{w} wrong HR day scope denied',dc.count()==0)
+  setval(envelope('b1'),'b1');ck(f'{w} corrected absence not counted in branch review',dc.count()==7 and dr.locator('[data-ff360-hr-day-count=absence_review]').inner_text()=='0' and dr.locator('[data-ff360-hr-day-count=current_days]').inner_text()=='2')
+  setval(envelope('b2'),'b2');ck(f'{w} actual zero review distinct from no evidence',dc.count()==7 and dr.locator('[data-ff360-hr-day-count=review_records]').inner_text()=='0')
+  setval(envelope());ck(f'{w} day review no overflow or payroll assertion',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1') and 'خصمًا ماليًا' in dr.inner_text())
   setval(envelope('b1'),'b1');print('HR SCOPE DIAGNOSTIC',w,'counts',ic.count(),'panel',ins.inner_text(),'branch',p.locator('#ffx-branch').input_value(),flush=True);ck(f'{w} HR global counts hidden by branch scope',ic.count()==0 and 'للنطاق العام فقط' in ins.inner_text())
   bad=envelope('b1');bad['institutional_development']['hr']=envelope()['institutional_development']['hr'];setval(bad,'b1');ck(f'{w} branch HR leak rejected',ic.count()==0 and 'غير متاحة' in ins.inner_text())
   ins=open_inst('reports');ic=ins.locator('[data-ff360-institutional-count]');ck(f'{w} combined readiness report',ic.count()==24)
+  ck(f'{w} combined reports day review',ins.locator('[data-ff360-hr-day-count=current_days]').inner_text()=='4')
   ck(f'{w} combined reports count review',ins.locator('[data-ff360-stock-count=observations]').inner_text()=='3')
   ck(f'{w} combined reports reconciliation',ins.locator('[data-ff360-pos-journal-count=events]').inner_text()=='6')
   exp=ins.locator('[data-ff360-readiness-export]')
@@ -125,9 +158,9 @@ with sync_playwright() as pw:
     exp.click()
    download=info.value;raw=Path(download.path()).read_bytes()
    return download.suggested_filename,raw,list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
-  name,raw,rows=read_export();ck(f'{w} global CSV export exact counts and UTF-8 BOM',name=='FF360-development-readiness-all-2026-12-03.csv' and raw.startswith(bytes([239,187,191])) and len(rows)==35 and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','3'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','6'] for r in rows) and any(r[:3]==['المخزون','إرساليات قيد النقل','1'] for r in rows) and any(r[:3]==['المشتريات','فواتير الموردين المطابقة','1'] for r in rows) and all(r[3]=='all' for r in rows[1:]))
-  ck(f'{w} export includes source and excludes personal data',all(r[4] in ['A08 / institutional_development v1','A08 / ff360_pos_journal_review','A08 / ff360_inventory_count_review'] for r in rows[1:]) and not any('QA employee' in r for r in rows))
-  setval(envelope('b1'),'b1');name,raw,rows=read_export();ck(f'{w} branch export scoped without global HR chart or supplier refs',name=='FF360-development-readiness-cairo-2026-12-03.csv' and len(rows)==26 and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','2'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','0'] for r in rows) and all(r[3]=='cairo' and r[0]!='مراجعة الهوية الوظيفية' and r[1] not in ['حسابات الدليل','المواد المعرفة','مراجع الموردين التشغيلية','المراجع المتحقق منها'] for r in rows[1:]))
+  name,raw,rows=read_export();ck(f'{w} global CSV export exact counts and UTF-8 BOM',name=='FF360-development-readiness-all-2026-12-03.csv' and raw.startswith(bytes([239,187,191])) and len(rows)==42 and any(r[:3]==['مراجعات الأيام','الأيام ذات المراجعة الحالية','4'] for r in rows) and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','3'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','6'] for r in rows) and any(r[:3]==['المخزون','إرساليات قيد النقل','1'] for r in rows) and any(r[:3]==['المشتريات','فواتير الموردين المطابقة','1'] for r in rows) and all(r[3]=='all' for r in rows[1:]))
+  ck(f'{w} export includes source and excludes personal data',all(r[4] in ['A08 / institutional_development v1','A08 / ff360_pos_journal_review','A08 / ff360_inventory_count_review','A08 / ff360_hr_day_review_rollup'] for r in rows[1:]) and not any('QA employee' in r for r in rows))
+  setval(envelope('b1'),'b1');name,raw,rows=read_export();ck(f'{w} branch export scoped without global HR chart or supplier refs',name=='FF360-development-readiness-cairo-2026-12-03.csv' and len(rows)==33 and any(r[:3]==['مراجعات الأيام','الأيام ذات المراجعة الحالية','2'] for r in rows) and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','2'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','0'] for r in rows) and all(r[3]=='cairo' and r[0]!='مراجعة الهوية الوظيفية' and r[1] not in ['حسابات الدليل','المواد المعرفة','مراجع الموردين التشغيلية','المراجع المتحقق منها'] for r in rows[1:]))
   bad=envelope();bad['institutional_development']['inventory']['in_transit']=99;setval(bad);ck(f'{w} contradictory transit counts rejected',ic.count()==0 and exp.count()==0)
   bad=envelope();bad['institutional_development']['purchases']['matched_receipts']=99;setval(bad);ck(f'{w} impossible matched receipt count rejected',ic.count()==0 and exp.count()==0)
   setval(envelope(),None,'stale');ck(f'{w} stale data export unavailable',exp.count()==0)
