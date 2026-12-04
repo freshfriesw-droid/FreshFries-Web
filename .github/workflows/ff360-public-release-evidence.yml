@@ -1,0 +1,84 @@
+name: FF360 public release evidence (2026-12-04)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/ff360-public-release-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-public-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify deployed HTML and approved read-only menu contract
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import re
+          import time
+          import urllib.request
+
+          EXPECTED_LUXE = '82a1ee0d7d1f6da6136e1aabcb7c9c7c6e21a6f8'
+          EXPECTED_MENU = '445e23ab3627d560e1dd6fd97d20c58f0c85871c'
+          EXPECTED_DESCRIPTIONS = '670300614c49d6d6cdd6329e195307f868e44d011f9074e519f9d2b48bec7d2f'
+          def read(url, headers=None, body=None):
+              request = urllib.request.Request(url, data=body, headers={
+                  'Accept-Encoding': 'identity', 'User-Agent': 'FreshFries-release-QA/1.0',
+                  'Cache-Control': 'no-cache', **(headers or {})
+              })
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(request, timeout=20) as response:
+                          if response.status != 200:
+                              raise RuntimeError('Unexpected HTTP status')
+                          return response.read()
+                  except (OSError, RuntimeError):
+                      if attempt == 2:
+                          raise
+                      time.sleep(3)
+          def git_blob(data):
+              return hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\x00' + data).hexdigest()
+          release = str(int(time.time()))
+          luxe = read('https://freshfriesz.com/?ff360_verify=' + release)
+          menu = read('https://menu.freshfriesz.com/?ff360=items&ff360_verify=' + release)
+          print('LUXE deployed blob:', git_blob(luxe))
+          print('Menu deployed blob:', git_blob(menu))
+          assert git_blob(luxe) == EXPECTED_LUXE, 'LUXE deployed source differs'
+          assert git_blob(menu) == EXPECTED_MENU, 'Menu deployed source differs'
+          text = menu.decode('utf-8')
+          key = re.search(r"const FF_PUBLIC_KEY\s*=\s*'(sb_publishable_[A-Za-z0-9_-]+)'", text)
+          assert key, 'Expected public read key not found'
+          endpoint = 'https://bnlwciukxfpsmdbjhclr.supabase.co/rest/v1/rpc/ff_public_menu_live'
+          data = json.loads(read(endpoint, {'apikey': key.group(1), 'Content-Type': 'application/json'}, b'{}'))
+          assert data['version'] == 'V14' and data['allergyStatus'] == 'hidden'
+          assert len(data['options']) == 30
+          expected_fields = {'sku','name','desc','badge','components','allergy','requiresMeal','linkAddonIds','unit','price','available'}
+          descriptions = {}
+          for option in data['options'].values():
+              assert set(option) == expected_fields, 'Unexpected public option fields'
+              assert option['components'] is None and option['allergy'] is None
+              assert type(option['price']) is int and option['price'] >= 0
+              assert type(option['available']) is bool and type(option['requiresMeal']) is bool
+              sku, desc = option['sku'], option['desc']
+              assert isinstance(desc, str) and 1 <= len(desc) <= 2000
+              assert desc == descriptions.setdefault(sku, desc), 'Conflicting descriptions'
+          assert len(descriptions) == 26
+          raw = '\n'.join(sku + '\t' + descriptions[sku] for sku in sorted(descriptions))
+          actual = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+          print('Approved-description digest:', actual)
+          assert actual == EXPECTED_DESCRIPTIONS, 'Descriptions do not match decision 61 snapshot'
+          parse = lambda value: datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+          server = parse(data['serverNow'])
+          assert abs((datetime.datetime.now(datetime.timezone.utc) - server).total_seconds()) < 120
+          for offer in data['offers']:
+              assert parse(offer['startsAt']) <= server < parse(offer['endsAt']), 'Expired or future offer returned'
+              assert set(offer['branches']) <= {'شارع القاهرة', 'سام مول', 'شارع الخمسين'}
+          print('PASS: live deployment parity; 26 SKUs / 30 options; approved descriptions; redaction; offer dates.')
+          PY
