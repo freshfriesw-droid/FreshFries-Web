@@ -38,7 +38,20 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
   return {str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()
           for directory in ('scripts','styles','assets')
           for p in (tree/directory).rglob('*') if p.is_file() and p.suffix.lower() in ('.js','.mjs','.css')}
- assert app_assets(root)==app_assets(base),'unexpected external JS/CSS delta'
+ # Exact reviewed F3/F6/F12 reset-generation delta, no other asset exceptions.
+ asset='scripts/luxe-content-studio.js'
+ before_asset=(base/asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(before_asset)).encode()+b'\x00'+before_asset).hexdigest()=='05e200a678f8fc2d47327d793119396a0007e3df'
+ candidate_asset=(root/asset).read_bytes()
+ reviewed_asset_hunks=[["context='',last=0,serial=0,session=0,catalog=[]","context='',last=0,serial=0,session=0,resetGeneration=0,catalog=[]"],[" serial++;session++;context='';last=0;values.clear();"," resetGeneration++;serial++;session++;context='';last=0;values.clear();"],[" const who=actor(),role=currentRole();if(!who)return {};\n try{\n  const rows=await rpc('ff_content_effective',{p_branch:reportBranch||null});\n  if(actor()!==who||currentRole()!==role)return {};"," const who=actor(),role=currentRole(),scope=branch(),generation=resetGeneration;if(!who)return {};\n try{\n  const rows=await rpc('ff_content_effective',{p_branch:reportBranch||null});\n  if(generation!==resetGeneration||actor()!==who||currentRole()!==role||branch()!==scope)return {};"]]
+ for before,after in reviewed_asset_hunks:
+  before=before.encode('utf-8');after=after.encode('utf-8')
+  assert before!=after and candidate_asset.count(after)==1,'unexpected session protection asset delta'
+  candidate_asset=candidate_asset.replace(after,before,1)
+ assert candidate_asset==before_asset,'unexpected content studio asset bytes'
+ current_assets=app_assets(root)
+ current_assets[asset]=hashlib.sha256(candidate_asset).hexdigest()
+ assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
  # Actual browser parity still renders the candidate, including new attributes.
