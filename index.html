@@ -3894,6 +3894,20 @@ function readInstitutionalDev(v){
  if(global){const hr=a.hr;if(!hr||hr.scope!=='global_identity_review_only'||!INSTITUTIONAL_FIELDS.hr.every(([k])=>safeCount(hr[k]))||hr.verified+hr.pending>hr.candidates||hr.profile_candidates>hr.candidates||hr.staff_candidates>hr.candidates)return null;}else if(a.hr!==null)return null;
  return a;
 }
+const STOCK_COUNT_REVIEW_FIELDS=[['observations','إجمالي سجلات الجرد'],['matched','مطابقة عند الجرد'],['variance_observed','فروق مرصودة عند الجرد'],['same_book_revision','اللقطة الدفترية لم تتغير'],['changed_book_revision','اللقطة الدفترية تغيرت']];
+function readStockCountReview(v){
+ const a=readInstitutionalDev(v),r=a?.inventory_count_review;
+ if(!a||!r||r.source!=='ff360_inventory_count_review'||r.mode!=='development_observations_only'||r.branch_id!==a.branch_id||!STOCK_COUNT_REVIEW_FIELDS.every(([k])=>safeCount(r[k])))return null;
+ if(!safeCount(r.matched+r.variance_observed)||!safeCount(r.same_book_revision+r.changed_book_revision)||r.observations!==r.matched+r.variance_observed||r.observations!==r.same_book_revision+r.changed_book_revision)return null;
+ return r;
+}
+function appendStockCountReview(root,v){
+ const section=create('section','');section.dataset.ff360StockCountReview='';section.append(create('h3','','رقابة الجرد الفعلي'));
+ const r=readStockCountReview(v);if(!r){const p=create('p','ff360-muted','مؤشرات الجرد غير متاحة أو غير متسقة؛ لا تعني عدم وجود جرد.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
+ const grid=create('div','ff360-kpis');for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360StockCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
+ section.append(grid,create('p','ff360-muted','المصدر: قاعدة التشغيل · جميع سجلات الجرد التطويرية المحفوظة في النطاق المحدد. الفروق تاريخية عند التسجيل، وتغير اللقطة لا يعني وجود عجز حالي. الجرد ليس تسوية ولا يغير الأرصدة.'));
+ root.append(section);
+}
 function institutionalReadinessCsv(v){
  const a=readInstitutionalDev(v);if(!a)return null;
  const branch=a.branch_id===null?'all':branchCode(a.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;
@@ -3901,6 +3915,7 @@ function institutionalReadinessCsv(v){
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
  const stamp=new Date(a.as_of).toISOString();
  for(const key of Object.keys(INSTITUTIONAL_FIELDS)){const group=a[key];if(group===null)continue;for(const [k,label] of INSTITUTIONAL_FIELDS[key]){if(group[k]===null)continue;rows.push([titles[key],label,String(group[k]),branch,'A08 / institutional_development v1',stamp,'جميع السجلات التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}}
+ const countReview=readStockCountReview(v);if(countReview){for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS)rows.push(['رقابة الجرد',label,String(countReview[k]),branch,'A08 / ff360_inventory_count_review',stamp,'جميع سجلات الجرد التطويرية المحفوظة','تطوير فقط؛ لا تسوية تلقائية']);}
  const reconciliation=readPosJournalReview(v);if(reconciliation){for(const [k,label] of POS_JOURNAL_COUNTS)rows.push(['مطابقة القيود',label,String(reconciliation[k]),branch,'A08 / ff360_pos_journal_review',new Date(v.financial_development.as_of).toISOString(),'جميع الأحداث التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}
  const cell=v=>{let x=String(v??'').replace(/[\r\n\u0000-\u001f]/g,' ');if(/^[=+\-@\t]/.test(x.trimStart()))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
  return {filename:'FF360-development-readiness-'+branch+'-'+stamp.slice(0,10)+'.csv',content:'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')};
@@ -3947,6 +3962,7 @@ function paintInstitutionalDev(v,scopeText){
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
  for(const key of groups){const data=a[key];root.append(create('h3','',titles[key]));if(data===null){root.append(create('p','ff360-muted','هذا المؤشر متاح للنطاق العام فقط؛ لا يوجد توزيع موثق حسب الفرع.'));continue;}if(typeof data.gate_enabled==='boolean')root.append(create('p','ff360-muted',data.gate_enabled?'بوابة الاختبار التطويري مفعلة':'بوابة التنفيذ مغلقة'));
  const grid=create('div','ff360-kpis');for(const [k,label] of INSTITUTIONAL_FIELDS[key]){const item=create('article','ff360-kpi');const val=create('strong','ff360-value',data[k]===null?'—':String(data[k]));val.dataset.ff360InstitutionalCount=key+'.'+k;item.append(create('span','ff360-muted',label),val);grid.append(item);}root.append(grid);}
+ if(module==='inventory'||module==='reports')appendStockCountReview(root,v);
  if(module==='inventory')appendMaterialReferencePreview(root,v);
  if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);
  if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV (Excel)');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>downloadInstitutionalReadiness(root));root.append(btn);}
