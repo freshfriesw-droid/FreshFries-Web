@@ -668,9 +668,43 @@ with sync_playwright() as playwright:
                 assert page.evaluate("window.ffContentStudio.notice('notices.delayed','fallback',990001,null)") == "تنبيه #990001"
                 assert page.evaluate("window.ffContentStudio.notice('notices.delayed','fallback','<script>',null)") == "تنبيه #—"
                 assert page.evaluate("window.ffContentStudio.notice('notices.unknown','fallback',990001,null)") == "fallback"
-                page.evaluate("window.dispatchEvent(new Event('ff-luxe-session-reset'))")
-                assert page.evaluate("window.ffContentStudio.notice('notices.delayed','fallback',990001,null)") == "fallback"
-                page.evaluate("() => {rpc=window.__noticeOriginalRpc;}")
+                # Assert the reset in the same JS task: a new authorized periodic fetch
+                # is allowed after reset while the fixture actor remains signed in.
+                assert page.evaluate("""() => {
+                  window.dispatchEvent(new Event('ff-luxe-session-reset'));
+                  const result=window.ffContentStudio.notice('notices.delayed','fallback',990001,null);
+                  rpc=window.__noticeOriginalRpc;
+                  return result;
+                }""") == "fallback"
+                # Same actor and role after reset must not accept a pre-reset report response.
+                # Verify ordinary report read still works, plus delayed notice response rejection.
+                assert page.evaluate("""async () => {
+                  const original=rpc;let release;
+                  const rows=[{content_key:'reports.pdf_title',body:'عنوان اختبار',revision:89}];
+                  try{
+                    rpc=async(name,args)=>name==='ff_content_effective'?rows:original(name,args);
+                    const fresh=await window.ffContentStudio.reportText(null);
+                    rpc=async(name,args)=>name==='ff_content_effective'?new Promise(resolve=>{release=resolve}):original(name,args);
+                    const stale=window.ffContentStudio.reportText(null);
+                    if(!release)return false;
+                    window.dispatchEvent(new Event('ff-luxe-session-reset'));
+                    release(rows);
+                    const discarded=await stale;
+                    return fresh['reports.pdf_title']==='عنوان اختبار'&&Object.keys(discarded).length===0;
+                  }finally{rpc=original}
+                }""")
+                assert page.evaluate("""async () => {
+                  const original=rpc;let release;
+                  try{
+                    rpc=async(name,args)=>name==='ff_content_effective'?new Promise(resolve=>{release=resolve}):original(name,args);
+                    const stale=window.ffContentStudio.sync(true);
+                    if(!release)return false;
+                    window.dispatchEvent(new Event('ff-luxe-session-reset'));
+                    release([{content_key:'notices.delayed',body:'تنبيه #{order_number}',revision:90}]);
+                    await stale;
+                    return window.ffContentStudio.notice('notices.delayed','fallback',990001,null)==='fallback';
+                  }finally{rpc=original}
+                }""")
                 # Wait for the manager navigation rebuild after the fixture account swap.
                 page.locator("#ffx-nav [data-key=assembly_admin]").wait_for(state="attached")
                 if page.locator("#ffx-sidebar").is_hidden():
