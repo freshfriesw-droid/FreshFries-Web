@@ -3839,6 +3839,24 @@ function paintInvoiceReview(v,scopeText){
  for(const [k,label] of INVOICE_REVIEW_COUNTS){const item=create('article','ff360-kpi');const value=create('strong','ff360-value',String(a[k]));value.dataset.ff360InvoiceCount=k;item.append(create('span','ff360-muted',label),value);list.append(item);}
  root.append(list,create('p','ff360-muted','المراجع الاختيارية قد تكون فارغة، وإعادة استعمال رقم ضمن الطلب نفسه قد تكون طبيعية. مؤشرات للمراجعة فقط؛ لا تمثل فواتير فريدة أو مبالغ محصلة أو إيرادات.'));
 }
+const FINANCIAL_DEV_COUNTS=[['desks','نقاط الكاشير'],['assigned_desks','نقاط مرتبطة بكاشير نشط'],['drafts','مسودات البيع'],['local_drafts','محلي'],['delivery_drafts','توصيل'],['reservation_drafts','حجز'],['opening_proposals','مسودات الافتتاح'],['shifts','الورديات التطويرية'],['open_shifts','الورديات المفتوحة'],['closed_shifts','الورديات المغلقة'],['invoices','الفواتير التطويرية'],['collections','عمليات التحصيل التطويرية'],['refunds','المرتجعات التطويرية'],['closings','عمليات الإقفال']];
+function readFinancialDev(v){
+ const a=v?.financial_development;
+ if(!a||a.schema_version!==1||a.mode!=='development_only'||a.scope!=='operating_branches_only'||a.branch_id!==v.branch_id||a.commercial_activation!==false||typeof a.gate_enabled!=='boolean'||!Number.isFinite(Date.parse(a.as_of))||!FINANCIAL_DEV_COUNTS.every(([k])=>safeCount(a[k])))return null;
+ if(a.assigned_desks>a.desks||a.local_drafts+a.delivery_drafts+a.reservation_drafts!==a.drafts||a.open_shifts+a.closed_shifts!==a.shifts||a.shifts>a.opening_proposals||a.invoices>a.drafts||a.closings!==a.closed_shifts)return null;
+ return a;
+}
+function paintFinancialDev(v,scopeText){
+ const root=home.querySelector('[data-ff360-financial-dev]');if(!root)return;
+ const a=readFinancialDev(v),sig=JSON.stringify([a,scopeText,root.dataset.ff360FinancialDev]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
+ if(!a){const p=create('p','ff360-muted','حالة التطوير المالي غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
+ const state=create('p','ff360-muted',a.gate_enabled?'بوابة الاختبار التطويري مفعلة — لا تشغيل تجاري':'بوابة التنفيذ المالي مغلقة — لا تشغيل تجاري');state.dataset.ff360FinancialGate='';state.setAttribute('role','status');root.append(state);
+ root.append(create('p','ff360-muted',scopeText+' · جميع السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
+ const fields=root.dataset.ff360FinancialDev==='cashboxes'?['desks','assigned_desks','opening_proposals','shifts','open_shifts','closed_shifts','collections','refunds','closings']:['drafts','local_drafts','delivery_drafts','reservation_drafts','invoices','collections','refunds'];
+ const list=create('div','ff360-kpis');for(const [k,label] of FINANCIAL_DEV_COUNTS.filter(([k])=>fields.includes(k))){const item=create('article','ff360-kpi');const value=create('strong','ff360-value',String(a[k]));value.dataset.ff360FinancialCount=k;item.append(create('span','ff360-muted',label),value);list.append(item);}root.append(list);
+ if(root.dataset.ff360FinancialDev==='cashboxes')root.append(create('p','ff360-muted','نقاط دون تعيين كاشير نشط: '+String(a.desks-a.assigned_desks)));
+ root.append(create('p','ff360-muted','هذه مؤشرات جاهزية وتطوير، وليست أرصدة أو إيرادات أو تأكيدًا لقبض الأموال. التشغيل الرسمي يتطلب القبول والاعتماد.'));
+}
 const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
 function centerOrders(q,v){
  if(!v||!roleAllowed('orders')||q.length<2||q.length>80)return [];
@@ -3865,6 +3883,7 @@ function paintCenter(){
  const auditBox=home.querySelector('[data-ff360-audit]');if(auditBox){const a=readAudit(v),sig=JSON.stringify(a);if(auditBox.dataset.renderKey!==sig){auditBox.dataset.renderKey=sig;auditBox.replaceChildren();if(!a)auditBox.append(create('p','ff360-muted','ملخص التدقيق غير متاح'));else{auditBox.append(create('p','ff360-muted',a.start+' — '+a.end+' · توقيت صنعاء · '+scopeText));const table=create('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:right';const thead=create('thead'),tr=create('tr');for(const text of ['التاريخ','الأحداث']){const th=create('th','',text);th.scope='col';tr.append(th)}thead.append(tr);table.append(thead);const tbody=create('tbody');for(const day of a.days){const row=create('tr');row.append(create('td','',day.calendar_date),create('td','',String(day.event_count)));tbody.append(row)}table.append(tbody);auditBox.append(table);}}}
  const syncBox=home.querySelector('[data-ff360-sync-health]');if(syncBox){const d=readSync(v);let label=d?SYNC_LABELS[d.status]+` · ${d.sku_count} رمزًا / ${d.option_count} خيارًا · عروض غير مربوطة: ${d.unmapped_offers}`:'حالة المزامنة غير متاحة';if(d){const c=d.consistency;if(!c.snapshot_valid)label+=' · بصمة النسخة المرجعية غير متحققة';else if(!c.mapping_valid)label+=' · خريطة الربط غير متطابقة';else label+=` · فروق السعر: ${c.price_drift} · فروق التوفر: ${c.availability_drift} · فروق الفئات: ${c.category_drift} · أصناف تشغيلية خارج الربط: ${c.unmapped_active_items}`;}if(syncBox.textContent!==label)syncBox.textContent=label;}
  paintInvoiceReview(v,scopeText);
+ paintFinancialDev(v,scopeText);
  paintCenterSearch(v);
 }
 
@@ -3883,6 +3902,10 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  if(m[0]==='sales'){
   body.append(create('h2','','رقابة مراجع الفواتير'),create('p','ff360-muted','مراجعة داخلية للبيانات المسجلة في LUXE خلال سبعة أيام تقويمية، لا اتصال مثبت مع MicroPOS ولا إجمالي مالي.'));
   const summary=create('section','ff360-module');summary.dataset.ff360InvoiceReview='';summary.append(create('p','ff360-muted','بانتظار البيانات'));body.append(summary,btn('تحديث المراجعة',()=>{if(guard())void refreshDailyKpi(true)}));
+ }
+ if(m[0]==='sales'||m[0]==='cashboxes'){
+  body.append(create('h2','','حالة التطوير المالي'),create('p','ff360-muted','قراءة مقيدة من قاعدة التشغيل لبيان جاهزية مسارات البيع والصناديق.'));
+  const dev=create('section','ff360-module');dev.dataset.ff360FinancialDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
  if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
  if(m[0]==='digital_menu'||m[0]==='knowledge'){
