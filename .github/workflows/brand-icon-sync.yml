@@ -16,30 +16,27 @@ jobs:
           persist-credentials: true
       - name: Install image support
         run: python -m pip install --quiet Pillow
-      - name: Generate PWA icons from original approved logo embedded in index.html
+      - name: Generate PWA icons from verified V1.1 source
         shell: bash
         run: |
           python - <<'PY'
-          import re, base64, io, pathlib
+          import pathlib, hashlib
           from PIL import Image
-          source=pathlib.Path("index.html").read_text(encoding="utf-8")
-          match=re.search(r"""const\s+FF_OFFICIAL_LOGO\s*=\s*['"]data:image/png;base64,([^'"]+)""",source)
-          if not match:
-              raise SystemExit("Official Fresh Fries logo not found in index.html; no changes applied.")
-          logo=Image.open(io.BytesIO(base64.b64decode(match.group(1)))).convert("RGBA")
-          pathlib.Path("assets").mkdir(exist_ok=True)
+          source=pathlib.Path("assets/ff-icon-brand-v11-source.png")
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=="14aab2b21818175eda5713ef650674c1b0c04dc2b6886ec564c972b6e5b1c0bb", "Unapproved source"
+          logo=Image.open(source).convert("RGB")
+          assert logo.size==(512,512)
           def make_icon(size):
-              canvas=Image.new("RGBA",(size,size),"white")
-              ratio=min((size*.80)/logo.width,(size*.80)/logo.height)
-              dimensions=(max(1,round(logo.width*ratio)),max(1,round(logo.height*ratio)))
-              art=logo.resize(dimensions,Image.Resampling.LANCZOS)
-              canvas.alpha_composite(art,((size-dimensions[0])//2,(size-dimensions[1])//2))
-              return canvas.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+              return logo.resize((size,size),Image.Resampling.LANCZOS).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
           for size in (192,512):
-              make_icon(size).save(f"assets/ff-icon-{size}.png", optimize=True)
-          make_icon(180).save("apple-touch-icon.png",optimize=True)
+              path=f"assets/ff-icon-{size}.png"
+              make_icon(size).save(path,optimize=True,bits=8)
+              raw=pathlib.Path(path).read_bytes()
+              assert raw[24:26]==bytes([8,3]), "Expected indexed PNG"
+              assert Image.open(path).size==(size,size)
+          make_icon(180).save("apple-touch-icon.png",optimize=True,bits=8)
           make_icon(256).save("favicon.ico",format="ICO",sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
-          print("Original logo successfully rendered to PWA and favicon assets.")
+          print("Approved V1.1 source hash, PNG dimensions and indexed color verified.")
           PY
       - name: Publish only logo assets
         shell: bash
@@ -48,5 +45,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add assets/ff-icon-192.png assets/ff-icon-512.png apple-touch-icon.png favicon.ico
           if git diff --cached --quiet; then echo "No icon changes required"; exit 0; fi
-          git commit -m "Brand: replace PWA and launcher icons with original Fresh Fries logo"
+          git commit -m "Brand: generate verified V1.1 indexed PWA and launcher icons"
           git push origin HEAD:main
