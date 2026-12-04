@@ -123,7 +123,9 @@ else:
 changed={str(f.relative_to(base)) for f in list((base/'scripts').glob('*.js'))+list((base/'assets').glob('*.js')) if f.read_bytes()!=(root/f.relative_to(base)).read_bytes()}
 step03_scripts={'scripts/luxe-a07-elements.js','scripts/luxe-a07-design.js','scripts/luxe-dashboard-studio.js','scripts/luxe-content-studio.js'}
 if os.environ.get('P2_FF360_REGRESSION')=='1':
- assert not changed,changed
+ # The exact bytes were reverse-normalized and compared above. This secondary
+ # inventory must contain exactly that one reviewed asset, never a wildcard.
+ assert changed=={asset},changed
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # No unrelated scripts changed; keep all visual/focus/pixel comparisons intact.
  assert changed==step03_scripts|{'scripts/luxe-a08-dashboard.js','scripts/luxe-shared-photo-menu-20261123.js','scripts/luxe-report-center-20261123.js','scripts/luxe-content-delegation.js','scripts/luxe-a11-communications.js'},changed
