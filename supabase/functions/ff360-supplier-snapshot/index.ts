@@ -10,7 +10,9 @@ Deno.serve(async (req:Request)=>{
   try {
     const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
     const fingerprint=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
-    const rows=await db`select kh.ff360_supplier_snapshot(${fingerprint}) as snapshot`;
+    const menu=req.headers.get("x-ff360-domain")==="menu";
+    const rows=menu?await db`select public.ff_public_menu_live() as snapshot from kh.ff360_supplier_sync_source where singleton and reader_fingerprint=${fingerprint}`:await db`select kh.ff360_supplier_snapshot(${fingerprint}) as snapshot`;
+    if(menu&&!rows.length)return reply({status:"unauthorized"},401);
     if(rows.length!==1||!rows[0].snapshot) return reply({status:"unavailable"},503);
     const body=JSON.stringify(rows[0].snapshot);
     if(new TextEncoder().encode(body).length>2000000) return reply({status:"snapshot_too_large"},503);
