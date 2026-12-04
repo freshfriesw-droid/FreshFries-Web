@@ -11,6 +11,18 @@ Deno.serve(async(req:Request)=>{
     const raw=await req.text();
     if(raw.length>512)return reply({status:"invalid_request"},400);
     const body=JSON.parse(raw);
+    if(body?.kind==="menu-v1"){
+      if(Object.keys(body).length!==4||!Number.isSafeInteger(body.revision)||body.revision<1||!Number.isSafeInteger(body.epoch)||typeof body.signature!=="string"||! /^[a-f0-9]{64}$/.test(body.signature))return reply({status:"invalid_request"},400);
+      try{
+        const c=await db`select ff_private.ff360_menu_event_claim(${body.revision}::bigint,${body.epoch}::bigint,${body.signature}) as claimed`;
+        if(c[0]?.claimed!==true)return reply({status:"unchanged"});
+        const res=await fetch("https://bnlwciukxfpsmdbjhclr.supabase.co/rest/v1/rpc/ff_public_menu_live",{method:"POST",headers:{"apikey":"sb_publishable_g7KPUEZVmCw9zwoG2YQp0w_bfcErTgm","Content-Type":"application/json"},body:"{}",redirect:"error",signal:AbortSignal.timeout(10000)});
+        if(!res.ok)throw new Error("menu unavailable");
+        const raw=await res.text();if(new TextEncoder().encode(raw).length>200000)throw new Error("oversize");
+        const a=await db`select ff_private.ff360_menu_event_apply(${body.revision}::bigint,${db.json(JSON.parse(raw))}::jsonb) as result`;
+        return reply(a[0]?.result||{status:"unavailable"});
+      }catch(e){const code=(e as {code?:string})?.code;return reply({status:code==="42501"?"unauthorized":"menu_sync_failed",diagnostic:typeof code==="string"&&/^[0-9A-Z]{5}$/.test(code)?code:"unavailable"},code==="42501"?401:503);}
+    }
     if(body?.kind==="supplier-v1"){
       if(Object.keys(body).length!==4||!Number.isSafeInteger(body.revision)||body.revision<1||!Number.isSafeInteger(body.epoch)||typeof body.signature!=="string"||! /^[a-f0-9]{64}$/.test(body.signature))return reply({status:"invalid_request"},400);
       try{const r=await db`select ff_private.ff360_supplier_sync_signal(${body.revision}::bigint,${body.epoch}::bigint,${body.signature}) as status`;return reply({status:r[0]?.status});}
