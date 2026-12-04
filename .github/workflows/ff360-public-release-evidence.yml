@@ -52,7 +52,7 @@ jobs:
           beacon = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]+" integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'\{[^<>\r\n]*\}\' crossorigin="anonymous"></script>\n(?=</body>\s*</html>\s*\Z)')
           errors = []
           for name, remote, url in [
-              ('LUXE', luxe, 'https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/00465b89d8ac879eab6542732f2657b54e58d527/index.html'),
+              ('LUXE', luxe, 'https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/8d8768353f34747c720c8cd51be10d10a5933b63/index.html'),
               ('Menu', menu, 'https://raw.githubusercontent.com/freshfriesw-droid/freshfries-menu/decfa6c1c232fe18a3f32e995692efa0f8c4c34c/index.html'),
           ]:
               try:
