@@ -25,8 +25,6 @@ jobs:
           import time
           import urllib.request
 
-          EXPECTED_LUXE = '82a1ee0d7d1f6da6136e1aabcb7c9c7c6e21a6f8'
-          EXPECTED_MENU = '445e23ab3627d560e1dd6fd97d20c58f0c85871c'
           EXPECTED_DESCRIPTIONS = '670300614c49d6d6cdd6329e195307f868e44d011f9074e519f9d2b48bec7d2f'
           def read(url, headers=None, body=None):
               request = urllib.request.Request(url, data=body, headers={
@@ -50,8 +48,22 @@ jobs:
           menu = read('https://menu.freshfriesz.com/?ff360=items&ff360_verify=' + release)
           print('LUXE deployed blob:', git_blob(luxe))
           print('Menu deployed blob:', git_blob(menu))
-          assert git_blob(luxe) == EXPECTED_LUXE, 'LUXE deployed source differs'
-          assert git_blob(menu) == EXPECTED_MENU, 'Menu deployed source differs'
+          # Same tightly bounded edge-beacon normalization as the existing apex probe.
+          beacon = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]+" integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'\{[^<>\r\n]*\}\' crossorigin="anonymous"></script>\n(?=</body>\s*</html>\s*\Z)')
+          errors = []
+          for name, remote, url in [
+              ('LUXE', luxe, 'https://raw.githubusercontent.com/freshfriesw-droid/FreshFries-Web/00465b89d8ac879eab6542732f2657b54e58d527/index.html'),
+              ('Menu', menu, 'https://raw.githubusercontent.com/freshfriesw-droid/freshfries-menu/decfa6c1c232fe18a3f32e995692efa0f8c4c34c/index.html'),
+          ]:
+              try:
+                  source = read(url)
+                  normalized, count = beacon.subn(b'', remote)
+                  matched = remote == source or (count == 1 and normalized == source)
+                  print(name, 'source blob', git_blob(source), 'normalized blob', git_blob(normalized), 'removed beacon count', count, 'exact parity', matched)
+                  if not matched:
+                      errors.append(name + ' deployed source differs')
+              except Exception as exc:
+                  errors.append(name + ' source comparison unavailable: ' + type(exc).__name__)
           text = menu.decode('utf-8')
           key = re.search(r"const FF_PUBLIC_KEY\s*=\s*'(sb_publishable_[A-Za-z0-9_-]+)'", text)
           assert key, 'Expected public read key not found'
@@ -80,5 +92,7 @@ jobs:
           for offer in data['offers']:
               assert parse(offer['startsAt']) <= server < parse(offer['endsAt']), 'Expired or future offer returned'
               assert set(offer['branches']) <= {'شارع القاهرة', 'سام مول', 'شارع الخمسين'}
-          print('PASS: live deployment parity; 26 SKUs / 30 options; approved descriptions; redaction; offer dates.')
+          print('PASS: live public RPC; 26 SKUs / 30 options; approved descriptions; redaction; offer dates.')
+          assert not errors, '; '.join(errors)
+          print('PASS: both deployed HTML files equal pinned source (only known edge beacon permitted).')
           PY
