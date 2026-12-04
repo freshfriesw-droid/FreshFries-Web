@@ -84,7 +84,7 @@ with sync_playwright() as pw:
   setval(envelope('b1'),'b1');ck(f'{w} global chart hidden in branch scope',ins.locator('[data-ff360-institutional-count="accounting.accounts"]').inner_text()=='—')
   ins=open_inst('inventory');ic=ins.locator('[data-ff360-institutional-count]');ck(f'{w} inventory and purchases readiness',ic.count()==10 and ins.locator('[data-ff360-institutional-count="purchases.receipts"]').inner_text()=='2')
   ins=open_inst('human_resources');ic=ins.locator('[data-ff360-institutional-count]');ck(f'{w} HR identity candidates visible globally',ic.count()==5 and ins.locator('[data-ff360-institutional-count="hr.candidates"]').inner_text()=='9')
-  setval(envelope('b1'),'b1');print('HR SCOPE DIAGNOSTIC',w,'counts',ic.count(),'panel',ins.inner_text(),'branch',p.locator('#ffx-branch').input_value(),flush=True);ck(f'{w} HR global counts hidden by branch scope',ic.count()==0 and 'النطاق العام فقط' in ins.inner_text())
+  setval(envelope('b1'),'b1');print('HR SCOPE DIAGNOSTIC',w,'counts',ic.count(),'panel',ins.inner_text(),'branch',p.locator('#ffx-branch').input_value(),flush=True);ck(f'{w} HR global counts hidden by branch scope',ic.count()==0 and 'للنطاق العام فقط' in ins.inner_text())
   bad=envelope('b1');bad['institutional_development']['hr']=envelope()['institutional_development']['hr'];setval(bad,'b1');ck(f'{w} branch HR leak rejected',ic.count()==0 and 'غير متاحة' in ins.inner_text())
   ins=open_inst('reports');ic=ins.locator('[data-ff360-institutional-count]');ck(f'{w} combined readiness report',ic.count()==19)
   bad=envelope();bad['institutional_development']['accounting']['sealed_entries']=99;setval(bad);ck(f'{w} impossible journal count rejected',ic.count()==0)
