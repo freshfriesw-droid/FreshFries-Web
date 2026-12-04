@@ -3922,6 +3922,20 @@ function appendHrDayReview(root,v){
  section.append(grid,create('p','ff360-muted','المصدر: مراجعات الأيام التطويرية المحفوظة في النطاق المحدد. التصحيح يحل محل المراجعة السابقة في تصنيف اليوم. لا تعتبر الأعداد كشف حضور شاملًا أو اعتماد إجازة أو استحقاق راتب أو خصمًا ماليًا.'));
  root.append(section);
 }
+const STOCK_LIMIT_REVIEW_FIELDS=[['pairs','أزواج المادة والمخزن المسجلة'],['configured','أزواج لها حدود مسجلة'],['not_configured','دون حدود محددة'],['opening_required','تحتاج رصيدًا افتتاحيًا'],['below_minimum','أقل من الحد الأدنى'],['above_maximum','أعلى من الحد الأقصى'],['within_limits','ضمن الحدود'],['review_required','تحتاج مراجعة المرجع أو الرصيد']];
+function readStockLimitReview(v){
+ const a=readInstitutionalDev(v),r=a?.inventory_limit_review;
+ if(!a||!r||r.source!=='ff360_inventory_limit_review'||r.mode!=='development_limit_review_only'||r.branch_id!==a.branch_id||!STOCK_LIMIT_REVIEW_FIELDS.every(([k])=>safeCount(r[k])))return null;
+ const total=r.not_configured+r.opening_required+r.below_minimum+r.above_maximum+r.within_limits+r.review_required,classified=r.opening_required+r.below_minimum+r.above_maximum+r.within_limits;
+ return safeCount(total)&&safeCount(classified)&&total===r.pairs&&r.configured<=r.pairs&&r.not_configured<=r.pairs-r.configured&&classified<=r.configured?r:null;
+}
+function appendStockLimitReview(root,v){
+ const section=create('section','');section.dataset.ff360StockLimitReview='';section.append(create('h3','','رقابة حدود المخزون'));
+ const r=readStockLimitReview(v);if(!r){const p=create('p','ff360-muted','بيانات حدود المخزون غير متاحة أو غير متسقة؛ لا تعني عدم وجود نقص أو فائض.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
+ const grid=create('div','ff360-kpis');for(const [k,label] of STOCK_LIMIT_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360StockLimitCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
+ section.append(grid,create('p','ff360-muted','المصدر: قاعدة التشغيل · أزواج المادة والمخزن ذات رصيد افتتاحي مسجل أو حدود مسجلة فقط. الصفر لا يعني اكتمال جميع المواد المرجعية. لا إعادة طلب أو تسوية تلقائية؛ لا قيم حدود افتراضية.'));
+ root.append(section);
+}
 function institutionalReadinessCsv(v){
  const a=readInstitutionalDev(v);if(!a)return null;
  const branch=a.branch_id===null?'all':branchCode(a.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;
@@ -3929,6 +3943,7 @@ function institutionalReadinessCsv(v){
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
  const stamp=new Date(a.as_of).toISOString();
  for(const key of Object.keys(INSTITUTIONAL_FIELDS)){const group=a[key];if(group===null)continue;for(const [k,label] of INSTITUTIONAL_FIELDS[key]){if(group[k]===null)continue;rows.push([titles[key],label,String(group[k]),branch,'A08 / institutional_development v1',stamp,'جميع السجلات التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}}
+ const limitReview=readStockLimitReview(v);if(limitReview){for(const [k,label] of STOCK_LIMIT_REVIEW_FIELDS)rows.push(['رقابة الحدود',label,String(limitReview[k]),branch,'A08 / ff360_inventory_limit_review',stamp,'الأزواج التشغيلية ذات رصيد أو حدود مسجلة','تطوير فقط؛ لا إعادة طلب تلقائية']);}
  const dayReview=readHrDayReview(v);if(dayReview){for(const [k,label] of HR_DAY_REVIEW_FIELDS)rows.push(['مراجعات الأيام',label,String(dayReview[k]),branch,'A08 / ff360_hr_day_review_rollup',stamp,'جميع مراجعات الأيام التطويرية المحفوظة','تطوير فقط؛ لا احتساب رواتب']);}
  const countReview=readStockCountReview(v);if(countReview){for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS)rows.push(['رقابة الجرد',label,String(countReview[k]),branch,'A08 / ff360_inventory_count_review',stamp,'جميع سجلات الجرد التطويرية المحفوظة','تطوير فقط؛ لا تسوية تلقائية']);}
  const reconciliation=readPosJournalReview(v);if(reconciliation){for(const [k,label] of POS_JOURNAL_COUNTS)rows.push(['مطابقة القيود',label,String(reconciliation[k]),branch,'A08 / ff360_pos_journal_review',new Date(v.financial_development.as_of).toISOString(),'جميع الأحداث التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}
@@ -3978,6 +3993,7 @@ function paintInstitutionalDev(v,scopeText){
  for(const key of groups){const data=a[key];root.append(create('h3','',titles[key]));if(data===null){root.append(create('p','ff360-muted','هذا المؤشر متاح للنطاق العام فقط؛ لا يوجد توزيع موثق حسب الفرع.'));continue;}if(typeof data.gate_enabled==='boolean')root.append(create('p','ff360-muted',data.gate_enabled?'بوابة الاختبار التطويري مفعلة':'بوابة التنفيذ مغلقة'));
  const grid=create('div','ff360-kpis');for(const [k,label] of INSTITUTIONAL_FIELDS[key]){const item=create('article','ff360-kpi');const val=create('strong','ff360-value',data[k]===null?'—':String(data[k]));val.dataset.ff360InstitutionalCount=key+'.'+k;item.append(create('span','ff360-muted',label),val);grid.append(item);}root.append(grid);}
  if(module==='human_resources'||module==='reports')appendHrDayReview(root,v);
+ if(module==='inventory'||module==='reports')appendStockLimitReview(root,v);
  if(module==='inventory'||module==='reports')appendStockCountReview(root,v);
  if(module==='inventory')appendMaterialReferencePreview(root,v);
  if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);
