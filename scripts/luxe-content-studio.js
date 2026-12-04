@@ -105,7 +105,7 @@ const actor=()=>typeof user!=='undefined'&&user?.id&&currentRole()?user.id:'';
 const manager=()=>!!actor()&&currentRole()==='manager';
 const branch=()=>currentRole()==='assembly'?(typeof ffV12AssemblyPayload!=='undefined'?ffV12AssemblyPayload?.branch?.id||null:null):currentRole()==='burger_kitchen'?(window.ffBurgerContentBranch?.()||null):document.querySelector('#ffx-branch')?.value||(data?.branches?.length===1?data.branches[0].id:null);
 const originals=new WeakMap(),accessibleOriginals=new WeakMap();
-let values=new Map(),context='',last=0,serial=0,session=0,catalog=[],history=[],busy=false;
+let values=new Map(),context='',last=0,serial=0,session=0,resetGeneration=0,catalog=[],history=[],busy=false;
 let publicValues=new Map(),publicKey='',publicSerial=0,publicAt=0;
 const publicScreen=()=>document.body.dataset.access==='locked'?'login':['customer','applicant'].includes(document.body.dataset.access)?'customer_portal':'';
 const appliedExtra=new Set();
@@ -199,7 +199,7 @@ async function syncPublic(force=false){
  }catch{/* Keep confirmed public labels only in the same public surface. */}
 }
 function reset(){
- serial++;session++;context='';last=0;values.clear();publicSerial++;publicKey='';publicAt=0;publicValues.clear();catalog=[];history=[];busy=false;
+ resetGeneration++;serial++;session++;context='';last=0;values.clear();publicSerial++;publicKey='';publicAt=0;publicValues.clear();catalog=[];history=[];busy=false;
  if(dialog.open)dialog.close();for(const name of ['key','history','branch','baseline','accounts'])q(name).replaceChildren();
  for(const name of ['search','body'])q(name).value='';for(const name of ['status','audit','original','preview','rich-preview'])q(name).textContent='';
  render();
@@ -393,10 +393,10 @@ function notice(key,fallback,number,orderBranch){
  return substitute(body,vars);
 }
 async function reportText(reportBranch){
- const who=actor(),role=currentRole();if(!who)return {};
+ const who=actor(),role=currentRole(),scope=branch(),generation=resetGeneration;if(!who)return {};
  try{
   const rows=await rpc('ff_content_effective',{p_branch:reportBranch||null});
-  if(actor()!==who||currentRole()!==role)return {};
+  if(generation!==resetGeneration||actor()!==who||currentRole()!==role||branch()!==scope)return {};
   return Object.fromEntries((rows||[]).filter(r=>(['reports.pdf_title','reports.pdf_note'].includes(r.content_key)||additionalByKey.get(r.content_key)?.mode==='report'||(additionalByKey.get(r.content_key)?.mode==='runtime'&&r.content_key.startsWith('reports.')))&&typeof r.body==='string'&&validText(r.body,r.content_key)).map(r=>[r.content_key,r.body]));
  }catch{return {}}
 }
