@@ -1,7 +1,7 @@
 name: FF360 financial readiness browser QA
 on:
   push:
-    branches: ['ff360-f7-financial-readiness-20261204', 'ff360-f11-institutional-readiness-20261204', 'ff360-f11-transit-invoice-export-20261204', 'ff360-f7-cash-voucher-review-20261204', 'ff360-owner-navigation-deadline-20261204']
+    branches: ['ff360-f7-financial-readiness-20261204', 'ff360-f11-institutional-readiness-20261204', 'ff360-f11-transit-invoice-export-20261204', 'ff360-f7-cash-voucher-review-20261204', 'ff360-owner-navigation-deadline-20261204', 'ff360-owner-master-editor-20261204']
   workflow_dispatch:
 permissions:
   contents: read

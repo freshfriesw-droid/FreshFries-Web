@@ -3954,6 +3954,36 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   body.append(create('h2','','حالة التطوير المالي'),create('p','ff360-muted','قراءة مقيدة من قاعدة التشغيل لبيان جاهزية مسارات البيع والصناديق.'));
   const dev=create('section','ff360-module');dev.dataset.ff360FinancialDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
+ if(m[0]==='inventory'||m[0]==='human_resources'){
+  const domain=m[0]==='inventory'?'supplier':'employee';
+  const panel=create('section','ff360-module');panel.dataset.ff360MasterEditor=domain;
+  const title=create('h2','',domain==='supplier'?'دليل الموردين المرجعي':'دليل الموظفين المرجعي');
+  const info=create('p','ff360-muted','الحفظ في قاعدة المعرفة؛ لا ينشئ حساب دخول أو اعتماد شراء أو معاملة مالية.');
+  const status=create('p','ff360-muted','اضغط قراءة السجلات المرجعية.');status.setAttribute('role','status');
+  const chooser=create('select','');chooser.style.cssText='width:100%;max-width:100%;margin:8px 0';chooser.setAttribute('aria-label','السجل المرجعي');chooser.disabled=true;
+  const form=create('form','');form.style.cssText='display:grid;gap:8px;min-width:0';form.hidden=true;
+  const fields=domain==='supplier'?[['name','اسم المورد',true],['trade_name','الاسم التجاري'],['materials','المادة أو البيان'],['phone','الهاتف',true],['whatsapp','واتساب'],['address','العنوان'],['payment_method','طريقة السداد'],['relationship_status','حالة التعامل'],['financial_dealing_type','نوع التعامل المالي'],['notes','ملاحظات']]:[['name','اسم الموظف',true],['branch','الفرع أو الإدارة',true],['duties','الوظيفة والمهام',true],['phone','الهاتف'],['regular_hours','الدوام الاعتيادي'],['weekly_rest','الإجازة الأسبوعية']];
+  let records=[],selected=null,busy=false,retry=null,loaded=false;const inputs={};const currentActor=actor;
+  const alive=()=>panel.isConnected&&identity()===currentActor&&actor===currentActor;
+  const save=create('button','ff360-btn','حفظ في القاعدة المعرفية');save.type='submit';
+  for(const [key,label,required] of fields){const wrap=create('label','');wrap.textContent=label;const inp=create('input','');inp.name=key;inp.maxLength=key==='notes'?4000:key==='duties'?1000:300;inp.required=!!required;inp.style.cssText='display:block;width:100%;min-width:0;box-sizing:border-box';wrap.append(inp);form.append(wrap);inputs[key]=inp;}form.append(save);
+  function show(record){selected=record;retry=null;form.hidden=false;form.style.display='grid';for(const [k] of fields)inputs[k].value=record?.data?.[k]??'';}
+  function clearForm(){selected=null;retry=null;form.reset();form.hidden=true;form.style.display='none';}
+  clearForm();
+  async function request(body){const {data:session,error}=await client.auth.getSession();if(!alive()||error||!session?.session?.access_token)throw Error('session');const res=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+session.session.access_token},body:JSON.stringify(body)});const v=await res.json();if(!res.ok||!v.ok)throw Error(v.error||'unavailable');return v.result;}
+  function locked(v){busy=v;load.disabled=v;add.disabled=v||!loaded;chooser.disabled=v||!loaded;save.disabled=v;for(const i of Object.values(inputs))i.disabled=v;}
+  const load=btn('قراءة / تحديث البيانات',async()=>{if(busy||!alive())return;locked(true);status.textContent='جاري القراءة…';try{const result=await request({action:'list',domain});if(!alive())return;if(!Array.isArray(result.rows)||result.source!=='knowledge_hub_mirror')throw Error('invalid');records=result.rows;chooser.replaceChildren(new Option('اختر سجلًا',''));for(const r of records)chooser.add(new Option(String(r.data?.name||r.record_key),String(r.record_key)));clearForm();loaded=true;status.textContent='عدد السجلات: '+records.length+' · نسخة '+result.revision;}catch(e){if(alive()){loaded=false;records=[];chooser.replaceChildren();clearForm();status.textContent='تعذر قراءة المصدر. تحقق من الجلسة والاتصال.';}}finally{if(alive())locked(false);}});
+  const add=btn('إضافة سجل جديد',()=>{if(!busy&&loaded&&alive()){chooser.value='';show(null);}});add.disabled=true;
+  chooser.onchange=()=>{if(!busy&&alive()){const r=records.find(x=>String(x.record_key)===chooser.value);if(r)show(r);else clearForm();}};
+  form.onsubmit=async e=>{e.preventDefault();if(busy||!alive()||!form.reportValidity())return;const patch={};for(const [k] of fields){const val=inputs[k].value.trim();if(!selected||val!==String(selected.data?.[k]??''))patch[k]=val||null;}if(!Object.keys(patch).length){status.textContent='لا تغييرات للحفظ.';return;}
+   const envelope={domain,operation:selected?'update':'create',record_key:selected?.record_key??null,expected_hash:selected?.expected_hash??null,fields:patch};
+   const fingerprint=JSON.stringify(envelope);if(!retry||retry.fingerprint!==fingerprint)retry={fingerprint,request_id:typeof crypto.randomUUID==='function'?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),(v,i)=>{if(i===6)v=(v&15)|64;if(i===8)v=(v&63)|128;return ([4,6,8,10].includes(i)?'-':'')+v.toString(16).padStart(2,'0')}).join('')};locked(true);status.textContent='جاري الحفظ في المصدر…';
+   try{const result=await request({action:'save',request:{...envelope,request_id:retry.request_id}});if(!alive())return;if(result?.saved!==true||result.source!=='knowledge_hub')throw Error('unavailable');status.textContent='تم الحفظ في قاعدة المعرفة · نسخة '+result.revision+'؛ حدّث القائمة بعد وصول المزامنة.';loaded=false;records=[];chooser.replaceChildren();clearForm();}
+   catch(e){if(alive())status.textContent=e.message==='conflict'?'تعارض في نسخة المصدر. حدّث القائمة قبل التعديل.':'لم يتأكد الحفظ. أعد المحاولة بنفس البيانات أو حدّث القائمة للتحقق.';}
+   finally{if(alive())locked(false);}
+  };
+  panel.append(title,info,load,add,chooser,status,form);body.append(panel);
+ }
  if(['accounting','inventory','human_resources','reports'].includes(m[0])){
   body.append(create('h2','','مؤشرات الجاهزية المؤسسية'),create('p','ff360-muted','قراءة مقيدة حسب نطاق الفرع من قاعدة التشغيل، لا بيانات رواتب أو أرصدة مالية.'));
   const dev=create('section','ff360-module');dev.dataset.ff360InstitutionalDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
