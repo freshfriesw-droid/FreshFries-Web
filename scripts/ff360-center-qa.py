@@ -3,6 +3,20 @@ import ast,re,base64,json,copy,datetime,os,shutil,csv,io
 from playwright.sync_api import sync_playwright
 root=Path(os.environ.get('FF_QA_ROOT',Path(__file__).resolve().parents[1])); wr=Path(os.environ.get('FF_QA_OUTPUT',root/'ff360-center-evidence'));wr.mkdir(parents=True,exist_ok=True); source=Path(os.environ.get('FF_QA_INDEX',root/'index.html'))
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a06-navigation-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+# Keep periodic A08 refreshes coherent with explicitly seeded offline fixtures.
+# The shared navigation fixture otherwise returns a legacy envelope without ff360_center.
+# Do not disable production refreshes or loosen the freshness/scope checks.
+rpc_anchor="if(name==='ff80_dashboard_metrics')return {role,business_day:'2026-11-25',orders_today:1,late_today:0,completed_today:0,available_drivers:0};"
+assert fixture.count(rpc_anchor)==1
+fixture=fixture.replace("window.__a06Calls=[];","window.__a06Calls=[];window.__qaCenterReply=null;",1)
+fixture=fixture.replace(rpc_anchor,"""if(name==='ff80_dashboard_metrics'){
+  const reply=window.__qaCenterReply;
+  if(role==='manager'&&data?.role==='manager'&&reply){
+   if(reply.mode!=='valid'||(args.p_branch||null)!==reply.branch)throw Error('QA A08 unavailable for scope');
+   return {role,business_day:'2026-12-03',ff360_center:JSON.parse(JSON.stringify(reply.value))};
+  }
+  return {role,business_day:'2026-11-25',orders_today:1,late_today:0,completed_today:0,available_drivers:0};
+ }""",1)
 # Pin the actual tested HTML; external SDK/network deliberately blocked.
 def inline_host():
  h=source.read_text(); deferred=[]
@@ -40,7 +54,7 @@ def ck(label,v):
 # Existing A08 cache lives inside a closure. Inject test-only hooks into the in-memory document, never production source.
 host=inline_host();anchor="let dailyKpi={key:'',request:0,last:0,pending:false,values:null,error:false};"
 assert host.count(anchor)==1
-host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
+host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{window.__qaCenterReply={value:v,branch:branch||null,mode};document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
 with sync_playwright() as pw:
  b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
  for w in [390,1280]:
@@ -51,6 +65,15 @@ with sync_playwright() as pw:
   def setval(v,branch=None,mode='valid'):
    p.evaluate('([v,b,m])=>__qaCenterSet(v,b,m)',[v,branch,mode]);p.wait_for_timeout(100)
   setval(envelope());ck(f'{w} global totals rendered',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} real source labels and date','A08' in home.locator('[data-ff360-live-status]').inner_text() and '2026-12-03' in home.locator('[data-ff360-live-status]').inner_text());ck(f'{w} definition tooltip',home.locator('[data-ff360-live-metric=late_today]').get_attribute('title')=='تعريف late_today')
+  before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  home.get_by_role('button',name='تحديث المؤشرات',exact=True).click()
+  p.wait_for_function("n=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length>n",arg=before)
+  ck(f'{w} actual refresh retains scoped fixture',vals.all_text_contents()==['3','1','2','1'])
+  p.evaluate("()=>{__qaCenterReply.mode='error'}")
+  home.get_by_role('button',name='تحديث المؤشرات',exact=True).click()
+  p.wait_for_function("()=>[...document.querySelectorAll('[data-ff360-live-metric] .ff360-value')].every(x=>x.textContent==='—')")
+  ck(f'{w} actual failed refresh hides prior fixture',vals.all_text_contents()==['—']*4)
+  setval(envelope())
   setval(envelope('b2'),'b2');ck(f'{w} branch true zero distinct from missing',vals.all_text_contents()==['0']*4)
   setval(envelope(),'b2');ck(f'{w} mismatched branch hidden',vals.all_text_contents()==['—']*4)
   bad=envelope();bad['totals']['orders_today']=99;setval(bad);ck(f'{w} mismatched total rejected',vals.all_text_contents()==['—']*4)
