@@ -9,8 +9,13 @@ Deno.serve(async(req:Request)=>{
   let ticket="";
   try{
     const raw=await req.text();
-    if(raw.length>200)return reply({status:"invalid_request"},400);
+    if(raw.length>512)return reply({status:"invalid_request"},400);
     const body=JSON.parse(raw);
+    if(body?.kind==="supplier-v1"){
+      if(Object.keys(body).length!==4||!Number.isSafeInteger(body.revision)||body.revision<1||!Number.isSafeInteger(body.epoch)||typeof body.signature!=="string"||! /^[a-f0-9]{64}$/.test(body.signature))return reply({status:"invalid_request"},400);
+      try{const r=await db`select ff_private.ff360_supplier_sync_signal(${body.revision}::bigint,${body.epoch}::bigint,${body.signature}) as status`;return reply({status:r[0]?.status});}
+      catch(e){return reply({status:(e as {code?:string})?.code==="42501"?"unauthorized":"signal_failed"},(e as {code?:string})?.code==="42501"?401:503);}
+    }
     if(!body||Object.keys(body).length!==1||typeof body.ticket!=="string"||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.ticket))return reply({status:"invalid_request"},400);
     ticket=body.ticket;
   }catch{return reply({status:"invalid_request"},400);}
