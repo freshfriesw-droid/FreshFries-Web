@@ -74,6 +74,11 @@ with sync_playwright() as pw:
   ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin) else route.abort())
   ctx.add_init_script(path=root/'scripts/step03-visual-matrix-probe.js');page=ctx.new_page();page.goto(origin,wait_until="load");page.evaluate(fixture,role)
   page.wait_for_function("()=>!!window.ffA07Design&&!!window.ffDashboardStudio")
+  if role=="manager":
+   # Exercise the mounted legacy dashboard through the institutional route.
+   page.locator('#ff360-primary [data-module="operations"]').click()
+   page.locator('#ff360-primary [data-route="operations_overview"]').click()
+   page.locator("#ffx-dashboard").wait_for(state="visible")
   if role=="assembly":page.locator("#ffV12Toggle").click()
   if role in ("driver","cashier","customer_service"):
    key={"driver":"attendance","cashier":"cashier","customer_service":"new"}[role]
