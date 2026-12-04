@@ -3900,9 +3900,73 @@ function appendPosJournalReview(root,v){
  section.append(list,create('p','ff360-muted','المصدر: قاعدة التشغيل — جميع الأحداث التطويرية ضمن النطاق المحدد. الأعداد ليست مبالغ أو أرصدة. القيد العكسي لا يلغي الفاتورة أو يعيد النقد تلقائيًا.'));
  root.append(section);
 }
+const POS_RECEIPT_METHODS=[['cash','نقدًا'],['wallet','محفظة إلكترونية'],['bank','بنكي']];
+const POS_RECEIPT_TOTALS=[['items_subtotal','إجمالي الأصناف'],['delivery_fee','رسوم التوصيل'],['total','إجمالي الفاتورة'],['collected','التحصيل المسجل'],['refunded','المرتجعات المسجلة'],['net_collected','صافي التحصيل'],['uncollected_before_refunds','غير محصل من أصل الفاتورة قبل المرتجعات']];
+const POS_RECEIPT_CHANNELS={local:'محلي',delivery:'توصيل',reservation:'حجز'};
+function readPosReceiptReview(v){
+ const a=v?.pos_receipt_review,fin=v&&readFinancialDev(v);
+ if(!fin||!a||a.schema_version!==1||a.source!=='ff360_pos_recent_receipts'||a.mode!=='development_receipt_preview_only'||a.branch_id!==v.branch_id||a.business_day!==v.business_day||!Number.isFinite(Date.parse(a.as_of))||Date.parse(a.as_of)!==Date.parse(v.as_of)||a.commercial_activation!==false||a.limit!==5||!safeCount(a.total_count)||a.total_count>fin.invoices||!Array.isArray(a.receipts))return null;
+ if(a.status==='no_receipts')return a.total_count===0&&a.receipts.length===0?a:null;
+ if(a.status==='review_required')return a.total_count>0&&a.receipts.length===0?a:null;
+ if(a.status!=='available'||a.total_count===0||a.receipts.length!==Math.min(a.total_count,a.limit))return null;
+ const seen=new Set();
+ for(const r of a.receipts){
+  if(!r||typeof r.technical_number!=='string'||!/^DEV-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(r.technical_number)||seen.has(r.technical_number)||typeof r.branch_id!=='string'||(v.branch_id!==null&&r.branch_id!==v.branch_id)||branchCode(r.branch_id)!==r.branch_code||!['cairo','sam_mall','khamseen'].includes(r.branch_code)||!Object.prototype.hasOwnProperty.call(POS_RECEIPT_CHANNELS,r.channel)||!Number.isFinite(Date.parse(r.issued_at))||Date.parse(r.issued_at)>Date.parse(a.as_of)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||!r.methods||Object.keys(r.methods).length!==3)return null;
+  seen.add(r.technical_number);
+  const totals=Object.fromEntries(POS_RECEIPT_TOTALS.map(([k])=>[k,exactCents(r[k])]));
+  if(Object.values(totals).some(n=>n===null)||totals.items_subtotal+totals.delivery_fee!==totals.total||totals.collected>totals.total||totals.refunded>totals.collected||totals.net_collected!==totals.collected-totals.refunded||totals.uncollected_before_refunds!==totals.total-totals.collected)return null;
+  let subtotal=0n,paid=0n,refund=0n;
+  for(const x of r.lines){if(!x||typeof x.name!=='string'||!x.name.trim()||x.name.length>300||/[\u0000-\u001f\u007f]/.test(x.name)||!safeCount(x.quantity)||x.quantity<1||x.quantity>100)return null;const p=exactCents(x.unit_price),t=exactCents(x.line_total);if(p===null||t===null||BigInt(x.quantity)*p!==t)return null;subtotal+=t;}
+  for(const [m] of POS_RECEIPT_METHODS){const p=exactCents(r.methods[m]?.collected),f=exactCents(r.methods[m]?.refunded);if(p===null||f===null||f>p)return null;paid+=p;refund+=f;}
+  if(subtotal!==totals.items_subtotal||paid!==totals.collected||refund!==totals.refunded)return null;
+ }
+ return a;
+}
+function makePosReceipt(r,asOf){
+ const root=create('article','');root.dataset.ff360ReceiptBody='';root.dir='rtl';
+ root.append(create('h3','','فريش فرايز | Fresh Fries'),create('p','','فاتورة مبيعات — نسخة تطويرية غير تجارية'));
+ const branch=(data?.branches||[]).find(b=>b.id===r.branch_id&&b.code===r.branch_code);
+ root.append(create('p','','الفرع: '+String(branch?.name||r.branch_code)),create('p','','رقم تقني: '+r.technical_number),create('p','','نوع الطلب: '+POS_RECEIPT_CHANNELS[r.channel]),create('p','','تاريخ الإصدار: '+new Date(r.issued_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})),create('p','','حالة التحصيل حتى: '+new Date(asOf).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})));
+ const table=create('table','');table.style.cssText='width:100%;table-layout:fixed;border-collapse:collapse';const head=create('thead',''),header=create('tr','');
+ for(const [label,width] of [['المنتج','38%'],['الكمية','12%'],['سعر الوحدة','25%'],['الإجمالي','25%']]){const th=create('th','',label);th.scope='col';th.style.width=width;header.append(th);}head.append(header);table.append(head);const body=create('tbody','');
+ for(const x of r.lines){const row=create('tr','');for(const value of [x.name,String(x.quantity),x.unit_price,x.line_total]){const cell=create('td','',value);cell.style.cssText='overflow-wrap:anywhere;vertical-align:top';row.append(cell);}body.append(row);}table.append(body);root.append(table);
+ const amounts=create('dl','');for(const [k,label] of POS_RECEIPT_TOTALS){const dt=create('dt','',label),dd=create('dd','',r[k]+' ر.ي');dd.dataset.ff360ReceiptAmount=k;dd.style.cssText='direction:ltr;overflow-wrap:anywhere';amounts.append(dt,dd);}root.append(amounts);
+ for(const [m,label] of POS_RECEIPT_METHODS)root.append(create('p','',label+': تحصيل '+r.methods[m].collected+' ر.ي / مرتجع '+r.methods[m].refunded+' ر.ي'));
+ root.append(create('p','','المبلغ غير المحصل قبل المرتجعات ليس ذمة جديدة بعد رد المبلغ. هذه معاينة من سجلات التطوير وليست إثبات دفع أو فاتورة رسمية.'));return root;
+}
+let receiptPrintFrame=null,receiptPrintContext=null;
+function clearReceiptPrint(){receiptPrintFrame?.remove();receiptPrintFrame=null;receiptPrintContext=null;}
+window.addEventListener('ff-luxe-session-reset',clearReceiptPrint);
+function printPosReceipt(r,asOf,width){
+ if(![58,80].includes(width))return false;clearReceiptPrint();const frame=create('iframe','');frame.dataset.ff360ReceiptPrint=String(width);frame.title='طباعة نسخة تطويرية';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;frame.style.cssText='position:fixed;left:-10000px;top:0;width:1px;height:1px;border:0';doc.body.append(frame);
+ receiptPrintFrame=frame;receiptPrintContext=[identity(),$x('ffx-branch')?.value||null];
+ try{
+  const d=frame.contentDocument,w=frame.contentWindow;if(!d||!w)throw Error('print frame unavailable');
+  d.documentElement.lang='ar';d.documentElement.dir='rtl';d.title='Fresh Fries — '+r.technical_number;
+  const style=d.createElement('style');style.textContent='@page{margin:2mm}html{color:#111;background:#fff}body{font-family:Arial,sans-serif;font-size:9pt;line-height:1.35;margin:0;width:'+String(width-4)+'mm;max-width:100%;overflow-wrap:anywhere}h3,p{margin:2mm 0}h3{text-align:center}table th,table td{border-bottom:1px solid #777;padding:1mm 0;text-align:right;overflow-wrap:anywhere}tr{break-inside:avoid}dl{display:grid;grid-template-columns:1fr 1fr;gap:1mm;margin:2mm 0}dd{margin:0;text-align:left}';
+  d.head.append(style);d.body.replaceChildren(d.importNode(makePosReceipt(r,asOf),true));w.addEventListener('afterprint',()=>{if(receiptPrintFrame===frame)clearReceiptPrint();},{once:true});w.focus();w.print();
+  setTimeout(()=>{if(receiptPrintFrame===frame)clearReceiptPrint();},120000);return true;
+ }catch{clearReceiptPrint();return false;}
+}
+function appendPosReceiptReview(root,v){
+ const section=create('section','');section.dataset.ff360ReceiptReview='';section.append(create('h3','','معاينة فواتير اليوم وطباعة نسخة تطويرية'));
+ const a=readPosReceiptReview(v);if(!a){section.append(create('p','ff360-muted','بيانات الفواتير غير متاحة أو غير متسقة؛ لا يعني ذلك عدم وجود مبيعات.'));root.append(section);return;}
+ if(a.status!=='available'){section.append(create('p','ff360-muted',a.status==='no_receipts'?'لا توجد فواتير تطويرية مسجلة في اليوم التشغيلي.':'تحتاج الفواتير الأخيرة إلى مراجعة؛ المعاينة والطباعة محجوبتان.'));root.append(section);return;}
+ section.append(create('p','ff360-muted','عرض '+a.receipts.length+' من '+a.total_count+' فاتورة تطويرية لهذا اليوم؛ حتى خمس فواتير حديثة. ليست ترقيمًا أو طباعة تجارية.'));
+ for(const r of a.receipts){
+  const detail=create('details','');detail.dataset.ff360ReceiptNumber=r.technical_number;const summary=create('summary','',POS_RECEIPT_CHANNELS[r.channel]+' · '+r.technical_number+' · '+r.total+' ر.ي');summary.style.cssText='overflow-wrap:anywhere;cursor:pointer;padding:8px 0';detail.append(summary,makePosReceipt(r,a.as_of));
+  const status=create('p','ff360-muted','');status.setAttribute('role','status');
+  for(const width of [58,80]){
+   const button=create('button','ff360-btn','طباعة معاينة '+width+' ملم');button.type='button';button.dataset.ff360ReceiptPrintWidth=String(width);
+   button.onclick=()=>{if(!section.isConnected||home.hidden||root!==home.querySelector('[data-ff360-financial-dev]')||root.dataset.ff360FinancialDev!=='sales')return;const current=readPosReceiptReview(centerRead()),match=current?.receipts.find(x=>x.technical_number===r.technical_number);if(!match||JSON.stringify(match)!==JSON.stringify(r)){status.textContent='تغيرت البيانات أو الصلاحية؛ أعد قراءة الفاتورة.';return;}status.textContent=printPosReceipt(match,current.as_of,width)?'تم طلب معاينة الطباعة من المتصفح؛ لم يتم تأكيد الطباعة على جهاز.':'تعذر فتح معاينة الطباعة.';};detail.append(button);
+  }
+  detail.append(status);section.append(detail);
+ }
+ root.append(section);
+}
 function paintFinancialDev(v,scopeText){
- const root=home.querySelector('[data-ff360-financial-dev]');if(!root)return;
- const a=readFinancialDev(v),sig=JSON.stringify([a,scopeText,root.dataset.ff360FinancialDev]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
+ const root=home.querySelector('[data-ff360-financial-dev]');if(receiptPrintContext&&(!root||!v||receiptPrintContext[0]!==identity()||receiptPrintContext[1]!==v.branch_id||root.dataset.ff360FinancialDev!=='sales'))clearReceiptPrint();if(!root)return;
+ const a=readFinancialDev(v),sig=JSON.stringify([a,scopeText,root.dataset.ff360FinancialDev,root.dataset.ff360FinancialDev==='sales'?readPosReceiptReview(v):null]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
  if(!a){const p=create('p','ff360-muted','حالة التطوير المالي غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
  const state=create('p','ff360-muted',a.gate_enabled?'بوابة الاختبار التطويري مفعلة — لا تشغيل تجاري':'بوابة التنفيذ المالي مغلقة — لا تشغيل تجاري');state.dataset.ff360FinancialGate='';state.setAttribute('role','status');root.append(state);
  root.append(create('p','ff360-muted',scopeText+' · جميع السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
@@ -3910,6 +3974,7 @@ function paintFinancialDev(v,scopeText){
  const list=create('div','ff360-kpis');for(const [k,label] of FINANCIAL_DEV_COUNTS.filter(([k])=>fields.includes(k))){const item=create('article','ff360-kpi');const value=create('strong','ff360-value',String(a[k]));value.dataset.ff360FinancialCount=k;item.append(create('span','ff360-muted',label),value);list.append(item);}root.append(list);
  if(root.dataset.ff360FinancialDev==='cashboxes'){root.append(create('p','ff360-muted','نقاط دون تعيين كاشير نشط: '+String(a.desks-a.assigned_desks)));root.append(create('p','ff360-muted','القيد العكسي المحاسبي لا يعيد النقد للصندوق؛ تتطلب الحركة النقدية المقابلة مستندًا مستقلًا.'));}
  appendPosJournalReview(root,v);
+ if(root.dataset.ff360FinancialDev==='sales')appendPosReceiptReview(root,v);
  root.append(create('p','ff360-muted','هذه مؤشرات جاهزية وتطوير، وليست أرصدة أو إيرادات أو تأكيدًا لقبض الأموال. التشغيل الرسمي يتطلب القبول والاعتماد.'));
 }
 const INSTITUTIONAL_FIELDS={
