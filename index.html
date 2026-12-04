@@ -5933,7 +5933,8 @@ function convert(message,c,rows,scope,reference){
   for(const a of l.addons){
    const rule=rules.find(x=>x?.addonId===a?.id);
    if(!a||!rule||seenAdds.has(a.id)||!qty(a.quantity)||!Number.isSafeInteger(rule.maxPerUnit)||a.quantity>rule.maxPerUnit*l.quantity||c.addonSkus[a.id]!==a.sku||!money(a.unit_price))fail('إضافة غير مسموحة لهذه الوجبة');seenAdds.add(a.id);
-   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id));
+   const breadLink=(id,o)=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.length===0&&((a.id==='white_bread'&&a.sku==='FF-ADD-008'&&id==='a13')||(a.id==='brown_bread'&&a.sku==='FF-ADD-009'&&id==='a14'));
+   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&((o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id))||breadLink(id,o)));
    if(opts.length!==1||opts[0][1].price!==a.unit_price)fail('سعر الإضافة أو توفرها تغير');
    // Burger kitchen has no pricing transaction. Its existing RPC allows one row per burger ID;
    // all linked additions are retained as explicit preparation notes, never extra charged rows.
