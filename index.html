@@ -3857,6 +3857,33 @@ function paintFinancialDev(v,scopeText){
  if(root.dataset.ff360FinancialDev==='cashboxes')root.append(create('p','ff360-muted','نقاط دون تعيين كاشير نشط: '+String(a.desks-a.assigned_desks)));
  root.append(create('p','ff360-muted','هذه مؤشرات جاهزية وتطوير، وليست أرصدة أو إيرادات أو تأكيدًا لقبض الأموال. التشغيل الرسمي يتطلب القبول والاعتماد.'));
 }
+const INSTITUTIONAL_FIELDS={
+ accounting:[['accounts','حسابات الدليل'],['entries','القيود التطويرية'],['sealed_entries','القيود المحفوظة'],['lines','سطور القيود']],
+ inventory:[['materials','المواد المعرفة'],['warehouses','المخازن المعرفة'],['movements','حركات المخزون'],['balance_rows','سجلات الأرصدة'],['drifts','اختلافات الرصيد']],
+ purchases:[['supplier_refs','مراجع الموردين التشغيلية'],['verified_supplier_refs','المراجع المتحقق منها'],['orders','أوامر الشراء'],['lines','سطور الشراء'],['receipts','سجلات الاستلام']],
+ hr:[['candidates','مرشحات المطابقة'],['verified','هويات متحققة'],['pending','بانتظار المراجعة'],['profile_candidates','مرشحات حسابات الدخول'],['staff_candidates','مرشحات سجل الموظفين']]
+};
+function readInstitutionalDev(v){
+ const a=v?.institutional_development;if(!a||a.schema_version!==1||a.mode!=='development_readiness_only'||a.scope!=='operating_branches_plus_central_when_global'||a.branch_id!==v.branch_id||a.commercial_activation!==false||!Number.isFinite(Date.parse(a.as_of)))return null;
+ const global=a.branch_id===null,globalKeys={accounting:['accounts'],inventory:['materials'],purchases:['supplier_refs','verified_supplier_refs']};
+ for(const key of ['accounting','inventory','purchases']){
+  const obj=a[key];if(!obj||!INSTITUTIONAL_FIELDS[key].every(([k])=>!global&&globalKeys[key].includes(k)?obj[k]===null:safeCount(obj[k])))return null;
+ }
+ if(typeof a.accounting.gate_enabled!=='boolean'||typeof a.inventory.gate_enabled!=='boolean'||a.accounting.sealed_entries>a.accounting.entries||a.inventory.drifts>a.inventory.balance_rows||global&&a.purchases.verified_supplier_refs>a.purchases.supplier_refs)return null;
+ if(global){const hr=a.hr;if(!hr||hr.scope!=='global_identity_review_only'||!INSTITUTIONAL_FIELDS.hr.every(([k])=>safeCount(hr[k]))||hr.verified+hr.pending>hr.candidates||hr.profile_candidates>hr.candidates||hr.staff_candidates>hr.candidates)return null;}else if(a.hr!==null)return null;
+ return a;
+}
+function paintInstitutionalDev(v,scopeText){
+ const root=home.querySelector('[data-ff360-institutional-dev]');if(!root)return;
+ const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
+ if(!a){const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
+ root.append(create('p','ff360-muted',scopeText+' · السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
+ const groups=module==='accounting'?['accounting']:module==='inventory'?['inventory','purchases']:module==='human_resources'?['hr']:['accounting','inventory','purchases','hr'];
+ const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
+ for(const key of groups){const data=a[key];root.append(create('h3','',titles[key]));if(data===null){root.append(create('p','ff360-muted','هذا المؤشر متاح للنطاق العام فقط؛ لا يوجد توزيع موثق حسب الفرع.'));continue;}if(typeof data.gate_enabled==='boolean')root.append(create('p','ff360-muted',data.gate_enabled?'بوابة الاختبار التطويري مفعلة':'بوابة التنفيذ مغلقة'));
+ const grid=create('div','ff360-kpis');for(const [k,label] of INSTITUTIONAL_FIELDS[key]){const item=create('article','ff360-kpi');const val=create('strong','ff360-value',data[k]===null?'—':String(data[k]));val.dataset.ff360InstitutionalCount=key+'.'+k;item.append(create('span','ff360-muted',label),val);grid.append(item);}root.append(grid);}
+ root.append(create('p','ff360-muted','مؤشرات تطوير ومراجعة فقط، لا تمثل أرصدة مالية أو كميات مواد أو رواتب مستحقة. لا تشغيل تجاري.'));
+}
 const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
 function centerOrders(q,v){
  if(!v||!roleAllowed('orders')||q.length<2||q.length>80)return [];
@@ -3884,6 +3911,7 @@ function paintCenter(){
  const syncBox=home.querySelector('[data-ff360-sync-health]');if(syncBox){const d=readSync(v);let label=d?SYNC_LABELS[d.status]+` · ${d.sku_count} رمزًا / ${d.option_count} خيارًا · عروض غير مربوطة: ${d.unmapped_offers}`:'حالة المزامنة غير متاحة';if(d){const c=d.consistency;if(!c.snapshot_valid)label+=' · بصمة النسخة المرجعية غير متحققة';else if(!c.mapping_valid)label+=' · خريطة الربط غير متطابقة';else label+=` · فروق السعر: ${c.price_drift} · فروق التوفر: ${c.availability_drift} · فروق الفئات: ${c.category_drift} · أصناف تشغيلية خارج الربط: ${c.unmapped_active_items}`;}if(syncBox.textContent!==label)syncBox.textContent=label;}
  paintInvoiceReview(v,scopeText);
  paintFinancialDev(v,scopeText);
+ paintInstitutionalDev(v,scopeText);
  paintCenterSearch(v);
 }
 
@@ -3906,6 +3934,10 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  if(m[0]==='sales'||m[0]==='cashboxes'){
   body.append(create('h2','','حالة التطوير المالي'),create('p','ff360-muted','قراءة مقيدة من قاعدة التشغيل لبيان جاهزية مسارات البيع والصناديق.'));
   const dev=create('section','ff360-module');dev.dataset.ff360FinancialDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
+ }
+ if(['accounting','inventory','human_resources','reports'].includes(m[0])){
+  body.append(create('h2','','مؤشرات الجاهزية المؤسسية'),create('p','ff360-muted','قراءة مقيدة حسب نطاق الفرع من قاعدة التشغيل، لا بيانات رواتب أو أرصدة مالية.'));
+  const dev=create('section','ff360-module');dev.dataset.ff360InstitutionalDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
  if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
  if(m[0]==='digital_menu'||m[0]==='knowledge'){
