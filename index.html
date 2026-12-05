@@ -4296,6 +4296,14 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   form.oninput=()=>{clear();status.textContent='البيانات غير مُعاينة.'};
   function payload(){const allowed=['cairo','sam_mall','khamseen',...(domain==='inventory'&&!scopeNow?['central']:[])];if(!allowed.includes(scope.value)||scopeNow&&scope.value!==branchCode(scopeNow)||!/^\d{4}-\d{2}-\d{2}$/.test(day.value)||evidence.value.trim().length<5||ref&&!ref.value.trim())throw Error('input');
    const lines=JSON.parse(rows.value);if(!Array.isArray(lines)||lines.length<(domain==='gl'?2:1)||lines.length>100)throw Error('input');
+   // Compare each numeric lexeme before serialization; reject exponent/rounded values.
+   // Quoted strings are consumed as a whole, including escaped quotes.
+   const decimals=domain==='gl'?2:6;
+   for(const match of rows.value.matchAll(/"(?:\\.|[^"\\])*"|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)){
+    if(!match[1])continue;const raw=match[1];if(!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw))throw Error('input');
+    const normalized=raw.includes('.')?raw.replace(/0+$/,'').replace(/\.$/,''):raw;
+    if((normalized.split('.')[1]||'').length>decimals||String(Number(normalized))!==normalized)throw Error('input');
+   }
    const shape=domain==='gl'?'account_code,credit,debit':'base_unit,material_code,quantity,source_ref,warehouse_code';
    for(const line of lines){if(!line||Array.isArray(line)||typeof line!=='object'||Object.keys(line).sort().join(',')!==shape)throw Error('input');for(const key of (domain==='gl'?['debit','credit']:['quantity']))if(typeof line[key]!=='number'||!Number.isFinite(line[key])||line[key]<0||line[key]>100000000000||!Number.isSafeInteger(Math.round(line[key]*(domain==='gl'?100:1000000))))throw Error('input');for(const key of (domain==='gl'?['account_code']:['base_unit','material_code','source_ref','warehouse_code']))if(typeof line[key]!=='string')throw Error('input');}
    return {branch_code:scope.value==='central'?null:scope.value,business_date:day.value,evidence_ref:evidence.value.trim(),...(ref?{manual_ref:ref.value.trim()}:{}),lines};
