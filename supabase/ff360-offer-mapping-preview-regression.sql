@@ -24,6 +24,13 @@ BEGIN
  SELECT snapshot INTO s FROM ff_private.ff360_menu_sync_state WHERE singleton FOR UPDATE;
  SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY id)::text,'[]')) INTO before_items FROM public.ff_menu_items x;
  SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY id)::text,'[]')) INTO before_offers FROM public.ff_offers x;
+ -- Exercise nonempty accepted input through the real sync function, not only helper fixtures.
+ o:=o||jsonb_build_object('startsAt',to_char((clock_timestamp()-interval '1 minute') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'endsAt',to_char((clock_timestamp()+interval '1 hour') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'items',jsonb_build_array(jsonb_build_object('name','QA item','qty',2,'sku','FF-MN-001')));
+ n:=ff_private.ff360_menu_accept(s||jsonb_build_object('allergyStatus','hidden','serverNow',clock_timestamp(),'offers',jsonb_build_array(o)));
+ SELECT offer_review INTO r FROM ff_private.ff360_menu_sync_state WHERE singleton;
+ IF n<>0 OR r#>>'{mapping_preview,total}'<>'1' OR r#>>'{mapping_preview,rows,0,components,0,catalog_id}' IS DISTINCT FROM expected::text OR r#>>'{mapping_preview,activation_authorized}'<>'false' THEN RAISE EXCEPTION 'nonempty sync preview failed';END IF;
+ v:=ff_private.ff360_offer_review_summary(r,1);
+ IF v IS DISTINCT FROM '{"schema_version":1,"scope":"global_manager_only","mode":"mapping_review_only","status":"review_required","total":1,"ready_for_mapping":1,"blocked":0}'::jsonb THEN RAISE EXCEPTION 'private preview leaked or changed summary';END IF;
  n:=ff_private.ff360_menu_accept(s||jsonb_build_object('allergyStatus','hidden','serverNow',clock_timestamp(),'offers','[]'::jsonb));
  SELECT offer_review INTO r FROM ff_private.ff360_menu_sync_state WHERE singleton;
  IF n<>0 OR r#>>'{mapping_preview,total}'<>'0' OR r#>>'{mapping_preview,activation_authorized}'<>'false' OR ff_private.ff360_offer_review_summary(r,0)->>'status'<>'empty' THEN RAISE EXCEPTION 'sync integration failed';END IF;
