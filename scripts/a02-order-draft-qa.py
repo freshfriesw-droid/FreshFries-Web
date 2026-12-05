@@ -13,7 +13,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 root = Path(os.environ.get('FF_QA_ROOT', Path(__file__).resolve().parents[1]))
 inline = os.environ.get('FF_QA_INLINE') == '1'
@@ -58,8 +58,8 @@ def child_html(simulated=False):
  const send=SEND, selection=SELECTION; let context=null;
  window.addEventListener('message',e=>{if(e.source!==parent||e.origin!==PARENT)return;
  if(e.data?.type==='ff360:context'){context=e.data;document.querySelector('#choose').disabled=false;}
- if(e.data?.type==='ff360:result')document.querySelector('#result').textContent=String(e.data.ok);});
- document.querySelector('#choose').onclick=()=>send({...selection,nonce:context.nonce,branch:context.branch});
+ if(e.data?.type==='ff360:result'&&e.data.nonce===context?.nonce)document.querySelector('#result').textContent=String(e.data.ok);});
+ document.querySelector('#choose').onclick=()=>{const result=document.querySelector('#result');result.textContent='';result.dataset.requests=String(Number(result.dataset.requests||0)+1);send({...selection,nonce:context.nonce,branch:context.branch});};
  send({type:'ff360:ready',version:'V14'});
  </script>'''.replace('SEND',send).replace('SELECTION',json.dumps(message,ensure_ascii=False)).replace('PARENT',json.dumps('https://freshfriesz.com' if simulated else origin.rstrip('/')))
     if simulated:
@@ -138,8 +138,26 @@ with sync_playwright() as pw:
         # A delayed close event from the previous modal must not destroy the reopened picker.
         dialog.evaluate("d=>d.dispatchEvent(new Event('close'))")
         assert dialog.locator('iframe').count()==1
-        frame.locator('#choose').click();frame.locator('#result').filter(has_text='false').wait_for()
+        frame.locator('#choose').click()
+        try:
+            frame.locator('#result').filter(has_text='false').wait_for()
+        except PlaywrightTimeoutError:
+            # Keep the native result assertion; collect bounded fixture-only diagnostics.
+            print(json.dumps(dict(width=width, stage='stale-price', host_status=dialog.locator('[role=status]').text_content(timeout=1000), frame_result=frame.locator('#result').text_content(timeout=1000), requests=frame.locator('#result').get_attribute('data-requests',timeout=1000), draft_unchanged=draft.input_value()==before, page_errors=errors),ensure_ascii=False),flush=True)
+            raise
+        assert frame.locator('#result').text_content()=='false'
         assert draft.input_value()==before and page.evaluate('__qaWrites.length')==0
+        # Independent context-drift regression: exact iframe/nonce but a changed draft.
+        remote['options']['m2']['price']=1500
+        if inline:page.evaluate("__remote.options.m2.price=1500")
+        changed=before+'\nملاحظة: تغيرت المسودة أثناء فتح المنيو'
+        draft.evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("input",{bubbles:true}))}',changed)
+        frame.locator('#choose').click()
+        frame.locator('#result').filter(has_text='false').wait_for()
+        assert frame.locator('#result').text_content()=='false'
+        assert 'تغير الفرع أو الجلسة أو المسودة' in dialog.locator('[role=status]').text_content()
+        assert frame.locator('#result').get_attribute('data-requests')=='2'
+        assert draft.input_value()==changed and page.evaluate('__qaWrites.length')==0
         dialog.get_by_role('button',name='إغلاق',exact=True).click();assert not errors,errors
         print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
         ctx.close()

@@ -6295,8 +6295,12 @@ function applyText(t,items,rows,selectedMode){
 window.addEventListener('message',async e=>{
  const t=active,m=e.data;if(!t||e.origin!==ORIGIN||e.source!==t.frame.contentWindow||!m||typeof m!=='object')return;
  if(m.type==='ff360:ready'&&m.version==='V14'&&still(t)){t.ready=true;transfer.disabled=false;t.frame.contentWindow.postMessage({type:'ff360:context',nonce:t.nonce,scope:t.ctx.scope,branch:t.ctx.branch},ORIGIN);return;}
- if(m.type!=='ff360:selection'||m.nonce!==t.nonce||m.branch!==t.ctx.branch||t.completed||t.busy||!still(t))return;
- const reply=ok=>{if(active===t)t.frame.contentWindow.postMessage({type:'ff360:result',nonce:t.nonce,ok},ORIGIN)};t.busy=true;transfer.disabled=true;const selectedMode=mode.value;mode.disabled=true;status.textContent='جارٍ التحقق من المصدر المركزي والصلاحية والسعر…';
+ if(m.type!=='ff360:selection'||m.nonce!==t.nonce||m.branch!==t.ctx.branch||t.completed||t.busy)return;
+ const reply=ok=>{if(active===t)t.frame.contentWindow.postMessage({type:'ff360:result',nonce:t.nonce,ok},ORIGIN)};
+ // A selection from the exact current frame and nonce must fail explicitly if its draft/session changed.
+ // Continue to ignore unknown origins, frames, nonces, branches and duplicate in-flight requests.
+ if(!still(t)){transfer.disabled=true;status.textContent='تغير الفرع أو الجلسة أو المسودة؛ أعد الاختيار';reply(false);return;}
+ t.busy=true;transfer.disabled=true;const selectedMode=mode.value;mode.disabled=true;status.textContent='جارٍ التحقق من المصدر المركزي والصلاحية والسعر…';
  try{
   const [catalog,rows]=await Promise.all([readSource(),rpc(t.burger?'ff_burger_menu':'ff49_catalog')]);if(!still(t))fail('تغير الفرع أو الجلسة أو المسودة؛ أعد الاختيار');
   t.message=m;t.reference='FF360-'+t.nonce.slice(0,8);const selected=convert(m,catalog,rows,t.ctx.scope,t.reference);
