@@ -4160,6 +4160,14 @@ function readMaterialReferencePreview(v){
  }
  return r;
 }
+function validateMaterialIntakePreview(r,hash,card,kind){
+ if(!r||r.mode!=='reference_intake_preview_only'||r.source_hash!==hash||r.registration_allowed!==false||r.activation_allowed!==false||r.posting_allowed!==false||r.requires_operating_approval!==true||r.count!==1||!Array.isArray(r.rows)||r.rows.length!==1)return null;
+ const x=r.rows[0];
+ if(!x||x.code!==card.code||x.name!==card.name||x.base_unit!==card.base_unit||x.dimension!==card.dimension||x.reference_decision!==card.decision||x.source_version!==card.source_version||x.source_record!==card.source_record||x.proposed_kind!==kind||x.kind_approved!==false||!['review_required','existing_requires_reconciliation'].includes(x.status)||!Array.isArray(x.units)||x.units.length!==card.units.length)return null;
+ if(!['not_registered','inactive','base_unit_mismatch','name_mismatch','conversion_review','reference_match_only','kind_review'].includes(x.operating_status)||(x.status==='review_required')!==(x.operating_status==='not_registered'))return null;
+ if(x.units.some((u,i)=>!u||['unit','mode','factor','weight_basis'].some(k=>u[k]!==card.units[i][k])))return null;
+ return x;
+}
 function appendMaterialReferencePreview(root,v){
  const section=create('section','');section.dataset.ff360MaterialPreview='';section.append(create('h3','','المواد المرجعية المعتمدة — معاينة فقط'));
  if(v?.branch_id!==null){section.append(create('p','ff360-muted','متاحة للنطاق العام للمدير فقط؛ لا تنسب هذه المواد إلى أرصدة أي فرع.'));root.append(section);return;}
@@ -4170,7 +4178,39 @@ function appendMaterialReferencePreview(root,v){
  section.append(create('p','ff360-muted','المصدر: القاعدة المعرفية · لقطة مؤرخة '+new Date(r.source_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})+' · ليست مزامنة مباشرة أو اعتمادًا للتشغيل.'),grid);
  const cards=create('div','ff360-kpis');
  for(const c of p.cards){const item=create('article','ff360-kpi');item.dataset.ff360MaterialCode=c.code;item.append(create('h4','',c.name),create('p','ff360-muted',c.code+' · قرار '+c.decision+' · مرجع '+c.source_record+'/'+c.source_version),create('p','','وحدة التخزين: '+c.base_unit+' · '+c.dimension));for(const u of c.units){const text=u.mode==='fixed'?u.unit+' = '+String(u.factor)+' '+c.base_unit:u.unit+' — '+(u.mode==='measured_count'?'العدد الفعلي':'الكمية الفعلية')+' عند الاستلام';item.append(create('p','ff360-muted',text+(u.weight_basis?' · '+u.weight_basis:'')));}cards.append(item);}
- section.append(cards,create('p','ff360-muted','لا تتضمن المعاينة أسعارًا أو أرصدة أو وصفات أو بيانات موردين. التسجيل التشغيلي يحتاج مرجعًا معتمدًا وضوابط مستقلة.'));root.append(section);
+ section.append(cards,create('p','ff360-muted','لا تتضمن المعاينة أسعارًا أو أرصدة أو وصفات أو بيانات موردين. التسجيل التشغيلي يحتاج مرجعًا معتمدًا وضوابط مستقلة.'));
+ if(p.cards.length){
+  const intake=create('form','ff360-module');intake.dataset.ff360MaterialIntake='';intake.style.cssText='display:grid;gap:8px;min-width:0';
+  const owner=actor,epoch=navEpoch;
+  let busy=false;
+  const alive=()=>Boolean(owner)&&section.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule==='inventory'&&!$x('ffx-branch')?.value&&readMaterialReferencePreview(centerRead())?.source_hash===r.source_hash;
+  const selectField=(label,name)=>{const wrap=create('label','',label),el=create('select');el.name=name;el.required=true;el.style.cssText='display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box';el.add(new Option('اختر',''));wrap.append(el);intake.append(wrap);return el};
+  intake.append(create('h4','','مراجعة مادة قبل التسجيل التشغيلي'),create('p','ff360-muted','اختر مادة من اللقطة المعتمدة وتصنيفًا مقترحًا. المعاينة لا تعتمد التصنيف أو تسجل المادة. عند تحديث اللقطة أو النطاق أعد الاختيار.'));
+  const material=selectField('المادة المرجعية','material_code');for(const c of p.cards)material.add(new Option(c.code+' · '+c.name,c.code));
+  const classification=selectField('التصنيف التشغيلي المقترح','proposed_kind');for(const [key,label] of [['raw','مادة خام'],['packaging','تغليف'],['semi_finished','نصف مصنعة']])classification.add(new Option(label,key));
+  const submit=create('button','ff360-btn','معاينة التسجيل دون تفعيل');submit.type='submit';intake.append(submit);
+  const status=create('p','ff360-muted','بانتظار الاختيار.');status.setAttribute('role','status');
+  const result=create('div');result.dataset.ff360MaterialIntakeResult='';result.hidden=true;intake.append(status,result);
+  const clear=()=>{result.replaceChildren();result.hidden=true;delete result.dataset.status;};
+  intake.oninput=()=>{clear();status.textContent='لم تتم معاينة الاختيار الحالي.';};
+  intake.onsubmit=async e=>{e.preventDefault();if(busy||!alive())return;clear();
+   const c=p.cards.find(x=>x.code===material.value),kind=classification.value;
+   if(!c||!['raw','packaging','semi_finished'].includes(kind)){status.textContent='اختر المادة والتصنيف المقترح.';return;}
+   busy=true;for(const el of [material,classification,submit])el.disabled=true;status.textContent='جاري المعاينة…';
+   const current=()=>alive()&&material.value===c.code&&classification.value===kind;
+   try{
+    const {data:s,error}=await client.auth.getSession();const token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
+    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify({action:'material_intake_preview',source_hash:r.source_hash,items:[{code:c.code,proposed_kind:kind}]}),cache:'no-store',redirect:'error'});
+    const v=await response.json(),again=await client.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('session');
+    const x=response.ok&&v?.ok===true?validateMaterialIntakePreview(v.result,r.source_hash,c,kind):null;if(!x)throw Error('contract');
+    const states={not_registered:'غير مسجلة تشغيليًا',inactive:'موجودة وغير نشطة',base_unit_mismatch:'وحدة أساس مختلفة',name_mismatch:'اسم مختلف',conversion_review:'التحويلات تحتاج مطابقة',reference_match_only:'مطابقة مرجعية فقط',kind_review:'التصنيف يحتاج مطابقة'};
+    result.dataset.status=x.status;result.append(create('strong','',x.status==='review_required'?'مرشح للمراجعة فقط':'سجل موجود يحتاج مطابقة'),create('p','',c.code+' · '+c.name+' · '+c.base_unit),create('p','ff360-muted',states[x.operating_status]),create('p','ff360-muted','لم يتم التسجيل أو التفعيل أو الاعتماد أو الترحيل.'));result.hidden=false;status.textContent='تمت المعاينة.';
+   }catch{if(current()){clear();status.textContent='تعذر التحقق من المعاينة؛ تحقق من الجلسة واللقطة المرجعية.';}}
+   finally{if(alive()){busy=false;for(const el of [material,classification,submit])el.disabled=false;}}
+  };
+  section.append(intake);
+ }
+ root.append(section);
 }
 function paintInstitutionalDev(v,scopeText){
  const root=home.querySelector('[data-ff360-institutional-dev]');if(!root)return;
