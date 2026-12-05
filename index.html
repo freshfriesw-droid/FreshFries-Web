@@ -4284,22 +4284,57 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   const scope=field('select','branch_code','الفرع أو نطاق الجرد'),day=field('input','business_date','تاريخ الأرصدة الافتتاحية');day.type='date';
   const ref=domain==='gl'?field('input','manual_ref','مرجع القيد الافتتاحي',160):null;
   const evidence=field('input','evidence_ref','مرجع مستند الجرد أو المطابقة',300);
-  const rows=field('textarea','lines','سطور المعاينة (مصفوفة JSON)',30000);rows.rows=6;rows.dir='ltr';rows.spellcheck=false;rows.placeholder=domain==='gl'?'[{"account_code":"...","debit":0,"credit":0}]':'[{"warehouse_code":"...","material_code":"...","base_unit":"...","quantity":0,"source_ref":"..."}]';
+  const format=field('select','opening_format','صيغة إدخال السطور');for(const [code,label] of [['json','JSON'],['csv','CSV — فاصلة'],['tsv','Excel — لصق خلايا مفصولة بعلامة تبويب']])format.add(new Option(label,code));
+  const rows=field('textarea','lines','سطور المعاينة (الصق البيانات فقط)',30000);rows.rows=6;rows.dir='ltr';rows.spellcheck=false;rows.placeholder=domain==='gl'?'[{"account_code":"...","debit":0,"credit":0}]':'[{"warehouse_code":"...","material_code":"...","base_unit":"...","quantity":0,"source_ref":"..."}]';
   const status=create('p','ff360-muted','أدخل البيانات المعتمدة للمعاينة فقط.');status.setAttribute('role','status');
   const result=create('div');result.dataset.ff360OpeningResult='';result.hidden=true;
   const submit=create('button','ff360-btn','معاينة دون ترحيل');submit.type='submit';form.append(submit);
-  const controls=[scope,day,evidence,rows,submit,...(ref?[ref]:[])];
+  const controls=[scope,day,evidence,format,rows,submit,...(ref?[ref]:[])];
   const clear=()=>{result.replaceChildren();result.hidden=true;delete result.dataset.status};
   function options(){scope.replaceChildren(new Option('اختر النطاق',''));const selected=scopeNow?branchCode(scopeNow):null;for(const [code,label] of [['cairo','القاهرة'],['sam_mall','سام مول'],['khamseen','الخمسين']])if(!scopeNow||selected===code)scope.add(new Option(label,code));if(domain==='inventory'&&!scopeNow)scope.add(new Option('المخزن المركزي','central'));if(scopeNow&&selected&&scope.options.length===2)scope.value=selected;}
-  function resetScope(){const next=scopeValue();if(next===scopeNow)return;scopeNow=next;generation++;busy=false;form.reset();options();for(const el of controls)el.disabled=false;clear();status.textContent='تغير نطاق الفرع؛ أعد إدخال بيانات المعاينة.';}
+  const jsonPlaceholder=rows.placeholder,tableHeader=domain==='gl'?'account_code,debit,credit':'warehouse_code,material_code,base_unit,quantity,source_ref';
+  function updateFormat(){rows.placeholder=format.value==='json'?jsonPlaceholder:tableHeader.replaceAll(',',format.value==='tsv'?'\t':',');}
+  format.onchange=()=>{rows.value='';updateFormat();clear();status.textContent='تغيرت صيغة الإدخال؛ الصق السطور مع رأس الأعمدة المطابق. لا يتم إرسال البيانات تلقائيًا.';};
+  function resetScope(){const next=scopeValue();if(next===scopeNow)return;scopeNow=next;generation++;busy=false;form.reset();options();updateFormat();for(const el of controls)el.disabled=false;clear();status.textContent='تغير نطاق الفرع؛ أعد إدخال بيانات المعاينة.';}
   options();panel.ff360OpeningScopeReset=resetScope;
   form.oninput=()=>{clear();status.textContent='البيانات غير مُعاينة.'};
+  function parseOpeningTable(raw,domain,format){
+   if(typeof raw!=='string'||raw.length>30000||!['gl','inventory'].includes(domain)||!['csv','tsv'].includes(format))throw Error('input');
+   const delimiter=format==='csv'?',':'\t',header=domain==='gl'?['account_code','debit','credit']:['warehouse_code','material_code','base_unit','quantity','source_ref'];
+   const numeric=new Set(domain==='gl'?['debit','credit']:['quantity']),decimals=domain==='gl'?2:6;
+   const table=[];let row=[],cell='',state=0;
+   const endCell=()=>{row.push(cell);cell='';state=0;if(row.length>header.length)throw Error('input')};
+   const endRow=()=>{endCell();table.push(row);row=[];if(table.length>101)throw Error('input')};
+   const s=raw.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+   for(let i=0;i<s.length;i++){
+    const ch=s[i];if(ch==='\r'||ch==='\0')throw Error('input');
+    if(state===2){if(ch==='"'){if(s[i+1]==='"'){cell+='"';i++}else state=3;}else{if(ch==='\n')throw Error('input');cell+=ch}continue}
+    if(ch===delimiter){endCell();continue}if(ch==='\n'){endRow();continue}
+    if(state===3)throw Error('input');
+    if(ch==='"'){if(state!==0)throw Error('input');state=2;continue}
+    state=1;cell+=ch;
+   }
+   if(state===2)throw Error('input');if(row.length||cell.length||state!==0)endRow();
+   if(table.length<(domain==='gl'?3:2)||table[0].length!==header.length||header.some((v,i)=>table[0][i]!==v))throw Error('input');
+   return table.slice(1).map(cells=>{
+    if(cells.length!==header.length)throw Error('input');
+    return Object.fromEntries(header.map((key,i)=>{
+     const value=cells[i];if(value!==value.trim()||!value||value.length>300||/[\x00-\x1f\x7f]/.test(value))throw Error('input');
+     if(!numeric.has(key))return [key,value];
+     if(!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value))throw Error('input');
+     const n=value.includes('.')?value.replace(/0+$/,'').replace(/\.$/,''):value;
+     if((n.split('.')[1]||'').length>decimals||String(Number(n))!==n||Number(n)>100000000000||!Number.isSafeInteger(Math.round(Number(n)*10**decimals)))throw Error('input');
+     return [key,Number(n)];
+    }));
+   });
+  }
   function payload(){const allowed=['cairo','sam_mall','khamseen',...(domain==='inventory'&&!scopeNow?['central']:[])];if(!allowed.includes(scope.value)||scopeNow&&scope.value!==branchCode(scopeNow)||!/^\d{4}-\d{2}-\d{2}$/.test(day.value)||evidence.value.trim().length<5||ref&&!ref.value.trim())throw Error('input');
-   const lines=JSON.parse(rows.value);if(!Array.isArray(lines)||lines.length<(domain==='gl'?2:1)||lines.length>100)throw Error('input');
+   const rawJson=format.value==='json'?rows.value:JSON.stringify(parseOpeningTable(rows.value,domain,format.value));
+   const lines=JSON.parse(rawJson);if(!Array.isArray(lines)||lines.length<(domain==='gl'?2:1)||lines.length>100)throw Error('input');
    // Compare each numeric lexeme before serialization; reject exponent/rounded values.
    // Quoted strings are consumed as a whole, including escaped quotes.
    const decimals=domain==='gl'?2:6;
-   for(const match of rows.value.matchAll(/"(?:\\.|[^"\\])*"|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)){
+   for(const match of rawJson.matchAll(/"(?:\\.|[^"\\])*"|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)){
     if(!match[1])continue;const raw=match[1];if(!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw))throw Error('input');
     const normalized=raw.includes('.')?raw.replace(/0+$/,'').replace(/\.$/,''):raw;
     if((normalized.split('.')[1]||'').length>decimals||String(Number(normalized))!==normalized)throw Error('input');
