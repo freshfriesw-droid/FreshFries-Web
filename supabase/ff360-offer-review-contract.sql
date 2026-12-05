@@ -14,7 +14,7 @@ RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
 AS $review$
 DECLARE o jsonb; b jsonb; i jsonb; reasons text[]; codes text[]; rows jsonb:='[]'::jsonb;
- safe_id text; safe_sku text; code text; s timestamptz; e timestamptz; total integer;
+ safe_id text; safe_sku text; v_code text; s timestamptz; e timestamptz; total integer;
  mapped integer; unmapped integer; partner integer; ready integer:=0; blocked integer:=0;
 BEGIN
  IF current_user<>'postgres' THEN RAISE EXCEPTION 'administrative offer review only' USING ERRCODE='42501';END IF;
@@ -50,10 +50,10 @@ BEGIN
    ELSIF jsonb_array_length(o->'branches') NOT BETWEEN 1 AND 3 THEN reasons:=array_append(reasons,'invalid_branches');
    ELSE
     FOR b IN SELECT value FROM jsonb_array_elements(o->'branches') LOOP
-     code:=CASE b#>>'{}' WHEN 'شارع القاهرة' THEN 'cairo' WHEN 'سام مول' THEN 'sam_mall' WHEN 'شارع الخمسين' THEN 'khamseen' ELSE NULL END;
-     IF jsonb_typeof(b) IS DISTINCT FROM 'string' OR code IS NULL OR NOT EXISTS(SELECT 1 FROM public.ff_branches br WHERE br.code=code AND br.active) OR code=ANY(codes) THEN
+     v_code:=CASE b#>>'{}' WHEN 'شارع القاهرة' THEN 'cairo' WHEN 'سام مول' THEN 'sam_mall' WHEN 'شارع الخمسين' THEN 'khamseen' ELSE NULL END;
+     IF jsonb_typeof(b) IS DISTINCT FROM 'string' OR v_code IS NULL OR NOT EXISTS(SELECT 1 FROM public.ff_branches br WHERE br.code=v_code AND br.active) OR v_code=ANY(codes) THEN
       IF NOT ('invalid_branches'=ANY(reasons)) THEN reasons:=array_append(reasons,'invalid_branches');END IF;
-     ELSE codes:=array_append(codes,code);END IF;
+     ELSE codes:=array_append(codes,v_code);END IF;
     END LOOP;
    END IF;
    IF jsonb_typeof(o->'items') IS DISTINCT FROM 'array' THEN reasons:=array_append(reasons,'invalid_components');
