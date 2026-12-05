@@ -3911,6 +3911,16 @@ function readSync(v){const d=v?.menu_sync;if(!d||!Object.prototype.hasOwnPropert
  if(c.snapshot_valid&&typeof c.mapping_valid!=='boolean')return null;
  if(c.snapshot_valid&&c.mapping_valid){if(!['price_drift','availability_drift','category_drift','unmapped_active_items'].every(k=>safeCount(c[k])))return null;if(c.consistent!==(c.price_drift===0&&c.availability_drift===0&&c.category_drift===0))return null;}else if(c.consistent)return null;
  if(['healthy','needs_mapping'].includes(d.status)&&(!c.consistent||!d.job_active||!Number.isFinite(Date.parse(d.source_at))||!Number.isFinite(Date.parse(d.checked_at))))return null;return d;}
+function readOfferReviewSummary(v,d){
+ const r=d?.offer_review;
+ if(v?.branch_id!==null||!d||!['healthy','needs_mapping'].includes(d.status)||!r||r.schema_version!==1||r.scope!=='global_manager_only'||r.mode!=='mapping_review_only'||!['total','ready_for_mapping','blocked'].every(k=>safeCount(r[k])&&r[k]<=999999))return null;
+ if(r.total!==d.unmapped_offers||r.total!==r.ready_for_mapping+r.blocked)return null;
+ if(r.status==='empty'&&r.total===0&&d.status==='healthy')return r;
+ if(d.status!=='needs_mapping')return null;
+ if(r.status==='review_required'&&r.total>=1&&r.total<=100)return r;
+ if(r.status==='invalid_count'&&r.total>100&&r.ready_for_mapping===0&&r.blocked===r.total)return r;
+ return null;
+}
 const INVOICE_REVIEW_COUNTS=[['events','سجلات المراجع'],['with_reference','سجلات برقم مرجع'],['without_reference','سجلات دون مرجع'],['reference_groups','مراجع مميزة'],['cross_order_review','مراجع مشتركة بين طلبات للمراجعة'],['unlinked_ticket_review','مراجع مشتركة مع تذاكر غير مرتبطة'],['same_order_reuse','إعادة استخدام المرجع ضمن الطلب نفسه']];
 function readInvoiceReview(v){
  const a=v?.invoice_reference_review;
@@ -4305,7 +4315,7 @@ function paintCenter(){
   const state=d?FF360_ELIGIBILITY[d.eligibility]+' · '+d.gate_key:'بانتظار قراءة سجل التكاملات';if(caption.textContent!==state)caption.textContent=state;
  }
  const auditBox=home.querySelector('[data-ff360-audit]');if(auditBox){const a=readAudit(v),sig=JSON.stringify(a);if(auditBox.dataset.renderKey!==sig){auditBox.dataset.renderKey=sig;auditBox.replaceChildren();if(!a)auditBox.append(create('p','ff360-muted','ملخص التدقيق غير متاح'));else{auditBox.append(create('p','ff360-muted',a.start+' — '+a.end+' · توقيت صنعاء · '+scopeText));const table=create('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:right';const thead=create('thead'),tr=create('tr');for(const text of ['التاريخ','الأحداث']){const th=create('th','',text);th.scope='col';tr.append(th)}thead.append(tr);table.append(thead);const tbody=create('tbody');for(const day of a.days){const row=create('tr');row.append(create('td','',day.calendar_date),create('td','',String(day.event_count)));tbody.append(row)}table.append(tbody);auditBox.append(table);}}}
- const syncBox=home.querySelector('[data-ff360-sync-health]');if(syncBox){const d=readSync(v);let label=d?SYNC_LABELS[d.status]+` · ${d.sku_count} رمزًا / ${d.option_count} خيارًا · عروض غير مربوطة: ${d.unmapped_offers}`:'حالة المزامنة غير متاحة';if(d){const c=d.consistency;if(!c.snapshot_valid)label+=' · بصمة النسخة المرجعية غير متحققة';else if(!c.mapping_valid)label+=' · خريطة الربط غير متطابقة';else label+=` · فروق السعر: ${c.price_drift} · فروق التوفر: ${c.availability_drift} · فروق الفئات: ${c.category_drift} · أصناف تشغيلية خارج الربط: ${c.unmapped_active_items}`;}if(syncBox.textContent!==label)syncBox.textContent=label;}
+ const syncBox=home.querySelector('[data-ff360-sync-health]');if(syncBox){const d=readSync(v);let label=d?SYNC_LABELS[d.status]+` · ${d.sku_count} رمزًا / ${d.option_count} خيارًا · عروض غير مربوطة: ${d.unmapped_offers}`:'حالة المزامنة غير متاحة';if(d){const c=d.consistency;if(!c.snapshot_valid)label+=' · بصمة النسخة المرجعية غير متحققة';else if(!c.mapping_valid)label+=' · خريطة الربط غير متطابقة';else label+=` · فروق السعر: ${c.price_drift} · فروق التوفر: ${c.availability_drift} · فروق الفئات: ${c.category_drift} · أصناف تشغيلية خارج الربط: ${c.unmapped_active_items}`;}if(v?.branch_id===null){const r=readOfferReviewSummary(v,d);label+=r?` · تشخيص العروض: ${r.total} · جاهزة لمراجعة الربط: ${r.ready_for_mapping} · متعذرة: ${r.blocked} · لا تفعيل تلقائي`:' · تشخيص العروض غير متاح';}if(syncBox.textContent!==label)syncBox.textContent=label;}
  paintReferenceSync(v);
  paintDevelopmentProgress(v);
  paintInvoiceReview(v,scopeText);
