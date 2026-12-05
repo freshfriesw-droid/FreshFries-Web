@@ -138,7 +138,12 @@ with sync_playwright() as pw:
         # A delayed close event from the previous modal must not destroy the reopened picker.
         dialog.evaluate("d=>d.dispatchEvent(new Event('close'))")
         assert dialog.locator('iframe').count()==1
-        frame.locator('#choose').click()
+        # The fixture-only button sends a native cross-origin postMessage. Wait for
+        # both sides of the handshake, then invoke its actual click handler without
+        # coordinate hit-testing (the ordinary first picker click above stays native).
+        page.wait_for_function("!document.getElementById('ff360PickerConfirm').disabled")
+        frame.locator('#choose').evaluate("b=>{if(b.disabled)throw Error('fixture context missing');b.click()}")
+        assert frame.locator('#result').get_attribute('data-requests')=='1', 'fixture must emit exactly one selection'
         try:
             frame.locator('#result').filter(has_text='false').wait_for()
         except PlaywrightTimeoutError:
@@ -152,7 +157,8 @@ with sync_playwright() as pw:
         if inline:page.evaluate("__remote.options.m2.price=1500")
         changed=before+'\nملاحظة: تغيرت المسودة أثناء فتح المنيو'
         draft.evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("input",{bubbles:true}))}',changed)
-        frame.locator('#choose').click()
+        frame.locator('#choose').evaluate("b=>{if(b.disabled)throw Error('fixture context missing');b.click()}")
+        assert frame.locator('#result').get_attribute('data-requests')=='2', 'fixture must emit a second selection'
         frame.locator('#result').filter(has_text='false').wait_for()
         assert frame.locator('#result').text_content()=='false'
         assert 'تغير الفرع أو الجلسة أو المسودة' in dialog.locator('[role=status]').text_content()
