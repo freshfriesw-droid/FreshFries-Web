@@ -5237,7 +5237,7 @@ function validRecipeResult(r,b){
 }
 
  return {validRecipeRequest,validRecipeResult};})();
- const recipeBox=create('section','ff360-module');recipeBox.id='ff360RecipeDraft';recipeBox.hidden=true;
+ const recipeBox=create('section','ff360-module');recipeBox.id='ff360RecipeDraft';recipeBox.hidden=true;recipeBox.classList.add('hidden');
  const recipeStatus=create('p','ff360-muted');recipeStatus.id='ff360RecipeStatus';recipeStatus.setAttribute('role','status');recipeStatus.style.overflowWrap='anywhere';
  const product=select('ff360RecipeProduct','الصنف المرجعي'),yieldInput=input('ff360RecipeYield','عدد وحدات الناتج'),recipeRows=create('div'),recipeProof=create('p','ff360-muted');
  yieldInput.inputMode='decimal';recipeRows.id='ff360RecipeRows';recipeProof.id='ff360RecipeProof';
@@ -5256,7 +5256,7 @@ function validRecipeResult(r,b){
  function recipeMarker(sku){const raw=sessionStorage.getItem(recipeMarkerKey(sku));if(raw===null)return null;const p=JSON.parse(raw);if(!exact(p,['request_id','digest'])||!uuid(p.request_id)||typeof p.digest!=='string'||!/^[a-f0-9]{64}$/.test(p.digest))throw Error('marker');return p}
  function recipeClear(){recipeWork=null;recipeStamp=0;recipeRows.replaceChildren();recipeProof.textContent='';yieldInput.value='';recipeConfirm.checked=false;recipeForm.hidden=true}
  function recipeControls(){const ok=recipeAllowed();recipeRead.disabled=!ok||recipeBusy;product.disabled=!ok||recipeBusy;recipeSelect.disabled=!ok||recipeBusy||!product.value;recipeAdd.disabled=!ok||recipeBusy||!recipeWork||recipeRows.children.length>=100;recipeSave.disabled=!ok||recipeBusy||!recipeWork||!recipeConfirm.checked||Date.now()-recipeStamp>300000;yieldInput.disabled=recipeBusy;recipeConfirm.disabled=recipeBusy;for(const x of recipeRows.querySelectorAll('input,select,button'))x.disabled=recipeBusy}
- function recipeScopeReset(){const ok=recipeAllowed();if(!ok){if(!recipeBox.hidden||recipeWork||recipeBusy){recipeEpoch++;recipeBusy=false;recipeClear();product.replaceChildren(new Option('اختر الصنف',''));recipeSay('اختر النطاق العام للإدارة.','scope')}recipeBox.hidden=true}else recipeBox.hidden=false;recipeControls()}
+ function recipeScopeReset(){const ok=recipeAllowed();if(!ok){if(!recipeBox.hidden||recipeWork||recipeBusy){recipeEpoch++;recipeBusy=false;recipeClear();product.replaceChildren(new Option('اختر الصنف',''));recipeSay('اختر النطاق العام للإدارة.','scope')}recipeBox.hidden=true;recipeBox.classList.add('hidden')}else{recipeBox.hidden=false;recipeBox.classList.remove('hidden')}recipeControls()}
  function recipeChanged(){recipeConfirm.checked=false;recipeControls()}
  yieldInput.oninput=recipeChanged;recipeConfirm.onchange=recipeControls;product.onchange=()=>{recipeEpoch++;recipeBusy=false;recipeClear();recipeSay('اقرأ أحدث إصدار للصنف المحدد.','select');recipeControls()};
  function recipeRow(existing=null){if(!recipeWork||recipeBusy||recipeRows.children.length>=100)return;const row=create('div','ff360-module');row.dataset.recipeLine=String(recipeSeq++);const mat=select('ff360RecipeMat'+recipeSeq,'المادة المرجعية'),qty=input('ff360RecipeQty'+recipeSeq,'الكمية بوحدة المخزون');qty.inputMode='decimal';mat.append(new Option('اختر المادة',''),...recipeWork.materials.map(x=>new Option(x.title+' · '+x.unit+' · '+x.material_code,x.material_code)));
