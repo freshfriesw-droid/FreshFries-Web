@@ -3995,6 +3995,33 @@ function readDevelopmentProgress(v){
  if(Object.hasOwn(pr,'scope')&&(typeof pr.scope!=='string'||!pr.scope.trim()||pr.scope.length>200))return null;
  return p;
 }
+const FUNCTIONAL_PROGRESS_DIMENSIONS={development:'التطوير البرمجي',testing:'الاختبارات البرمجية',knowledge:'القاعدة المعرفية',integration:'التكاملات',field:'القبول الميداني',readiness:'الجاهزية المؤسسية'};
+function readFunctionalProgress(p){
+ const v=p?.metrics?.functional_v2;if(!v||v.schema_version!==2||v.source_record!==194||v.mode!=='weighted_evidence_coverage_not_launch_or_effort'||v.parent_count!==44||!Array.isArray(v.items)||v.items.length<44||v.items.length>500)return null;
+ const parents=new Map(p.criteria.map(x=>[x.id,x])),seen=new Set(),covered=new Set(),text=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.length<=n;
+ if(!text(v.method,1000)||!text(v.limitations,1000)||!v.weights||![1,2,3].every(k=>text(v.weights[k],200)))return null;
+ for(const x of v.items){
+  if(!x||!parents.has(x.parent)||typeof x.id!=='string'||!x.id.startsWith(x.parent+'-')||!/^\d{2,3}$/.test(x.id.slice(x.parent.length+1))||seen.has(x.id)||x.phase!==parents.get(x.parent).phase||!Object.hasOwn(FUNCTIONAL_PROGRESS_DIMENSIONS,x.dimension)||![1,2,3].includes(x.weight)||!Number.isSafeInteger(x.done)||!Number.isSafeInteger(x.total)||x.total<1||x.total>100000||x.done<0||x.done>x.total||!text(x.title,300)||!text(x.evidence,500))return null;
+  if(parents.get(x.parent).status==='verified'&&x.done!==x.total)return null;
+  seen.add(x.id);covered.add(x.parent);
+ }
+ if(covered.size!==parents.size)return null;
+ const calc=items=>{const total=items.reduce((a,x)=>a+x.weight,0),earned=items.reduce((a,x)=>a+x.weight*x.done/x.total,0);return {total,earned,percent:total?100*earned/total:0};};
+ const equal=(a,b)=>a&&a.total===b.total&&Number.isFinite(a.earned)&&Math.abs(a.earned-b.earned)<0.000002&&Number.isFinite(a.percent)&&Math.abs(a.percent-b.percent)<=0.005001;
+ const overall=calc(v.items),dimensions=Object.fromEntries(Object.keys(FUNCTIONAL_PROGRESS_DIMENSIONS).map(k=>[k,calc(v.items.filter(x=>x.dimension===k))])),phases=Object.fromEntries(PROGRESS_PHASES.map((_,i)=>['F'+i,calc(v.items.filter(x=>x.phase==='F'+i))]));
+ if(!equal(v.overall,overall)||Object.keys(v.dimensions||{}).length!==6||Object.keys(v.phases||{}).length!==13||Object.entries(dimensions).some(([k,a])=>!equal(v.dimensions[k],a))||Object.entries(phases).some(([k,a])=>!equal(v.phases[k],a)))return null;
+ return {...v,overall,dimensions,phases};
+}
+function appendFunctionalProgress(root,p){
+ const v=readFunctionalProgress(p);if(!v){if(p?.metrics?.functional_v2)root.append(create('p','ff360-muted','القياس الوظيفي V2 غير متسق؛ لا تُعرض نسب غير متحققة.'));return;}
+ const sec=create('section','ff360-module');sec.dataset.ff360FunctionalProgress='';sec.append(create('h3','','القياس الوظيفي الموزون V2'),create('p','ff360-muted','تغطية العناصر المسجلة بالأدلة — ليست نسبة جاهزية الإطلاق أو تقدير زمن المشروع.'));
+ const fmt=x=>x.total?x.percent.toFixed(2)+'% · متبقٍ '+(100-x.percent).toFixed(2)+'%':'غير قابل للحساب';
+ const grid=create('div','ff360-kpis'),card=(key,title,x)=>{const a=create('article','ff360-kpi'),n=create('strong','ff360-value',fmt(x));n.dataset.ff360FunctionalMetric=key;a.append(create('span','ff360-muted',title),n,create('small','ff360-muted','وزن مثبت '+x.earned.toFixed(2)+' / '+x.total));grid.append(a);};
+ card('overall','تغطية العناصر الوظيفية المسجلة',v.overall);for(const [k,title] of Object.entries(FUNCTIONAL_PROGRESS_DIMENSIONS))card(k,title,v.dimensions[k]);sec.append(grid);
+ const detail=create('details','ff360-module');detail.append(create('summary','','تفصيل '+v.items.length+' عنصرًا / '+v.parent_count+' معيارًا'));
+ for(const [i,title] of PROGRESS_PHASES.entries()){const key='F'+i,phase=create('details','ff360-module');phase.dataset.ff360FunctionalPhase=key;phase.append(create('summary','',key+' — '+title+' · '+fmt(v.phases[key])));for(const x of v.items.filter(a=>a.phase===key)){const item=create('article');item.dataset.ff360FunctionalItem=x.id;item.append(create('h4','',x.id+' — '+x.title),create('p','',FUNCTIONAL_PROGRESS_DIMENSIONS[x.dimension]+' · وزن '+x.weight+' · '+x.done+' / '+x.total),create('p','ff360-muted',x.evidence));phase.append(item);}detail.append(phase);}
+ sec.append(detail,create('p','ff360-muted',v.method),create('p','ff360-muted',v.limitations));root.append(sec);
+}
 function progressMatchingRows(p,f){
  const query=String(f.query||'').trim().toLocaleLowerCase();
  return p.criteria.filter(x=>(!f.phase||x.phase===f.phase)&&(!f.status||x.status===f.status)&&(!query||[x.id,x.title,x.evidence,x.remaining,PROGRESS_STATES[x.status]].join(' ').toLocaleLowerCase().includes(query)));
@@ -4033,6 +4060,7 @@ function paintDevelopmentProgress(v){
  addCard('وجهات التكامل المسجلة',ratio(m.integration_registry.registered,m.integration_registry.expected),'integrations','تعريف، لا إثبات اتصال');
  addCard('بوابات المالية والمخزون المغلقة',String(Object.values(m.gates).filter(x=>x===false).length)+' / 3','gates','التفعيل منفصل عن القبول');
  root.append(grid,create('p','ff360-muted',Object.entries(PROGRESS_STATES).map(([k,label])=>label+': '+count(rows,k)).join(' · ')));
+ appendFunctionalProgress(root,p);
  root.append(create('h3','','المراحل والوحدات والمعايير المتبقية'));
  const controls=create('div','');controls.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:8px 0';
  const makeSelect=(key,label,options)=>{const box=create('label','');box.style.cssText='display:grid;gap:4px;flex:1 1 150px;min-width:0';box.append(create('span','ff360-muted',label));const s=create('select','');s.dataset.ff360ProgressFilter=key;s.style.cssText='width:100%;min-width:0';for(const [value,title] of options){const o=create('option','',title);o.value=value;s.append(o);}s.value=filters[key];s.addEventListener('change',()=>{filters[key]=s.value;renderCriteria()});box.append(s);controls.append(box);};

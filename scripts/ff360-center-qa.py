@@ -115,6 +115,20 @@ with sync_playwright() as pw:
   ck(f'{w} progress exact tracked ratio and phases',overall.inner_text()=='2.3% · 1 / 44' and progress.locator('[data-ff360-progress-phase]').count()==13 and progress.locator('[data-ff360-progress-criterion]').count()==44)
   ck(f'{w} progress no launch or false total', 'ليس تقديرًا' in progress.inner_text() and progress.locator('[data-ff360-progress-metric=gates]').inner_text()=='3 / 3')
   ck(f'{w} progress CI breakdown', 'فاشل: 0 · معلق: 1' in progress.inner_text())
+  def weighted_fixture():
+   a=progress_envelope();p0=a['development_progress'];dims=['development','testing','knowledge','integration','field','readiness'];items=[]
+   for i,x in enumerate(p0['criteria']):
+    items.append(dict(id=x['id']+'-01',parent=x['id'],phase=x['phase'],dimension=dims[i%6],weight=1+i%3,done=1 if i==0 else 0,total=1,title='QA atom '+str(i),evidence='QA fixture'))
+   items[1].update(done=12,total=78,weight=2)
+   def score(rows):
+    t=sum(x['weight'] for x in rows);e=sum(x['weight']*x['done']/x['total'] for x in rows);return dict(total=t,earned=round(e,6),percent=round(100*e/t,2) if t else 0)
+   p0['metrics']['functional_v2']=dict(schema_version=2,source_record=194,mode='weighted_evidence_coverage_not_launch_or_effort',parent_count=44,items=items,weights={'1':'QA 1','2':'QA 2','3':'QA 3'},method='QA method',limitations='QA limits',overall=score(items),dimensions={d:score([x for x in items if x['dimension']==d]) for d in dims},phases={f'F{i}':score([x for x in items if x['phase']==f'F{i}']) for i in range(13)})
+   return a
+  wf=weighted_fixture();setval(wf);weighted=progress.locator('[data-ff360-functional-progress]');ck(f'{w} weighted evidence score, all parents and independent field metric',weighted.count()==1 and weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-metric=field]').count()==1 and overall.inner_text()=='2.3% · 1 / 44')
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['overall']['percent']=99;setval(bad);ck(f'{w} fabricated weighted score withheld, V1 remains',weighted.count()==0 and overall.count()==1)
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['items'][1]['parent']='F99.99';setval(bad);ck(f'{w} orphan weighted element rejected',weighted.count()==0)
+  setval(progress_envelope());ck(f'{w} V1 remains compatible without V2',weighted.count()==0 and overall.count()==1)
+
   bad=progress_envelope();bad['development_progress']['metrics']['latest_pr']['pending']=2;setval(bad);ck(f'{w} inconsistent CI breakdown rejected',overall.count()==0)
   legacy=progress_envelope();legacy['development_progress']['metrics']['latest_pr']=dict(number=1,passed=2,total=2);setval(legacy);ck(f'{w} historical CI summary stays explicit','تفصيل الفاشل والمعلق غير متاح' in progress.inner_text())
   setval(progress_envelope());progress.locator('[data-ff360-progress-filter=phase]').select_option('F0');progress.locator('[data-ff360-progress-filter=status]').select_option('open')
