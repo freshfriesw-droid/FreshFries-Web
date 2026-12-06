@@ -27,6 +27,8 @@ jobs:
         run: python3 scripts/ff360-hr-calendar-partition-qa.py
       - name: Verify isolated scoped daily HR worklist
         run: python3 scripts/ff360-hr-day-worklist-qa.py
+      - name: Verify fresh field evidence export and scope
+        run: node scripts/ff360-field-evidence-export-qa.cjs
       - name: Verify live development Edge denial boundary without credentials
         run: python3 scripts/ff360-master-editor-live-denial-qa.py
   live-site:
