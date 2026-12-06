@@ -71,7 +71,7 @@ host=host.replace(pos_anchor,pos_anchor+"""window.__qaPosDraft=()=>nativePosDraf
 with sync_playwright() as pw:
  b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
  for w in [390,1280]:
-  c=b.new_context(viewport={'width':w,'height':850},service_workers='block',reduced_motion='reduce');c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('data:') else r.abort());p=c.new_page();p.set_default_timeout(3500);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
+  c=b.new_context(viewport={'width':w,'height':850},service_workers='block',reduced_motion='reduce');c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('data:') else r.abort());p=c.new_page();p.set_default_timeout(3500);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));c.route('https://ff360-qa.invalid/',lambda r:r.fulfill(status=200,content_type='text/html',body='<html><head></head><body></body></html>'));p.goto('https://ff360-qa.invalid/');assert p.evaluate("isSecureContext&&!!crypto.subtle");p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
   home=p.locator('#ff360-primary');vals=home.locator('[data-ff360-live-metric] .ff360-value');
   ck(f'{w} manager home four cards and 12 modules',home.is_visible() and vals.count()==4 and home.locator('[data-module]').count()==12)
   ck(f'{w} no envelope means unknown not zero',vals.all_text_contents()==['—']*4)
@@ -653,7 +653,10 @@ with sync_playwright() as pw:
   def openf8(module):
    p.locator('#ff360-home-button').click();home.locator('[data-module='+module+']').click();setval(finmap(envelope()));return home.locator('#ff360F8Workspace')
   f8=openf8('accounting');f8.locator('#ff360F8Branch').select_option(finids['b1'])
-  def f8state(state):p.wait_for_function("s=>document.getElementById('ff360F8Status').dataset.status===s",arg=state)
+  def f8state(state):
+   try:p.wait_for_function("s=>document.getElementById('ff360F8Status').dataset.status===s",arg=state)
+   except Exception:
+    print('F8 status diagnostic:',f8.locator('#ff360F8Status').inner_text(),f8.locator('#ff360F8Status').get_attribute('data-status'),'secure',p.evaluate('isSecureContext&&!!crypto.subtle'),'errors',errs,flush=True);raise
   def f8load(state='ready'):f8.locator('#ff360F8Refresh').click();f8state(state)
   def f8field(k):return f8.locator('#ff360F8_'+k)
   def f8fill(kind,values):
