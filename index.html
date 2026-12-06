@@ -5611,11 +5611,21 @@ render();
 })();
 
 const ff27Pending=new Map();
+function ff27SubmitResultValid(kind,result){
+ if(!result||typeof result!=='object'||Array.isArray(result))return false;
+ const id=kind==='delivery'?result.order_id:result.reservation_id;
+ return typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+   &&(kind!=='delivery'||(Number.isSafeInteger(result.order_number)&&result.order_number>0)||typeof result.order_number==='string'&&/^[1-9][0-9]*$/.test(result.order_number));
+}
 function ff27Submit(kind,input){
- const actor=user?.id,seq=ff28Epoch;
+ const actor=user?.id,seq=ff28Epoch,networkEpoch=ffSnapshotNetworkEpoch;
  if(!actor)return Promise.reject(Error('يجب تسجيل الدخول'));
+ if(!['delivery','reservation'].includes(kind))return Promise.reject(Error('نوع الطلب غير مسموح'));
  const current=()=>user?.id===actor&&ff28Epoch===seq;
  const stale=()=>Error('تغيرت جلسة الحساب؛ راجع الطلب مجددًا');
+ const connected=()=>navigator.onLine!==false&&ffSnapshotNetworkEpoch===networkEpoch;
+ const uncertain=()=>Error('انقطع الاتصال أثناء التحقق؛ راجع نتيجة الطلب وأعد المحاولة بعد الاتصال');
+ if(!connected())return Promise.reject(uncertain());
  const slot='ff27-request-'+actor+'-'+kind,pendingKey=slot+'-'+seq;
  const payload=JSON.stringify(input);
  const pending=ff27Pending.get(pendingKey);
@@ -5623,15 +5633,45 @@ function ff27Submit(kind,input){
  const work=(async()=>{
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
   if(!current())throw stale();
+  if(!connected())throw uncertain();
   const digest=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
   const prev=JSON.parse(sessionStorage.getItem(slot)||'null');
-  const request=prev?.digest===digest?prev.request:crypto.randomUUID();
+  if(prev!==null&&(!prev||typeof prev.request!=='string'||!prev.request||typeof prev.digest!=='string'))throw Error('تعذر التحقق من معرف المحاولة السابقة؛ راجع سجل الطلبات');
+  const request=prev?.request||crypto.randomUUID();
+  const clearExact=expected=>{
+   const latest=JSON.parse(sessionStorage.getItem(slot)||'null');
+   if(latest?.request!==request||latest?.digest!==expected)throw Error('تغيرت محاولة الحفظ المعلقة؛ راجع سجل الطلبات');
+   sessionStorage.removeItem(slot);
+  };
+  if(prev){
+   // Query the existing atomic receipt first. The server compares canonical content
+   // and serializes this read with any prior submission of the same request identifier.
+   const check=await rpc('ff27_submit',{p_request:request,p_kind:kind+'_status',p_input:JSON.parse(payload)});
+   if(!current())throw stale();
+   if(!connected())throw uncertain();
+   if(!check||typeof check!=='object'||Array.isArray(check))throw Error('تعذر التحقق من نتيجة المحاولة السابقة؛ لم تتم إعادة الإرسال');
+   if(check.state==='confirmed'&&Object.keys(check).length===2&&ff27SubmitResultValid(kind,check.result)){
+    clearExact(prev.digest);return check.result;
+   }
+   if(check.state==='conflict'&&Object.keys(check).length===1){
+    clearExact(prev.digest);
+    throw Error('تم تأكيد عملية سابقة بمعرف المحاولة نفسه ومحتوى مختلف؛ راجع سجل الطلبات قبل حفظ طلب مستقل');
+   }
+   if(check.state!=='not_found'||Object.keys(check).length!==1)throw Error('تعذر التحقق من نتيجة المحاولة السابقة؛ لم تتم إعادة الإرسال');
+   const latest=JSON.parse(sessionStorage.getItem(slot)||'null');
+   if(latest?.request!==request||latest?.digest!==prev.digest)throw Error('تغيرت محاولة الحفظ المعلقة؛ راجع سجل الطلبات');
+   // Even if the draft was edited, reuse the same request identifier. A late original
+   // request and this explicit retry cannot both commit; the server detects conflicts.
+  }
+  if(!current())throw stale();
+  if(!connected())throw uncertain();
   sessionStorage.setItem(slot,JSON.stringify({digest,request}));
   const result=await rpc('ff27_submit',{p_request:request,p_kind:kind,p_input:JSON.parse(payload)});
   if(!current())throw stale();
+  if(!connected())throw uncertain();
+  if(!ff27SubmitResultValid(kind,result))throw Error('لم يتم التحقق من نتيجة الحفظ؛ راجع المحاولة السابقة');
   // An earlier completed request must not erase a newer retry token.
-  const latest=JSON.parse(sessionStorage.getItem(slot)||'null');
-  if(latest?.request===request&&latest?.digest===digest)sessionStorage.removeItem(slot);
+  clearExact(digest);
   return result;
  })().finally(()=>ff27Pending.delete(pendingKey));
  ff27Pending.set(pendingKey,{payload,work});return work;
