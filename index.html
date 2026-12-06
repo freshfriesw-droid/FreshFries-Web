@@ -756,8 +756,8 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="row"><div><label for="ff51CatName">القسم</label><input id="ff51CatName" placeholder="الوجبات الرئيسية"></div><div><label for="ff51ItemName">اسم الصنف</label><input id="ff51ItemName"></div><div><label for="ff51ItemPrice">السعر بالريال</label><input id="ff51ItemPrice" type="number" min="0"></div></div>
  <input id="ff51EditingItem" type="hidden"><div class="actions"><button id="ff51ItemSave" class="primary">حفظ الصنف</button><button id="ff51ItemReset" class="outline">إلغاء التعديل</button></div>
  <div id="ff51CatalogItems" class="ff49-items"></div><hr>
- <h3>العروض</h3><div class="row"><div><label for="ff51OfferName">اسم العرض</label><input id="ff51OfferName"></div><div><label for="ff51OfferPrice">سعر العرض</label><input id="ff51OfferPrice" type="number" min="0"></div></div>
- <input id="ff51EditingOffer" type="hidden"><div class="actions"><button id="ff51OfferSave" class="primary">حفظ العرض</button><button id="ff51OfferReset" class="outline">إلغاء التعديل</button></div>
+ <h3>العروض</h3><p class="muted">حفظ العروض كمسودات غير نشطة متاح؛ التفعيل متوقف مؤقتًا حتى اكتمال الربط المركزي المعتمد والتحقق من صلاحية العرض.</p><div class="row"><div><label for="ff51OfferName">اسم العرض</label><input id="ff51OfferName"></div><div><label for="ff51OfferPrice">سعر العرض</label><input id="ff51OfferPrice" type="number" min="0"></div></div>
+ <input id="ff51EditingOffer" type="hidden"><div class="actions"><button id="ff51OfferSave" class="primary">حفظ مسودة العرض</button><button id="ff51OfferReset" class="outline">إلغاء التعديل</button></div>
  <div id="ff51OffersList" class="ff49-items"></div><details><summary>ترتيب وتصميم بطاقات المنيو والعروض</summary><label>الصنف أو العرض<select id="ffCatalogCardTarget"></select></label><div class="row"><div><label for="ffCatalogCardSort">ترتيب البطاقة (الأصغر أولًا)</label><input id="ffCatalogCardSort" type="number" min="0" max="99999" step="1"></div><div><label for="ffCatalogCardStyle">تصميم البطاقة</label><select id="ffCatalogCardStyle"><option value="standard">قياسي</option><option value="compact">مدمج</option><option value="large">صورة كبيرة</option></select></div></div><button id="ffCatalogCardSave" type="button" class="primary">حفظ تصميم البطاقة مركزيًا</button><p id="ffCatalogCardStatus" role="status"></p></details>
  <details><summary>مرادفات محلّل الطلب</summary>
  <label>الصنف أو العرض<select id="ffAliasTarget"></select></label>
@@ -3009,7 +3009,7 @@ async function ff51LoadCatalog(){
    const cat=groups.find(c=>c.id===i.category_id)?.name||'بدون قسم';
    return `<div class="item"><b>${esc(i.name)}</b> — ${amount(i.price)} ريال <span class="tag ${i.active?'ready':'offline'}">${i.active?'نشط':'موقوف'}</span><p class="muted">${esc(cat)}</p><div class="actions"><button class="outline" data-ff51-item-edit="${esc(i.id)}">تعديل</button><button class="outline" data-ff51-item-toggle="${esc(i.id)}">${i.active?'إيقاف':'إعادة تفعيل'}</button></div></div>`;
   }).join(''):'<div class="empty">لا توجد أصناف في المنيو.</div>';
-  $('ff51OffersList').innerHTML=(ff51CatalogInfo.offers||[]).map(o=>`<div class="item"><b>${esc(o.name)}</b> — ${amount(o.price)} ريال <span class="tag ${o.active?'ready':'offline'}">${o.active?'نشط':'موقوف'}</span><div class="actions"><button class="outline" data-ff51-offer-edit="${esc(o.id)}">تعديل</button><button class="outline" data-ff51-offer-toggle="${esc(o.id)}">${o.active?'إيقاف':'تفعيل'}</button></div></div>`).join('')||'<div class="empty">لا توجد عروض بعد.</div>';
+  $('ff51OffersList').innerHTML=(ff51CatalogInfo.offers||[]).map(o=>`<div class="item"><b>${esc(o.name)}</b> — ${amount(o.price)} ريال <span class="tag ${o.active?'ready':'offline'}">${o.active?'نشط':'موقوف'}</span><div class="actions"><button class="outline" data-ff51-offer-edit="${esc(o.id)}">تعديل</button><button class="outline" data-ff51-offer-toggle="${esc(o.id)}" ${o.active?'':'disabled title="التفعيل متوقف حتى اكتمال الربط المعتمد"'}>${o.active?'إيقاف':'التفعيل غير متاح'}</button></div></div>`).join('')||'<div class="empty">لا توجد عروض بعد.</div>';
   ff49CatalogAt=0;void ff49LoadCatalog();
  }catch(e){if(current())box.textContent='تعذر تحميل المنيو: '+e.message;}
 }
@@ -3075,7 +3075,7 @@ $('ff51OfferReset').onclick=()=>{for(const id of ['ff51OfferName','ff51OfferPric
 $('ff51OfferSave').onclick=async()=>{
  const b=$('ff51OfferSave');b.disabled=true;try{await rpc('ff51_offer_save',{
   p_id:$('ff51EditingOffer').value||null,p_name:$('ff51OfferName').value.trim(),
-  p_price:$('ff51OfferPrice').value.trim()===''?null:Number($('ff51OfferPrice').value),p_active:$('ff51EditingOffer').value?(ff51CatalogInfo?.offers||[]).find(o=>o.id===$('ff51EditingOffer').value)?.active===true:true});$('ff51OfferReset').click();toast('تم حفظ العرض');await ff51LoadCatalog();
+  p_price:$('ff51OfferPrice').value.trim()===''?null:Number($('ff51OfferPrice').value),p_active:$('ff51EditingOffer').value?(ff51CatalogInfo?.offers||[]).find(o=>o.id===$('ff51EditingOffer').value)?.active===true:false});$('ff51OfferReset').click();toast('تم حفظ مسودة العرض غير النشطة');await ff51LoadCatalog();
  }catch(e){toast('تعذر حفظ العرض: '+e.message)}finally{b.disabled=false}
 };
 document.addEventListener('click',async e=>{
@@ -3091,8 +3091,9 @@ document.addEventListener('click',async e=>{
  const oid=b.dataset.ff51OfferEdit||b.dataset.ff51OfferToggle;
  const offer=ff51CatalogInfo.offers.find(x=>x.id===oid);if(!offer)return;
  if(b.dataset.ff51OfferEdit){$('ff51EditingOffer').value=offer.id;$('ff51OfferName').value=offer.name;$('ff51OfferPrice').value=offer.price;return;}
- if(!confirm((offer.active?'إيقاف':'تفعيل')+' العرض '+offer.name+'؟'))return;
- try{await rpc('ff51_offer_save',{p_id:offer.id,p_name:offer.name,p_price:Number(offer.price),p_active:!offer.active});await ff51LoadCatalog()}catch(err){toast(err.message)}
+ if(!offer.active){toast('التفعيل متوقف حتى اكتمال الربط المعتمد');return;}
+ if(!confirm('إيقاف العرض '+offer.name+'؟'))return;
+ try{await rpc('ff51_offer_save',{p_id:offer.id,p_name:offer.name,p_price:Number(offer.price),p_active:false});await ff51LoadCatalog()}catch(err){toast(err.message)}
 });
 async function ff51LoadCustomers(){
  const actor=ff51Viewer(['manager','customer_service']);if(!actor)return;
