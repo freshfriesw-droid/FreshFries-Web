@@ -286,19 +286,24 @@ window.addEventListener('ff-luxe-session-reset',()=>{
 });
 function pdfLibrary(){if(window.html2pdf)return Promise.resolve();if(libPromise)return libPromise;
 libPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';s.onload=()=>window.html2pdf?resolve():reject(Error('مكتبة PDF غير جاهزة'));s.onerror=()=>reject(Error('مكتبة PDF تحتاج اتصالاً بالإنترنت'));document.head.append(s)}).catch(e=>{libPromise=null;throw e});return libPromise}
+// One render lease across legacy and institutional reports; never let cleanup from one render remove another's layer.
+let pdfRenderLease=false;
+function beginPdfRender(){if(pdfRenderLease)throw Error('يوجد تقرير PDF قيد الإنشاء؛ أعد المحاولة بعد انتهائه.');pdfRenderLease=true;}
+function endPdfRender(){pdfRenderLease=false;}
 // Shared PDF renderer: supplied authorized rows only, no data access.
 window.ff360ReportPDF=async function(rows,title,authorized){
  if(!Array.isArray(rows)||rows.length<2||rows.length>250||!Array.isArray(rows[0])||rows[0].length<2||rows[0].length>16||typeof title!=='string'||typeof authorized!=='function'||rows.some(row=>!Array.isArray(row)||row.length!==rows[0].length||row.some(x=>typeof x!=='string'||x.length>4000)))throw Error('بيانات PDF غير صالحة');
  const check=()=>{if(authorized()!==true)throw Error('تغير الحساب أو التقرير')};
- check();await pdfLibrary();check();
+ check();beginPdfRender();let staging;
+ try{
+ await pdfLibrary();check();
  const common=[],columns=[];
  for(let i=0;i<rows[0].length;i++)(rows.slice(1).every(row=>row[i]===rows[1][i])?common:columns).push(i);
  if(!columns.length)columns.push(common.pop());
  const el=(tag,value)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;return node;};
- const staging=el('div');staging.dataset.ff360PdfLayer='staging';staging.setAttribute('aria-hidden','true');
+ staging=el('div');staging.dataset.ff360PdfLayer='staging';staging.setAttribute('aria-hidden','true');
  staging.style.cssText='position:fixed;inset:0;overflow:auto;background:#fff;z-index:2147483000;pointer-events:none';
  document.body.append(staging);let pdf,pageNo=0,index=1;
- try{
   while(index<rows.length){
    check();const page=el('div');page.dir='rtl';page.lang='ar';
    page.style.cssText='width:1000px;max-width:none;box-sizing:border-box;padding:18px;background:#fff;color:#111;font:13px Tahoma,Arial,sans-serif;line-height:1.45;overflow-wrap:anywhere';
@@ -340,7 +345,7 @@ window.ff360ReportPDF=async function(rows,title,authorized){
   const blob=pdf.output('blob');
   if(!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<500||await blob.slice(0,4).text()!=='%PDF')throw Error('ملف PDF غير صالح');
   check();return blob;
- }finally{staging.remove();document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove());}
+ }finally{staging?.remove();endPdfRender();}
 };
 window.addEventListener('ff-luxe-session-reset',()=>document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove()));
 function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'];return labels.filter(id=>el(id).value).map(id=>el(id).selectedOptions[0]?.textContent).filter(Boolean).join(' · ')||'جميع النطاقات المسموحة'}
@@ -355,6 +360,8 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
  function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير')}
 async function producePDF(){if(pdf)return pdf;if(pdfPromise)return pdfPromise;if(!result||!me()||!identity.startsWith(me()+':')||!selected().length)throw Error('أعد التقرير وحدد أقسامه');
 const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
+ beginPdfRender();let staging,overlay;
+ try{
  await verifyExport(uid,tag,revision);await pdfLibrary();authorized(uid,tag,revision);
  const content=await window.ffContentStudio?.reportText(el('ff76Branch').value||null)||{};authorized(uid,tag,revision);
  const page=document.createElement('div');page.dir='rtl';page.lang='ar';
@@ -362,9 +369,7 @@ const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
  page.innerHTML='<div style="border-bottom:4px solid #c51b30;padding:10px 0;margin-bottom:15px"><h1>'+safe(content['reports.pdf_title']||'FRESH FRIES LUXE — مركز التقارير')+'</h1><b>'+safe(result.from)+' إلى '+safe(result.to)+'</b><p>'+safe(result.scope)+'</p><p>مصدر البيانات: Supabase · '+safe(stamp(result.generated_at))+'</p><p>الفلاتر: '+safe(filterText())+'</p></div>'+
  '<style>.r-section{border:1px solid #ccc;padding:10px;margin:12px 0;break-inside:auto}.r-section h3{border-right:4px solid #c51b30;padding-right:8px}.r-kpis{display:flex;flex-wrap:wrap;gap:7px}.r-kpi{border:1px solid #ddd;padding:8px;min-width:135px}.r-kpi b{display:block;font-size:18px}.r-scroll{overflow:visible}table{border-collapse:collapse;width:100%;font-size:11px}th,td{text-align:right;border:1px solid #ddd;padding:7px;overflow-wrap:anywhere}th{background:#eee}.r-muted{font-size:11px;color:#444}.r-bars{display:flex;align-items:flex-end;height:150px}.r-barcol{height:150px;width:65px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}.r-bar{width:34px;background:#c51b30}.r-barcol span{font-size:10px}.r-stamp{border:2px dashed #c51b30;padding:9px}</style>'+
  compose(selected(),content)+(content['reports.pdf_note']?'<p class="r-muted">'+safe(content['reports.pdf_note'])+'</p>':'')+'<footer style="margin-top:20px;border-top:1px solid #ddd">فريش فرايز — تقرير تشغيلي لا يثبت التحصيل المالي.</footer>';
- const staging=document.createElement('div');staging.dataset.ff76ExportLayer='staging';staging.style.cssText='position:fixed;inset:0;overflow:auto;background:white;z-index:2147483000;pointer-events:none';staging.append(page);document.body.append(staging);
- let overlay;
- try{
+ staging=document.createElement('div');staging.dataset.ff76ExportLayer='staging';staging.style.cssText='position:fixed;inset:0;overflow:auto;background:white;z-index:2147483000;pointer-events:none';staging.append(page);document.body.append(staging);
  const worker=window.html2pdf().set({margin:8,filename:'FreshFries_LUXE_'+result.from+'_'+result.to+'.pdf',
  html2canvas:{scale:1.25,logging:false,windowWidth:800,scrollX:0,scrollY:0,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
  pagebreak:{mode:['css','legacy'],avoid:['tr','.r-kpi']}}).from(page);
@@ -372,19 +377,20 @@ const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
  const container=await worker.get('container');overlay=await worker.get('overlay');overlay.dataset.ff76ExportLayer='render';authorized(uid,tag,revision);
  Object.assign(overlay.style,{opacity:'1',backgroundColor:'#ffffff',zIndex:'2147483001',overflow:'auto'});
  Object.assign(container.style,{position:'relative',left:'0',right:'auto',top:'0',margin:'0'});
- const canvas=await worker.toCanvas().get('canvas');
+ const canvas=await worker.toCanvas().get('canvas');authorized(uid,tag,revision);
  const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
  let ink=0;for(let i=0;i<pixels.length;i+=32){if(pixels[i+3]>0&&Math.min(pixels[i],pixels[i+1],pixels[i+2])<180)ink++;}
  if(ink<100)throw Error('تعذر رسم محتوى التقرير؛ لم يُحفظ ملف فارغ.');
  const blob=await worker.toPdf().outputPdf('blob');
- authorized(uid,tag,revision);if(!(blob instanceof Blob)||blob.size<500)throw Error('ملف PDF غير صالح');
+ authorized(uid,tag,revision);if(!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<500||await blob.slice(0,4).text()!=='%PDF')throw Error('ملف PDF غير صالح');
+ authorized(uid,tag,revision);await verifyExport(uid,tag,revision);authorized(uid,tag,revision);
  pdf=blob;fileName='FreshFries_LUXE_Report_'+result.from+'_'+result.to+'.pdf';return blob
- }finally{overlay?.remove();staging.remove()}})();
+ }finally{overlay?.remove();staging?.remove();endPdfRender()}})();
  try{return await pdfPromise}finally{if(revision===pdfRevision)pdfPromise=null}}
 function saveBlob(){if(!pdf||!me()||!identity.startsWith(me()+':'))return;const url=pdfURL||URL.createObjectURL(pdf),a=document.createElement('a');a.href=url;a.download=fileName;a.click();if(!pdfURL)setTimeout(()=>URL.revokeObjectURL(url),5000)}
 async function download(){if(!pdf||!me())return;const uid=me(),tag=identity,revision=pdfRevision;try{await verifyExport(uid,tag,revision);saveBlob()}catch(e){if(me()===uid)el('ff76Status').textContent=e.message}}
  async function preview(){const uid=me(),tag=identity,revision=pdfRevision;el('ff76Preview').disabled=true;el('ff76Status').textContent='إعداد ملف PDF للمعاينة...';
-try{await verifyExport(uid,tag,revision);await producePDF();authorized(uid,tag,revision);if(!pdfURL)pdfURL=URL.createObjectURL(pdf);el('ff76PDFFrame').src=pdfURL;if(!previewDialog.open)previewDialog.showModal();previewed=true;el('ff76Status').textContent='راجع ملف PDF قبل الإرسال.'}
+try{await verifyExport(uid,tag,revision);await producePDF();authorized(uid,tag,revision);await verifyExport(uid,tag,revision);authorized(uid,tag,revision);if(!pdfURL)pdfURL=URL.createObjectURL(pdf);el('ff76PDFFrame').src=pdfURL;if(!previewDialog.open)previewDialog.showModal();previewed=true;el('ff76Status').textContent='راجع ملف PDF قبل الإرسال.'}
 catch(e){if(me()===uid&&tag===identity&&revision===pdfRevision)el('ff76Status').textContent='تعذر إنشاء PDF: '+e.message}finally{if(me()===uid&&tag===identity&&revision===pdfRevision)el('ff76Preview').disabled=!selected().length}}
 async function share(){if(!pdf||!previewed){await preview();return}const uid=me(),tag=identity,revision=pdfRevision;if(!uid||!tag.startsWith(uid+':'))return;const file=new File([pdf],fileName,{type:'application/pdf'});
 try{await verifyExport(uid,tag,revision);if(navigator.canShare?.({files:[file]})&&navigator.share)await navigator.share({title:'تقرير فريش فرايز',files:[file]});
