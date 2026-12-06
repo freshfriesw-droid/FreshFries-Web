@@ -1,0 +1,57 @@
+BEGIN;
+DO $qa$
+DECLARE u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();c uuid:=gen_random_uuid();csid uuid:=gen_random_uuid();bid uuid;oid uuid:=gen_random_uuid();claim jsonb;variant text;n int:=0;num bigint:=8000000000000000000+(random()*1000000000)::bigint;v_phone text:='000'||lpad((random()*999999999)::bigint::text,9,'0');v jsonb;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ IF EXISTS(SELECT 1 FROM public.ff_orders WHERE ff_private.customer_phone_key(phone_snapshot)=ff_private.customer_phone_key(v_phone)) OR EXISTS(SELECT 1 FROM public.ff51_customer_notes x WHERE ff_private.customer_phone_key(x.phone)=ff_private.customer_phone_key(v_phone)) THEN RAISE EXCEPTION 'fixture collision';END IF;
+ SELECT id INTO STRICT bid FROM public.ff_branches WHERE code='cairo' AND ff_private.ff360_is_operating_branch(id);
+ INSERT INTO auth.users(id,email) VALUES(u,'ff360-qa-'||u::text||'@example.invalid'),(c,'ff360-qa-'||c::text||'@example.invalid');
+ INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(u,'QA isolated','customer_service',true),(c,'QA isolated','cashier',true);
+ INSERT INTO public.ff_user_branches(user_id,branch_id) VALUES(c,bid),(u,bid);
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(sid,u,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour'),(csid,c,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour');
+ INSERT INTO public.ff_orders(id,order_number,branch_id,phone_snapshot,area_snapshot,created_by,created_at,business_date,items_total,total) VALUES(oid,num,bid,v_phone,'QA isolated',u,(((statement_timestamp() AT TIME ZONE 'Asia/Aden')::date+time '10:00') AT TIME ZONE 'Asia/Aden'),(statement_timestamp() AT TIME ZONE 'Asia/Aden')::date,100,100);
+ INSERT INTO public.ff49_order_details(order_id,customer_name,channel,full_address) VALUES(oid,'QA isolated customer','phone','QA isolated address');
+ FOREACH variant IN ARRAY ARRAY['missing','malformed','forged','expired','cutoff','banned'] LOOP
+  claim:=jsonb_build_object('sub',u,'role','authenticated');
+  IF variant='malformed' THEN claim:=claim||jsonb_build_object('session_id','bad');
+  ELSIF variant='forged' THEN claim:=claim||jsonb_build_object('session_id',gen_random_uuid());
+  ELSIF variant IN ('expired','cutoff','banned') THEN claim:=claim||jsonb_build_object('session_id',sid);END IF;
+  IF variant='expired' THEN UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=sid;END IF;
+  IF variant='cutoff' THEN UPDATE auth.sessions SET not_after=statement_timestamp()+interval '1 hour' WHERE id=sid;INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(u,statement_timestamp());END IF;
+  IF variant='banned' THEN DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id=u;UPDATE auth.users SET banned_until=statement_timestamp()+interval '1 hour' WHERE id=u;END IF;
+  PERFORM set_config('request.jwt.claims',claim::text,true);
+  IF public.ff_step12_session_valid() IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid fixture %',variant;END IF;
+  SET LOCAL ROLE authenticated;
+  BEGIN PERFORM public.ff51_customer_directory(v_phone,60);RAISE EXCEPTION 'invalid call 1 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff51_customer_note_add(v_phone,'QA blocked note');RAISE EXCEPTION 'invalid call 2 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff_a02_customer_history(v_phone);RAISE EXCEPTION 'invalid call 3 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff_order_customer_read(oid);RAISE EXCEPTION 'invalid call 4 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff_order_customer_edit(oid,v_phone,'QA isolated','QA isolated customer','QA isolated address','QA no change');RAISE EXCEPTION 'invalid call 5 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff_order_customer_edit_with_note(oid,v_phone,'QA isolated','QA isolated customer','QA isolated address','QA no change','QA blocked note');RAISE EXCEPTION 'invalid call 6 accepted';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  RESET ROLE;
+ END LOOP;
+ IF n<>36 OR EXISTS(SELECT 1 FROM public.ff51_customer_notes WHERE added_by=u) OR EXISTS(SELECT 1 FROM public.ff_order_customer_edits WHERE order_id=oid) THEN RAISE EXCEPTION 'denial mutation mismatch';END IF;
+ UPDATE auth.users SET banned_until=NULL WHERE id=u;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated','session_id',sid)::text,true);
+ SET LOCAL ROLE authenticated;
+ v:=public.ff51_customer_directory(v_phone,60);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v) x WHERE x->>'name'='QA isolated customer' AND x->>'address'='QA isolated address') THEN RAISE EXCEPTION 'directory fixture missing';END IF;
+ v:=public.ff_a02_customer_history(v_phone);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'orders') x WHERE x->>'id'=oid::text AND (x->>'total')::numeric=100) THEN RAISE EXCEPTION 'history fixture missing';END IF;
+ IF public.ff_order_customer_read(oid)->>'name' IS DISTINCT FROM 'QA isolated customer' THEN RAISE EXCEPTION 'customer read failed';END IF;
+ -- Unchanged contact edit returns before the real notification kick.
+ IF public.ff_order_customer_edit(oid,v_phone,'QA isolated','QA isolated customer','QA isolated address','QA no change')->>'unchanged' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'unchanged edit failed';END IF;
+ IF public.ff51_customer_note_add(v_phone,'QA isolated note')->>'saved' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'note save failed';END IF;
+ v:=public.ff_order_customer_edit_with_note(oid,v_phone,'QA isolated','QA isolated customer','QA isolated address','QA no change','QA isolated wrapper note');
+ IF v->>'unchanged' IS DISTINCT FROM 'true' OR v->>'note_saved' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'wrapper note failed';END IF;
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.ff51_customer_notes WHERE added_by=u)<>2 OR EXISTS(SELECT 1 FROM public.ff_order_customer_edits WHERE order_id=oid) OR EXISTS(SELECT 1 FROM public.ff_push_jobs WHERE order_id=oid AND event_key LIKE 'customer-edit:%') THEN RAISE EXCEPTION 'unexpected mutation or notification';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',c,'role','authenticated','session_id',csid)::text,true);
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.ff51_customer_directory(v_phone,60);RAISE EXCEPTION 'cashier directory disclosed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.ff_a02_customer_history(v_phone);RAISE EXCEPTION 'cashier history disclosed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.ff51_customer_note_add(v_phone,'QA forbidden');RAISE EXCEPTION 'cashier note mutation';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ RESET ROLE;
+ PERFORM set_config('request.jwt.claims','{}',true);
+END $qa$;
+ROLLBACK;
