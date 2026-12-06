@@ -7,7 +7,8 @@ on:
 permissions:
   contents: read
 jobs:
-  static-audit:
+  # Keep the existing required static-audit check as a fail-closed fan-in.
+  source-inventory:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -28,10 +29,38 @@ jobs:
         run: python -m pip install playwright==1.51.0
       - name: Record P0 role and control binding evidence in Chrome
         run: python scripts/a01-runtime-button-map.py
+      - name: Retain P0 source inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a01-source-inventory
+          path: a01-evidence/
+          if-no-files-found: error
+  order-draft-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Install browser test driver
+        run: python -m pip install playwright==1.51.0
       - name: Verify burger picker interactions in real Chrome (FIX-02)
         run: python scripts/luxe-burger-picker-qa.py
       - name: Verify A02 order draft cart and note preservation
         run: python scripts/a02-order-draft-qa.py
+      - name: Retain A02 cart evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a02-order-draft
+          path: a02-evidence/
+          if-no-files-found: warn
+  center-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Install browser test driver
+        run: python -m pip install playwright==1.51.0
       - name: Verify FF360 live center rendering and scope isolation (offline fixtures)
         run: python scripts/ff360-center-qa.py
       - name: Retain FF360 center evidence
@@ -41,13 +70,13 @@ jobs:
           name: ff360-center
           path: ff360-center-evidence/
           if-no-files-found: warn
-      - name: Retain A02 cart evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: a02-order-draft
-          path: a02-evidence/
-          if-no-files-found: warn
+  rtl-layout-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Install browser test driver
+        run: python -m pip install playwright==1.51.0
       - name: Load base styles for drawer visual comparison
         if: github.event_name == 'pull_request'
         env:
@@ -65,10 +94,23 @@ jobs:
           name: drawer-visual-comparison
           path: drawer-evidence/*.png
           if-no-files-found: warn
-      - name: Retain P0 source inventory
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: a01-source-inventory
-          path: a01-evidence/
-          if-no-files-found: error
+  static-audit:
+    if: ${{ always() }}
+    needs: [source-inventory, order-draft-browser, center-browser, rtl-layout-browser]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every original test shard to succeed
+        env:
+          SOURCE_RESULT: ${{ needs.source-inventory.result }}
+          ORDER_RESULT: ${{ needs.order-draft-browser.result }}
+          CENTER_RESULT: ${{ needs.center-browser.result }}
+          RTL_RESULT: ${{ needs.rtl-layout-browser.result }}
+        run: |
+          set -euo pipefail
+          for result in "$SOURCE_RESULT" "$ORDER_RESULT" "$CENTER_RESULT" "$RTL_RESULT"; do
+            if [ "$result" != success ]; then
+              echo "Required test shard did not succeed: $result" >&2
+              exit 1
+            fi
+          done
+          echo "All four required original test shards passed."
