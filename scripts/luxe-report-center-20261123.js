@@ -286,6 +286,63 @@ window.addEventListener('ff-luxe-session-reset',()=>{
 });
 function pdfLibrary(){if(window.html2pdf)return Promise.resolve();if(libPromise)return libPromise;
 libPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';s.onload=()=>window.html2pdf?resolve():reject(Error('مكتبة PDF غير جاهزة'));s.onerror=()=>reject(Error('مكتبة PDF تحتاج اتصالاً بالإنترنت'));document.head.append(s)}).catch(e=>{libPromise=null;throw e});return libPromise}
+// Shared PDF renderer: supplied authorized rows only, no data access.
+window.ff360ReportPDF=async function(rows,title,authorized){
+ if(!Array.isArray(rows)||rows.length<2||rows.length>250||!Array.isArray(rows[0])||rows[0].length<2||rows[0].length>16||typeof title!=='string'||typeof authorized!=='function'||rows.some(row=>!Array.isArray(row)||row.length!==rows[0].length||row.some(x=>typeof x!=='string'||x.length>4000)))throw Error('بيانات PDF غير صالحة');
+ const check=()=>{if(authorized()!==true)throw Error('تغير الحساب أو التقرير')};
+ check();await pdfLibrary();check();
+ const common=[],columns=[];
+ for(let i=0;i<rows[0].length;i++)(rows.slice(1).every(row=>row[i]===rows[1][i])?common:columns).push(i);
+ if(!columns.length)columns.push(common.pop());
+ const el=(tag,value)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;return node;};
+ const staging=el('div');staging.dataset.ff360PdfLayer='staging';staging.setAttribute('aria-hidden','true');
+ staging.style.cssText='position:fixed;inset:0;overflow:auto;background:#fff;z-index:2147483000;pointer-events:none';
+ document.body.append(staging);let pdf,pageNo=0,index=1;
+ try{
+  while(index<rows.length){
+   check();const page=el('div');page.dir='rtl';page.lang='ar';
+   page.style.cssText='width:1000px;max-width:none;box-sizing:border-box;padding:18px;background:#fff;color:#111;font:13px Tahoma,Arial,sans-serif;line-height:1.45;overflow-wrap:anywhere';
+   const header=el('header');header.style.cssText='border-bottom:3px solid #c51b30;padding-bottom:8px;margin-bottom:8px';
+   const brand=el('strong','FRESH FRIES 360');brand.style.cssText='color:#c51b30;font-size:15px';const heading=el('h1',title);heading.style.cssText='font-size:22px;margin:3px 0 5px';
+   header.append(brand,heading,el('div','نسخة تطويرية — لا اعتماد تجاري أو ترحيل تلقائي'));
+   const meta=el('div');meta.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;margin-bottom:8px';
+   for(const j of common){const line=el('div');line.append(el('strong',rows[0][j]+': '),el('span',rows[1][j]||'—'));meta.append(line);}
+   const table=el('table');table.style.cssText='width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px';
+   const th=el('thead'),tr=el('tr');for(const j of columns){const cell=el('th',rows[0][j]);cell.style.cssText='border:1px solid #999;padding:5px;background:#eee;text-align:right;overflow-wrap:anywhere';tr.append(cell);}th.append(tr);table.append(th);
+   const body=el('tbody');table.append(body);const footer=el('footer','صفحة '+String(++pageNo));footer.style.cssText='margin-top:8px;border-top:1px solid #ccc;color:#333;font-size:12px';
+   page.append(header,meta,table,footer);staging.replaceChildren(page);
+   const first=index;
+   while(index<rows.length){
+    const row=el('tr');for(const j of columns){const cell=el('td',rows[index][j]);cell.style.cssText='border:1px solid #bbb;padding:5px;vertical-align:top;overflow-wrap:anywhere';row.append(cell);}body.append(row);
+    if(page.getBoundingClientRect().height>650){row.remove();break;}index++;
+   }
+   if(index===first)throw Error('تعذر احتواء سطر التقرير دون اقتطاع');
+   let overlay;
+   try{
+    const worker=window.html2pdf().set({margin:8,image:{type:'jpeg',quality:.95},html2canvas:{scale:1.25,logging:false,windowWidth:1100,scrollX:0,scrollY:0,backgroundColor:'#fff'},jsPDF:{unit:'mm',format:'a4',orientation:'landscape'},pagebreak:{mode:[]}}).from(page);
+    await worker.toContainer();overlay=await worker.get('overlay');const container=await worker.get('container');overlay.dataset.ff360PdfLayer='render';
+    check();Object.assign(overlay.style,{opacity:'1',backgroundColor:'#fff',zIndex:'2147483001',overflow:'auto'});Object.assign(container.style,{position:'relative',left:'0',right:'auto',top:'0',margin:'0'});
+    const canvas=await worker.toCanvas().get('canvas');check();
+    if(canvas.width<1||canvas.height<1)throw Error('تعذر رسم التقرير');
+    const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let ink=0;
+    for(let k=0;k<pixels.length;k+=32)if(pixels[k+3]>0&&Math.min(pixels[k],pixels[k+1],pixels[k+2])<180)ink++;
+    if(ink<100)throw Error('تعذر رسم محتوى التقرير؛ لم يُحفظ ملف فارغ.');
+    if(!pdf){pdf=await worker.toPdf().get('pdf');if(pdf.getNumberOfPages()!==1)throw Error('تعذر ضبط صفحة التقرير');}
+    else{
+     const width=pdf.internal.pageSize.getWidth()-16,height=canvas.height*width/canvas.width;
+     if(height>pdf.internal.pageSize.getHeight()-16)throw Error('تعذر ضبط صفحة التقرير دون اقتطاع');
+     pdf.addPage('a4','landscape');pdf.addImage(canvas.toDataURL('image/jpeg',.95),'JPEG',8,8,width,height);
+    }
+    check();
+   }finally{overlay?.remove();}
+  }
+  check();if(!pdf||pdf.getNumberOfPages()!==pageNo)throw Error('عدد صفحات PDF غير مطابق');
+  const blob=pdf.output('blob');
+  if(!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<500||await blob.slice(0,4).text()!=='%PDF')throw Error('ملف PDF غير صالح');
+  check();return blob;
+ }finally{staging.remove();document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove());}
+};
+window.addEventListener('ff-luxe-session-reset',()=>document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove()));
 function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'];return labels.filter(id=>el(id).value).map(id=>el(id).selectedOptions[0]?.textContent).filter(Boolean).join(' · ')||'جميع النطاقات المسموحة'}
  async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!check||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){clear();throw Error('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
  // A branch/role hash alone cannot detect row ownership or note changes.

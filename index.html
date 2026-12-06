@@ -4343,9 +4343,11 @@ function appendGlPeriod(root,v){
  const head=create('thead',''),tr=create('tr','');for(const label of ['رمز الحساب','الاسم التاريخي','مدين','دائن','صافي مدين','صافي دائن']){const th=create('th','',label);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const body=create('tbody','');for(const x of r.rows){const row=create('tr','');for(const value of [x.account_code_snapshot,x.account_name_snapshot,x.debit,x.credit,x.net_debit,x.net_credit])row.append(create('td','',value));body.append(row);}table.append(body);wrap.append(table);section.append(wrap);
  const button=create('button','ff360-btn','تصدير حركة القيود CSV');button.type='button';button.dataset.ff360GlPeriodExport='';
  const excel=create('button','ff360-btn','تصدير حركة القيود Excel (.xlsx)');excel.type='button';excel.dataset.ff360GlPeriodXlsx='';
+ const pdf=create('button','ff360-btn','تصدير حركة القيود PDF');pdf.type='button';pdf.dataset.ff360GlPeriodPdf='';
  button.onclick=()=>void ff360DownloadScopedReport(root,glPeriodCsv,'csv',['accounting','reports']);
  excel.onclick=()=>void ff360DownloadScopedReport(root,glPeriodCsv,'xlsx',['accounting','reports']);
- section.append(button,excel,create('p','ff360-muted','التجميع حسب معرف الحساب والرمز والاسم المحفوظين في القيد، وليس الاسم الحالي؛ القيود العكسية تظهر بتاريخها الفعلي.'));root.append(section);
+ pdf.onclick=()=>void ff360DownloadScopedReport(root,glPeriodCsv,'pdf',['accounting','reports']);
+ section.append(button,excel,pdf,create('p','ff360-muted','التجميع حسب معرف الحساب والرمز والاسم المحفوظين في القيد، وليس الاسم الحالي؛ القيود العكسية تظهر بتاريخها الفعلي.'));root.append(section);
 }
 function institutionalReadinessCsv(v){
  const a=readInstitutionalDev(v);if(!a)return null;
@@ -4369,16 +4371,28 @@ let ff360ReportExportPending=false;
 async function ff360DownloadScopedReport(root,build,format,modules){
  const owner=actor,epoch=navEpoch,key=kpiScope(),module=root?.dataset.ff360InstitutionalDev;
  const alive=()=>Boolean(owner&&key)&&identity()===owner&&actor===owner&&navEpoch===epoch&&kpiScope()===key&&view==='module'&&currentModule===module&&!home.hidden&&root?.isConnected&&root===home.querySelector('[data-ff360-institutional-dev]')&&modules.includes(module);
- if(!alive()||ff360ReportExportPending||dailyKpi.pending||!build(centerRead())||!['csv','xlsx'].includes(format))return;
+ if(!alive()||ff360ReportExportPending||dailyKpi.pending||!build(centerRead())||!['csv','xlsx','pdf'].includes(format))return;
  const request=dailyKpi.request;ff360ReportExportPending=true;
  try{
   await refreshDailyKpi(true);
   if(!alive()||dailyKpi.request!==request+1||dailyKpi.pending||dailyKpi.error)return;
   const file=build(centerRead());if(!file)return;
-  const blob=format==='xlsx'?window.ff360ReportWorkbook?.(file.rows):new Blob([file.content],{type:'text/csv;charset=utf-8'});
+  let blob,expectedRequest=request+1;
+  const current=()=>alive()&&dailyKpi.request===expectedRequest&&!dailyKpi.pending&&!dailyKpi.error;
+  if(format==='pdf'){
+   const title=build===glPeriodCsv?'تقرير حركة القيود التطويرية':'تقرير مؤشرات الجاهزية المؤسسية';
+   const signature=f=>JSON.stringify([f.filename,f.rows.map((row,i)=>row.filter((_,j)=>i===0||f.rows[0][j]!=='وقت القراءة UTC'))]);
+   blob=await window.ff360ReportPDF?.(file.rows,title,current);
+   if(!current()||!(blob instanceof Blob)||blob.type!=='application/pdf')return;
+   // Rendering may be slow. Recheck scope and every substantive exported value
+   // again; only the explicitly dated read timestamp is allowed to advance.
+   expectedRequest++;await refreshDailyKpi(true);
+   if(!current())return;const again=build(centerRead());
+   if(!again||signature(file)!==signature(again)){if(alive())toast('تغيرت بيانات التقرير أثناء إنشاء PDF؛ أعد التصدير.');return;}
+  }else blob=format==='xlsx'?window.ff360ReportWorkbook?.(file.rows):new Blob([file.content],{type:'text/csv;charset=utf-8'});
   if(!(blob instanceof Blob)||!blob.size){if(alive())toast('تعذر إنشاء ملف التقرير');return;}
-  if(!alive()||dailyKpi.request!==request+1)return;
-  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=format==='xlsx'?file.filename.replace(/\.csv$/i,'.xlsx'):file.filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  if(!current())return;
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=format==='csv'?file.filename:file.filename.replace(/\.csv$/i,'.'+format);document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch{if(alive())toast('تعذر التصدير؛ تحقق من الجلسة والنطاق وأعد المحاولة.');}
  finally{ff360ReportExportPending=false;}
 }
@@ -4516,7 +4530,7 @@ function paintInstitutionalDev(v,scopeText){
  if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);
  if(module==='accounting'||module==='reports')appendGlPeriod(root,v);
  if(module==='reports')appendReferenceSync(root,v);
- if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));root.append(btn,excel);}
+ if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);}
  root.append(create('p','ff360-muted','مؤشرات تطوير ومراجعة فقط، لا تمثل أرصدة مالية أو كميات مواد أو رواتب مستحقة. لا تشغيل تجاري.'));
 }
 const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
@@ -6818,7 +6832,7 @@ const reset=resetUI;resetUI=function(){mode='';document.body.classList.remove('f
 <script src="./scripts/luxe-a07-elements.js?v=20261125-step10" defer></script>
 <script src="./scripts/luxe-a07-design.js?v=20261125-step05" defer></script>
 <script src="./scripts/luxe-a08-dashboard.js?v=20261125-step04" defer></script>
-<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261206-ff360-xlsx" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
+<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261206-ff360-pdf" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
 /* FF360 Decision 71: one canonical product picker, legacy transport only.
  * No customer information, credentials or order identifiers cross the menu origin.
  * Operational RPCs still enforce their existing session/branch permissions. */
