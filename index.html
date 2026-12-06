@@ -4255,6 +4255,13 @@ function readHrDayWorklist(v){
  if(r.branch_id===null){const month=readHrMonthReview(v),q=readHrCalendarPartition(month);if(!month||!q||r.eligible_staff!==month.eligible_staff||reviewed!==q.prior_reviewed+q.today_reviewed||missing!==q.prior_unreviewed+q.today_unreviewed)return null;}
  return r;
 }
+function hrDayWorklistCsv(v){
+ const r=readHrDayWorklist(v);if(!r)return null;
+ const branch=r.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===r.branch_id)?.branch_code;if(!branch)return null;
+ const stamp=new Date(r.as_of).toISOString(),source='A08 / ff360_hr_day_worklist',state='التوزيع الوظيفي الحالي فقط؛ لا اعتماد حضور أو راتب أو ترحيل';
+ const rows=[['اليوم التشغيلي','المطلوب','المسجل','المتبقي','النطاق','المصدر','وقت القراءة UTC','حالة الاعتماد'],...r.days.map(d=>[d.day,String(d.expected),String(d.reviewed),String(d.unreviewed),branch,source,stamp,state])];
+ return {filename:'FF360-hr-day-worklist-'+branch+'-'+r.business_day+'.csv',rows,content:'\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')};
+}
 function appendHrDayWorklist(root,v){
  const section=create('section','');section.dataset.ff360HrDayWorklist='';section.append(create('h3','','كشف متابعة مراجعات الأيام حتى اليوم'));
  const r=readHrDayWorklist(v);if(!r){const p=create('p','ff360-muted','كشف المتابعة غير متاح أو غير متسق؛ لا يعني ذلك اكتمال المراجعات.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
@@ -4263,7 +4270,12 @@ function appendHrDayWorklist(root,v){
  const wrap=create('div','');wrap.style.cssText='overflow-x:auto;max-width:100%;min-width:0';
  const table=create('table','');table.dataset.ff360HrWorklistRows='';table.style.cssText='width:100%;min-width:340px;border-collapse:collapse;text-align:right';
  const head=create('thead',''),tr=create('tr','');for(const label of ['اليوم التشغيلي','المطلوب','المسجل','المتبقي']){const th=create('th','',label);th.scope='col';tr.append(th);}head.append(tr);table.append(head);
- const body=create('tbody','');for(const d of r.days){const row=create('tr','');row.dataset.ff360HrWorklistDay=d.day;for(const value of [d.day,String(d.expected),String(d.reviewed),String(d.unreviewed)])row.append(create('td','',value));body.append(row);}table.append(body);wrap.append(table);section.append(wrap,create('p','ff360-muted','المصدر: الهويات المتحققة للموظفين النشطين غير الموصلين في النطاق المحدد ومراجعاتهم الحالية. لا يشمل الأيام المستقبلية؛ العدد مبني على التوزيع الوظيفي الحالي وليس إثباتًا لتوزيع تاريخي أو غياب أو استحقاق راتب.'));root.append(section);
+ const body=create('tbody','');for(const d of r.days){const row=create('tr','');row.dataset.ff360HrWorklistDay=d.day;for(const value of [d.day,String(d.expected),String(d.reviewed),String(d.unreviewed)])row.append(create('td','',value));body.append(row);}table.append(body);wrap.append(table);section.append(wrap,create('p','ff360-muted','المصدر: الهويات المتحققة للموظفين النشطين غير الموصلين في النطاق المحدد ومراجعاتهم الحالية. لا يشمل الأيام المستقبلية؛ العدد مبني على التوزيع الوظيفي الحالي وليس إثباتًا لتوزيع تاريخي أو غياب أو استحقاق راتب.'));
+ for(const [format,label] of [['csv','CSV'],['xlsx','Excel (.xlsx)'],['pdf','PDF']]){
+  const button=create('button','ff360-btn','تصدير كشف المراجعات '+label);button.type='button';button.dataset.ff360HrWorklistExport=format;
+  button.onclick=()=>void ff360DownloadScopedReport(root,hrDayWorklistCsv,format,['human_resources','reports']);section.append(button);
+ }
+ root.append(section);
 }
 const STOCK_LIMIT_REVIEW_FIELDS=[['pairs','أزواج المادة والمخزن المسجلة'],['configured','أزواج لها حدود مسجلة'],['not_configured','دون حدود محددة'],['opening_required','تحتاج رصيدًا افتتاحيًا'],['below_minimum','أقل من الحد الأدنى'],['above_maximum','أعلى من الحد الأقصى'],['within_limits','ضمن الحدود'],['review_required','تحتاج مراجعة المرجع أو الرصيد']];
 function readStockLimitReview(v){
@@ -4380,7 +4392,7 @@ async function ff360DownloadScopedReport(root,build,format,modules){
   let blob,expectedRequest=request+1;
   const current=()=>alive()&&dailyKpi.request===expectedRequest&&!dailyKpi.pending&&!dailyKpi.error;
   if(format==='pdf'){
-   const title=build===glPeriodCsv?'تقرير حركة القيود التطويرية':'تقرير مؤشرات الجاهزية المؤسسية';
+   const title=build===glPeriodCsv?'تقرير حركة القيود التطويرية':build===hrDayWorklistCsv?'كشف مراجعات الأيام — الموارد البشرية':'تقرير مؤشرات الجاهزية المؤسسية';
    const signature=f=>JSON.stringify([f.filename,f.rows.map((row,i)=>row.filter((_,j)=>i===0||f.rows[0][j]!=='وقت القراءة UTC'))]);
    blob=await window.ff360ReportPDF?.(file.rows,title,current);
    if(!current()||!(blob instanceof Blob)||blob.type!=='application/pdf')return;
