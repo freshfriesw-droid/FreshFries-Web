@@ -1,0 +1,70 @@
+BEGIN;
+DO $qa$
+DECLARE u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();c uuid:=gen_random_uuid();csid uuid:=gen_random_uuid();bid uuid;oid uuid:=gen_random_uuid();did uuid:=gen_random_uuid();claim jsonb;variant text;n int:=0;num bigint:=8000000000000000000+(random()*1000000000)::bigint;old_allow boolean;v jsonb;who uuid;sess uuid;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ SELECT id INTO STRICT bid FROM public.ff_branches WHERE code='cairo' AND ff_private.ff360_is_operating_branch(id);
+ INSERT INTO auth.users(id,email) VALUES(u,'ff360-qa-'||u::text||'@example.invalid'),(c,'ff360-qa-'||c::text||'@example.invalid');
+ INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(u,'QA isolated','customer_service',true),(c,'QA isolated','cashier',true);
+ INSERT INTO public.ff_user_branches(user_id,branch_id) VALUES(c,bid),(u,bid);
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(sid,u,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour'),(csid,c,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour');
+ INSERT INTO public.ff_orders(id,order_number,branch_id,phone_snapshot,area_snapshot,created_by,created_at,business_date,items_total,total,allow_driver_reject) VALUES(oid,num,bid,'000000000','QA isolated',u,(((statement_timestamp() AT TIME ZONE 'Asia/Aden')::date+time '10:00') AT TIME ZONE 'Asia/Aden'),(statement_timestamp() AT TIME ZONE 'Asia/Aden')::date,100,100,true);
+ SELECT allow_driver_reject INTO old_allow FROM public.ff_orders WHERE id=oid;
+ FOREACH who IN ARRAY ARRAY[u,c] LOOP
+ sess:=CASE WHEN who=u THEN sid ELSE csid END;
+ FOREACH variant IN ARRAY ARRAY['missing','malformed','forged','expired','cutoff','banned'] LOOP
+  claim:=jsonb_build_object('sub',who,'role','authenticated');
+  IF variant='malformed' THEN claim:=claim||jsonb_build_object('session_id','bad');
+  ELSIF variant='forged' THEN claim:=claim||jsonb_build_object('session_id',gen_random_uuid());
+  ELSIF variant IN ('expired','cutoff','banned') THEN claim:=claim||jsonb_build_object('session_id',sess);END IF;
+  IF variant='expired' THEN UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=sess;END IF;
+  IF variant='cutoff' THEN UPDATE auth.sessions SET not_after=statement_timestamp()+interval '1 hour' WHERE id=sess;INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(who,statement_timestamp());END IF;
+  IF variant='banned' THEN DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id=who;UPDATE auth.users SET banned_until=statement_timestamp()+interval '1 hour' WHERE id=who;END IF;
+  PERFORM set_config('request.jwt.claims',claim::text,true);
+  IF public.ff_step12_session_valid() IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid fixture %',variant;END IF;
+  SET LOCAL ROLE authenticated;
+  IF who=u THEN
+   BEGIN PERFORM public.ff38_get_reject_permissions();RAISE EXCEPTION 'invalid session accepted: ff38_get_reject_permissions()';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+   BEGIN PERFORM public.ff38_list_reject_permission_audit();RAISE EXCEPTION 'invalid session accepted: ff38_list_reject_permission_audit()';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+   BEGIN PERFORM public.ff38_my_permissions();RAISE EXCEPTION 'invalid session accepted: ff38_my_permissions()';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+   BEGIN PERFORM public.ff38_set_driver_reject_permission(oid,NOT old_allow);RAISE EXCEPTION 'invalid session accepted: ff38_set_driver_reject_permission(oid,NOT old_allow)';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+   BEGIN PERFORM public.ff49_visible_transfers();RAISE EXCEPTION 'invalid session accepted: ff49_visible_transfers()';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  ELSE
+   BEGIN PERFORM public.ff38_order_financial_summary(oid);RAISE EXCEPTION 'invalid session accepted: ff38_order_financial_summary(oid)';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  END IF;
+  RESET ROLE;
+ END LOOP;
+ UPDATE auth.users SET banned_until=NULL WHERE id=who;
+ END LOOP;
+ IF n<>36 OR (SELECT allow_driver_reject FROM public.ff_orders WHERE id=oid) IS DISTINCT FROM old_allow OR EXISTS(SELECT 1 FROM public.ff38_reject_permission_audit WHERE order_id=oid) THEN RAISE EXCEPTION 'denial mutation mismatch';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated','session_id',sid)::text,true);
+ SET LOCAL ROLE authenticated;
+ IF public.ff38_my_permissions()->>'manage_drivers' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'permission projection mismatch';END IF;
+ IF public.ff38_set_driver_reject_permission(oid,NOT old_allow)->>'allow_driver_reject' IS DISTINCT FROM (NOT old_allow)::text THEN RAISE EXCEPTION 'restored reject change failed';END IF;
+ IF public.ff38_set_driver_reject_permission(oid,NOT old_allow)->>'allow_driver_reject' IS DISTINCT FROM (NOT old_allow)::text THEN RAISE EXCEPTION 'repeat change failed';END IF;
+ v:=public.ff38_get_reject_permissions();
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v) x WHERE x->>'order_id'=oid::text AND x->>'allow_driver_reject'=(NOT old_allow)::text) THEN RAISE EXCEPTION 'restored reject read failed';END IF;
+ v:=public.ff38_list_reject_permission_audit();
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v) x WHERE x->>'order_id'=oid::text AND x->>'new_value'=(NOT old_allow)::text) THEN RAISE EXCEPTION 'audit read failed';END IF;
+ IF jsonb_typeof(public.ff49_visible_transfers()) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'transfer projection failed';END IF;
+ v:=public.ff38_order_financial_summary(oid);
+ IF (v->>'base_total')::numeric<>100 OR (v->>'customer_total')::numeric<>100 THEN RAISE EXCEPTION 'CSR summary mismatch';END IF;
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.ff38_reject_permission_audit WHERE order_id=oid AND actor_id=u AND new_value=NOT old_allow)<>1 THEN RAISE EXCEPTION 'duplicate or absent audit';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',c,'role','authenticated','session_id',csid)::text,true);
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.ff38_order_financial_summary(oid);RAISE EXCEPTION 'cashier accessed unassigned order';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.ff38_set_driver_reject_permission(oid,old_allow);RAISE EXCEPTION 'cashier unauthorized mutation';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ RESET ROLE;
+ INSERT INTO public.ff_drivers(id,name,branch_id,active) VALUES(did,'QA isolated',bid,true);
+ INSERT INTO public.ff38_driver_presence(driver_id,state,checked_in_at,last_seen_at) VALUES(did,'busy',now(),now()) ON CONFLICT(driver_id) DO UPDATE SET state=excluded.state,checked_in_at=excluded.checked_in_at,last_seen_at=excluded.last_seen_at,checked_out_at=NULL;
+ UPDATE public.ff_orders SET driver_id=did,status='sent' WHERE id=oid;
+ INSERT INTO public.ff38_delivery_tasks(order_id,driver_id) VALUES(oid,did);
+ SET LOCAL ROLE authenticated;
+ IF public.ff49_cashier_receive(oid)->>'received' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'cashier receive failed';END IF;
+ v:=public.ff38_order_financial_summary(oid);
+ IF (v->>'base_total')::numeric<>100 OR (v->>'customer_total')::numeric<>100 THEN RAISE EXCEPTION 'assigned cashier summary mismatch';END IF;
+ RESET ROLE;
+ PERFORM set_config('request.jwt.claims','{}',true);
+END $qa$;
+ROLLBACK;
