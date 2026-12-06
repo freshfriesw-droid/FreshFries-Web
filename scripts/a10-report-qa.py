@@ -211,7 +211,11 @@ with sync_playwright() as pw:
  for path in images:
   im=Image.open(path).convert('L');assert im.getextrema()[0]<100 and sum(1 for px in im.getdata() if px<200)>500
  assert page.evaluate("""async()=>{let n=0;try{await window.ff360ReportPDF([['مؤشر','قيمة'],['أ','1'],['ب','2']],'اختبار',()=>++n<3);return false}catch{return !document.querySelector('[data-ff360-pdf-layer]')}}""")
- print('PASS shared institutional PDF: real multi-page nonblank RTL output and revoked render cleanup',flush=True)
+ # Concurrent requests must not steal the active render layer or produce a second file.
+ assert page.evaluate("""async()=>{const rows=[['مؤشر','قيمة'],['أ','1'],['ب','2']];const first=window.ff360ReportPDF(rows,'الأول',()=>true);let rejected=false;try{await window.ff360ReportPDF(rows,'الثاني',()=>true)}catch(e){rejected=String(e.message).includes('قيد الإنشاء')}const blob=await first;return rejected&&await blob.slice(0,4).text()==='%PDF'&&!document.querySelector('[data-ff360-pdf-layer]')}""")
+ # The lease is released after denied work, and the next valid render succeeds.
+ assert page.evaluate("""async()=>{const blob=await window.ff360ReportPDF([['مؤشر','قيمة'],['أ','1']],'استعادة',()=>true);return await blob.slice(0,4).text()==='%PDF'&&!document.querySelector('[data-ff360-pdf-layer]')}""")
+ print('PASS shared institutional PDF: real multi-page nonblank RTL output, exclusive render lease and revoked render cleanup',flush=True)
  # Exercise the actual preview and sharing code; the OS share boundary is a
  # deterministic stub, not a claim of delivery to a real external recipient.
  page.locator('#ff76Share').click()
