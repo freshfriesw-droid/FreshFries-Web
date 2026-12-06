@@ -66,7 +66,7 @@ host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=
 # Test-only hooks drive the actual picker message handler in the offline document.
 pos_anchor="let active=null, serial=0;const imported=new Map();"
 assert host.count(pos_anchor)==1
-host=host.replace(pos_anchor,pos_anchor+"""window.__qaPosMessage=(m,origin=ORIGIN)=>{const t=active;if(!t)return false;window.dispatchEvent(new MessageEvent('message',{origin,source:t.frame.contentWindow,data:{nonce:t.nonce,branch:t.ctx.branch,...m}}));return true};""",1)
+host=host.replace(pos_anchor,pos_anchor+"""window.__qaPosDraft=()=>nativePosDraft?{frozen:Object.isFrozen(nativePosDraft)&&Object.isFrozen(nativePosDraft.rows)&&nativePosDraft.rows.every(Object.isFrozen),rows:nativePosDraft.rows,total:nativePosDraft.total}:null;window.__qaPosMessage=(m,origin=ORIGIN)=>{const t=active;if(!t)return false;window.dispatchEvent(new MessageEvent('message',{origin,source:t.frame.contentWindow,data:{nonce:t.nonce,branch:t.ctx.branch,...m}}));return true};""",1)
 with sync_playwright() as pw:
  b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
  for w in [390,1280]:
@@ -410,6 +410,7 @@ with sync_playwright() as pw:
   p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'})");p.wait_for_function("()=>!document.getElementById('ff360PickerConfirm').disabled")
   p.evaluate("""()=>__qaPosMessage({type:'ff360:selection',version:'V14',total:2000,lines:[{id:'m1',option_id:'m1',sku:'FF-MN-001',quantity:2,unit_price:1000,onion:null,addons:[]}]})""");p.wait_for_function("()=>document.getElementById('ff360NativePosTotal').textContent==='2000 ر.ي'");dlg.wait_for(state='hidden')
   ck(f'{w} native local preview exact canonical item and total',np.locator('#ff360NativePosItems .item').count()==1 and 'QA local item' in np.inner_text() and '2 × 1000 = 2000' in np.inner_text())
+  ck(f'{w} structured draft retains canonical identity and immutable total',p.evaluate("()=>{const d=__qaPosDraft();return d?.frozen&&d.total===2000&&d.rows.length===1&&d.rows[0].ff360_sku==='FF-MN-001'&&d.rows[0].ff360_option_id==='m1'&&d.rows[0].qty===2&&d.rows[0].price===1000&&!('id' in d.rows[0])}"))
   pay=np.locator('#ff360NativePosPayment');ps=np.locator('#ff360NativePosPaymentStatus');cash=np.locator('#ff360NativePosCash');wallet=np.locator('#ff360NativePosWallet');bank=np.locator('#ff360NativePosBank')
   ck(f'{w} payment plan is preview only',pay.is_visible() and 'لم يسجل تحصيل' in ps.inner_text() and 'المتبقي للتوزيع: 2000' in ps.inner_text())
   cash.fill('١٠٠٠');wallet.fill('500.25');bank.fill('499.75')
@@ -425,6 +426,7 @@ with sync_playwright() as pw:
   dlg.locator('[role=status]').filter(has_text='الإجمالي لا يطابق').wait_for();ck(f'{w} invalid local total leaves valid preview unchanged',total.inner_text()=='2000 ر.ي')
   p.evaluate("()=>{data.cashier_desk={code:'other-desk',branch_id:'invalid'};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}")
   ck(f'{w} invalid desk clears local preview and closes picker',np.is_hidden() and dlg.is_hidden() and total.inner_text()=='0 ر.ي' and np.locator('#ff360NativePosItems .item').count()==0)
+  ck(f'{w} desk change clears canonical draft memory',p.evaluate("()=>__qaPosDraft()===null"))
   ck(f'{w} desk change wipes payment allocation',pay.is_hidden() and cash.input_value()=='' and wallet.input_value()=='' and bank.input_value()=='')
   p.evaluate("()=>{data.cashier_desk={code:'qa-desk',branch_id:'b1'};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");np.wait_for(state='visible');
   if pos_toggle.get_attribute('aria-expanded')=='false':pos_toggle.click()
