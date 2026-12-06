@@ -7179,11 +7179,11 @@ function applyNativePos(t,selected){
 }
 function renderNativeSaleRows(){
  const draft=nativePosDraft,ctx=nativePosContext(),readiness=nativePosReadiness(ctx),list=$('ff360NativePosItems'),total=$('ff360NativePosTotal'),area=$(POS_TARGET);
- if(!draft||!ctx||!readiness||!list||!total||!area||draft.key!==JSON.stringify(ctx)||draft.day!==readiness.business_day)return;
+ if(!draft||!ctx||!list||!total||!area||draft.key!==JSON.stringify(ctx)||draft.day!==nativePosDay)return;
  area.value=linesFor(draft.rows);total.textContent=String(draft.total)+' ر.ي';
  window.ff360PaintSaleRows(list,draft.rows,(edited,previous)=>{
   const now=nativePosContext(),r=nativePosReadiness(now);
-  if(nativePosDraft!==draft||previous!==draft.rows||!now||!r||draft.key!==JSON.stringify(now)||draft.day!==r.business_day)return;
+  if(nativePosDraft!==draft||previous!==draft.rows||!now||draft.key!==JSON.stringify(now)||draft.day!==nativePosDay||Boolean(readiness)!==Boolean(r)||r&&draft.day!==r.business_day)return;
   if(!edited.rows.length){clearNativePos();return;}
   nativePosDraft=Object.freeze({...draft,rows:edited.rows,total:edited.total});renderNativeSaleRows();resetNativePosPayment();
  });
