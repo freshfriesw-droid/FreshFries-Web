@@ -4346,7 +4346,7 @@ function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;view='
 function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
 function appendManagerLinkedPreview(body){
  const panel=create('section','ff360-module');panel.id='ff360ManagerLinked';panel.dir='rtl';
- const owner=actor,epoch=navEpoch,labels={cairo:'شارع القاهرة',sam_mall:'سام مول',khamseen:'شارع الخمسين'};
+ const owner=actor,epoch=navEpoch;
  const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule==='sales';
  const select=(id,label)=>{const x=create('select');x.id=id;x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
  const branch=select('ff360LinkedBranch','فرع معاينة المصدر'),channel=select('ff360LinkedChannel','نوع المصدر'),source=select('ff360LinkedSource','الطلب أو الحجز');
@@ -4359,12 +4359,12 @@ function appendManagerLinkedPreview(body){
  function say(s){status.textContent=s}
  function clear(){result.hidden=true;result.replaceChildren();delete result.dataset.status}
  function reset(){generation++;busy=false;rows=[];loaded=0;listToken=null;source.replaceChildren(new Option('اختر المصدر',''));clear();}
- function context(){const v=centerRead(),scope=$x('ffx-branch')?.value||null,b=(data?.branches||[]).find(x=>x.id===branch.value&&Object.hasOwn(labels,x.code));return alive()&&v&&b&&v.branches.some(x=>x.branch_code===b.code)&&(!scope||scope===b.id)?{branch_id:b.id,channel:channel.value,day:v.business_day}:null;}
+ function context(){const v=centerRead(),scope=$x('ffx-branch')?.value||null,b=v?.branch_scope.find(x=>x.branch_id===branch.value);return alive()&&v&&b&&(!scope||scope===b.branch_id)?{branch_id:b.branch_id,channel:channel.value,day:v.business_day}:null;}
  function controls(){const c=context();refresh.disabled=!c||busy;source.disabled=!c||busy||!loaded;verify.disabled=!c||busy||!loaded||!rows.some(x=>x.id===source.value);}
  function sync(){
-  const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?(data?.branches||[]).filter(b=>Object.hasOwn(labels,b.code)&&v.branches.some(x=>x.branch_code===b.code)&&(!scope||scope===b.id)):[];
-  const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>[x.id,x.code])]);
-  if(k!==key){key=k;reset();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(labels[b.code],b.id)));branch.value=scope&&bs.some(b=>b.id===scope)?scope:'';branch.disabled=!v||!!scope;say('حدد الفرع ونوع المصدر ثم حدّث القائمة.');}
+  const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(b=>!scope||scope===b.branch_id):[];
+  const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>[x.branch_id,x.branch_code])]);
+  if(k!==key){key=k;reset();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(branchName(b.branch_id),b.branch_id)));branch.value=scope&&bs.some(b=>b.branch_id===scope)?scope:'';branch.disabled=!v||!!scope;say('حدد الفرع ونوع المصدر ثم حدّث القائمة.');}
   if(loaded&&Date.now()-loaded>60000){reset();say('انتهت صلاحية القائمة؛ حدّث المصادر.');}
   controls();
  }
@@ -4429,7 +4429,7 @@ function appendManagerPosPreview(body){
  const say=s=>{if(status.textContent!==s)status.textContent=s};
  function currentContext(){
   const v=centerRead(),b=(data?.branches||[]).find(x=>x.id===choose.value&&Object.hasOwn(labels,x.code)),scope=scopeValue();
-  if(!alive()||!v||!b||!v.branches.some(x=>x.branch_code===b.code)||(scope&&scope!==b.id))return null;
+  if(!alive()||!v||!b||!v.branch_scope.some(x=>x.branch_id===b.id&&x.branch_code===b.code)||(scope&&scope!==b.id))return null;
   return {actor:owner,role:'manager',orderId:'',branchId:b.id,branch:labels[b.code],scope:'order',target:area.id,day:v.business_day,epoch,generation:scopeGeneration};
  }
  function clearResult(){result.hidden=true;if(result.childNodes.length)result.replaceChildren();delete result.dataset.status}
@@ -4439,7 +4439,7 @@ function appendManagerPosPreview(body){
  function proposed(){const entries=Object.entries(inputs).map(([k,x])=>[k,amount(x.value)]);if(entries.some(([,n])=>n===null)||!draft||entries.reduce((s,[,n])=>s+n,0n)>BigInt(draft.total)*100n)return null;return Object.fromEntries(entries.map(([k,n])=>[k,decimal(n)]))}
  function syncControls(){const ctx=currentContext(),valid=!!(ctx&&draft&&draft.key===JSON.stringify(ctx));pick.disabled=!ctx;clearBtn.disabled=!draft&&!busy;payments.hidden=!valid;payments.style.display=valid?'flex':'none';for(const x of Object.values(inputs))x.disabled=!valid;verify.disabled=!valid||busy||!proposed();}
  function syncScope(){
-  const v=centerRead(),scope=scopeValue(),branches=v?(data?.branches||[]).filter(b=>Object.hasOwn(labels,b.code)&&v.branches.some(x=>x.branch_code===b.code)&&(!scope||b.id===scope)):[];
+  const v=centerRead(),scope=scopeValue(),branches=v?(data?.branches||[]).filter(b=>Object.hasOwn(labels,b.code)&&v.branch_scope.some(x=>x.branch_id===b.id&&x.branch_code===b.code)&&(!scope||b.id===scope)):[];
   const key=JSON.stringify([scope,v?.business_day||null,branches.map(b=>[b.id,b.code])]);
   if(key!==scopeKey){scopeKey=key;invalidate(true);choose.replaceChildren(new Option('اختر الفرع',''),...branches.map(b=>new Option(labels[b.code],b.id)));choose.value=scope&&branches.some(b=>b.id===scope)?scope:'';choose.disabled=!v||!!scope; say(v?'حدد الفرع واختر الأصناف للمعاينة فقط.':'بيانات اليوم التشغيلي غير متاحة؛ حدّث المؤشرات.');}
   syncControls();
@@ -4521,10 +4521,13 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  if(m[0]==='accounting'||m[0]==='inventory'){
   const domain=m[0]==='accounting'?'gl':'warehouse',panel=create('section','ff360-module');panel.dataset.ff360StructuralPreview=domain;
   const owner=actor,epoch=navEpoch,moduleKey=m[0],scopeValue=()=>$x('ffx-branch')?.value||null;
-  const labels=domain==='gl'?{asset:'أصول',liability:'التزامات',equity:'حقوق الملكية',revenue:'إيرادات',expense:'مصروفات'}:{central:'المخزن المركزي',cairo:'القاهرة',sam_mall:'سام مول',khamseen:'الخمسين'};
+  const warehouseScope=()=>centerRead()?.branch_scope||null;
+  const labels=()=>{if(domain==='gl')return {asset:'أصول',liability:'التزامات',equity:'حقوق الملكية',revenue:'إيرادات',expense:'مصروفات'};const bs=warehouseScope();return Object.fromEntries(bs?[['central','المخزن المركزي'],...bs.filter(b=>b.branch_code!=='central').map(b=>[b.branch_code,branchName(b.branch_id)])]:[]);};
+  const scopeSignature=()=>domain==='gl'?'gl':JSON.stringify(warehouseScope());
+  const scopeUnavailable=()=>domain==='warehouse'&&!warehouseScope();
   const classification=domain==='gl'?'account_class':'scope_code';
   const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule===moduleKey;
-  let generation=0,busy=false,scopeNow=scopeValue();
+  let generation=0,busy=false,scopeNow=scopeValue(),scopeSig=scopeSignature();
   const form=create('form');form.style.cssText='display:grid;gap:8px;min-width:0';
   const list=create('div');list.style.cssText='display:grid;gap:8px;min-width:0';
   const status=create('p','ff360-muted','أدخل الهويات المقترحة للمعاينة فقط.');status.setAttribute('role','status');
@@ -4538,29 +4541,29 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
    function field(tag,name,label){const wrap=create('label','',label),input=create(tag);input.name=name;input.required=true;input.style.cssText='display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box';wrap.append(input);row.append(wrap);return input;}
    const code=field('input','code','الرمز المقترح');code.maxLength=domain==='gl'?40:60;code.dir='ltr';code.autocomplete='off';code.spellcheck=false;
    const name=field('input','name','الاسم المقترح');name.maxLength=150;name.autocomplete='off';
-   const cls=field('select',classification,domain==='gl'?'فئة الحساب':'نطاق المخزن');cls.add(new Option('اختر',''));for(const [k,v] of Object.entries(labels))cls.add(new Option(v,k));
+   const cls=field('select',classification,domain==='gl'?'فئة الحساب':'نطاق المخزن');cls.add(new Option('اختر',''));for(const [k,v] of Object.entries(labels()))cls.add(new Option(v,k));
    const remove=btn('حذف الصف',()=>{if(!busy&&alive()&&list.children.length>1){row.remove();lock(false);clear();status.textContent='البيانات غير مُعاينة.';}});remove.dataset.removeRow='';row.append(remove);list.append(row);lock(false);
   }
-  function resetScope(){const next=scopeValue();if(next===scopeNow)return;scopeNow=next;generation++;busy=false;list.replaceChildren();clear();appendRow();form.hidden=Boolean(next);form.style.display=next?'none':'grid';status.textContent=next?'معاينة الهوية متاحة للنطاق العام فقط.':'تغير النطاق؛ أعد إدخال البيانات.';}
+  function resetScope(){const next=scopeValue(),sig=scopeSignature();if(next===scopeNow&&sig===scopeSig)return;scopeNow=next;scopeSig=sig;generation++;busy=false;list.replaceChildren();clear();appendRow();form.hidden=Boolean(next)||scopeUnavailable();form.style.display=form.hidden?'none':'grid';status.textContent=next?'معاينة الهوية متاحة للنطاق العام فقط.':scopeUnavailable()?'نطاق الفروع المعتمد غير متاح؛ حدّث المؤشرات.':'تغير النطاق؛ أعد إدخال البيانات.';}
   panel.ff360StructuralScopeReset=resetScope;
-  form.append(list,add,submit);appendRow();form.hidden=Boolean(scopeNow);form.style.display=scopeNow?'none':'grid';if(scopeNow)status.textContent='معاينة الهوية متاحة للنطاق العام فقط.';
+  form.append(list,add,submit);appendRow();form.hidden=Boolean(scopeNow)||scopeUnavailable();form.style.display=form.hidden?'none':'grid';if(scopeNow)status.textContent='معاينة الهوية متاحة للنطاق العام فقط.';else if(scopeUnavailable())status.textContent='نطاق الفروع المعتمد غير متاح؛ حدّث المؤشرات.';
   form.oninput=()=>{clear();status.textContent='البيانات غير مُعاينة.';};
   function payload(){
    const items=[...list.children].map(row=>({code:row.querySelector('[name=code]').value,name:row.querySelector('[name=name]').value,[classification]:row.querySelector('select').value}));
-   if(items.length<1||items.length>100||new Set(items.map(x=>x.code)).size!==items.length||items.some(x=>!/^[A-Z0-9][A-Z0-9._-]{1,59}$/.test(x.code)||(domain==='gl'&&x.code.length>40)||!x.name||x.name!==x.name.trim()||Array.from(x.name).length>150||/[\u0000-\u001f\u007f-\u009f]/.test(x.name)||!Object.hasOwn(labels,x[classification])))throw Error('input');
+   if(items.length<1||items.length>100||new Set(items.map(x=>x.code)).size!==items.length||items.some(x=>!/^[A-Z0-9][A-Z0-9._-]{1,59}$/.test(x.code)||(domain==='gl'&&x.code.length>40)||!x.name||x.name!==x.name.trim()||Array.from(x.name).length>150||/[\u0000-\u001f\u007f-\u009f]/.test(x.name)||scopeUnavailable()||!Object.hasOwn(labels(),x[classification])))throw Error('input');
    const p={action:'structural_master_preview',domain,items};if(new TextEncoder().encode(JSON.stringify(items)).length>30000)throw Error('size');return p;
   }
   const states={not_registered:'غير مسجل',identity_conflict:'تعارض هوية',inactive_match:'هوية مطابقة غير نشطة',active_match_review_only:'هوية نشطة مطابقة — للمراجعة'};
   form.onsubmit=async e=>{e.preventDefault();resetScope();if(busy||!alive()||scopeValue())return;clear();let p;try{p=payload()}catch{status.textContent='راجع الرموز والأسماء والتصنيف والتكرار.';return;}
-   const ticket=++generation,connection=client,fingerprint=JSON.stringify(p);lock(true);status.textContent='جاري المعاينة…';
-   const current=()=>alive()&&generation===ticket&&client===connection&&!scopeValue();
+   const ticket=++generation,connection=client,fingerprint=JSON.stringify(p),requestSig=scopeSig;lock(true);status.textContent='جاري المعاينة…';
+   const current=()=>alive()&&generation===ticket&&client===connection&&!scopeValue()&&scopeSignature()===requestSig&&!scopeUnavailable();
    try{
     const {data:s,error}=await connection.auth.getSession();const token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
     const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(p),cache:'no-store',redirect:'error'});
     const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||JSON.stringify(payload())!==fingerprint)throw Error('session');
     const r=v?.result;
     if(!response.ok||v?.ok!==true||!r||r.mode!=='structural_master_preview_only'||r.domain!==domain||r.architecture_decision!==(domain==='gl'?42:39)||r.registration_allowed!==false||r.activation_allowed!==false||r.posting_allowed!==false||r.requires_operating_approval!==true||r.count!==p.items.length||!Array.isArray(r.rows)||r.rows.length!==p.items.length||!r.rows.every((x,i)=>x&&x.code===p.items[i].code&&x.name===p.items[i].name&&x.proposal_approved===false&&Object.hasOwn(states,x.operating_status)&&x[classification]===p.items[i][classification]&&(domain==='gl'||x.warehouse_kind===(x.scope_code==='central'?'central':'branch'))))throw Error('contract');
-    for(const x of r.rows)result.append(create('p','ff360-muted',x.code+' · '+x.name+' · '+labels[x[classification]]+' · '+states[x.operating_status]));
+    for(const x of r.rows)result.append(create('p','ff360-muted',x.code+' · '+x.name+' · '+labels()[x[classification]]+' · '+states[x.operating_status]));
     result.append(create('p','','لم تُسجّل أو تُعتمد أي هوية، ولم يُرحّل أي رصيد.'));result.dataset.status='review_only';result.hidden=false;status.textContent='تمت المعاينة.';
    }catch{if(current()){clear();status.textContent='تعذر التحقق من المعاينة؛ تحقق من الجلسة والاتصال.';}}
    finally{if(alive()&&generation===ticket){lock(false);resetScope();}}
@@ -4570,7 +4573,9 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  if(m[0]==='accounting'||m[0]==='inventory'){
   const domain=m[0]==='accounting'?'gl':'inventory',panel=create('section','ff360-module');panel.dataset.ff360OpeningPreview=domain;
   const owner=actor,epoch=navEpoch,moduleKey=m[0],scopeValue=()=>$x('ffx-branch')?.value||null;
-  let scopeNow=scopeValue(),generation=0,busy=false;
+  const openingScope=()=>centerRead()?.branch_scope||null;
+  const scopeSignature=()=>JSON.stringify(openingScope());
+  let scopeNow=scopeValue(),scopeSig=scopeSignature(),generation=0,busy=false;
   const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule===moduleKey;
   const form=create('form');form.style.cssText='display:grid;gap:8px;min-width:0';
   const field=(tag,name,label,max)=>{const wrap=create('label','',label),el=create(tag);el.name=name;el.required=true;if(max)el.maxLength=max;el.style.cssText='display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box';wrap.append(el);form.append(wrap);return el};
@@ -4584,12 +4589,12 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   const submit=create('button','ff360-btn','معاينة دون ترحيل');submit.type='submit';form.append(submit);
   const controls=[scope,day,evidence,format,rows,submit,...(ref?[ref]:[])];
   const clear=()=>{result.replaceChildren();result.hidden=true;delete result.dataset.status};
-  function options(){scope.replaceChildren(new Option('اختر النطاق',''));const selected=scopeNow?branchCode(scopeNow):null;for(const [code,label] of [['cairo','القاهرة'],['sam_mall','سام مول'],['khamseen','الخمسين']])if(!scopeNow||selected===code)scope.add(new Option(label,code));if(domain==='inventory'&&!scopeNow)scope.add(new Option('المخزن المركزي','central'));if(scopeNow&&selected&&scope.options.length===2)scope.value=selected;}
+  function options(){scope.replaceChildren(new Option('اختر النطاق',''));const bs=openingScope();if(!bs)return;for(const b of bs)if((!scopeNow||scopeNow===b.branch_id)&&b.branch_code!=='central')scope.add(new Option(branchName(b.branch_id),b.branch_code));if(domain==='inventory'&&!scopeNow)scope.add(new Option('المخزن المركزي','central'));if(scopeNow&&scope.options.length===2)scope.value=scope.options[1].value;}
   const jsonPlaceholder=rows.placeholder,tableHeader=domain==='gl'?'account_code,debit,credit':'warehouse_code,material_code,base_unit,quantity,source_ref';
   function updateFormat(){rows.placeholder=format.value==='json'?jsonPlaceholder:tableHeader.replaceAll(',',format.value==='tsv'?'\t':',');}
   format.onchange=()=>{rows.value='';updateFormat();clear();status.textContent='تغيرت صيغة الإدخال؛ الصق السطور مع رأس الأعمدة المطابق. لا يتم إرسال البيانات تلقائيًا.';};
-  function resetScope(){const next=scopeValue();if(next===scopeNow)return;scopeNow=next;generation++;busy=false;form.reset();options();updateFormat();for(const el of controls)el.disabled=false;clear();status.textContent='تغير نطاق الفرع؛ أعد إدخال بيانات المعاينة.';}
-  options();panel.ff360OpeningScopeReset=resetScope;
+  function resetScope(){const next=scopeValue(),sig=scopeSignature();if(next===scopeNow&&sig===scopeSig)return;scopeNow=next;scopeSig=sig;generation++;busy=false;form.reset();options();updateFormat();for(const el of controls)el.disabled=!openingScope();clear();status.textContent=openingScope()?'تغير نطاق الفرع؛ أعد إدخال بيانات المعاينة.':'نطاق الفروع المعتمد غير متاح؛ حدّث المؤشرات.';}
+  options();if(!openingScope()){for(const el of controls)el.disabled=true;status.textContent='نطاق الفروع المعتمد غير متاح؛ حدّث المؤشرات.';}panel.ff360OpeningScopeReset=resetScope;
   form.oninput=()=>{clear();status.textContent='البيانات غير مُعاينة.'};
   function parseOpeningTable(raw,domain,format){
    if(typeof raw!=='string'||raw.length>30000||!['gl','inventory'].includes(domain)||!['csv','tsv'].includes(format))throw Error('input');
@@ -4621,7 +4626,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
     }));
    });
   }
-  function payload(){const allowed=['cairo','sam_mall','khamseen',...(domain==='inventory'&&!scopeNow?['central']:[])];if(!allowed.includes(scope.value)||scopeNow&&scope.value!==branchCode(scopeNow)||!/^\d{4}-\d{2}-\d{2}$/.test(day.value)||evidence.value.trim().length<5||ref&&!ref.value.trim())throw Error('input');
+  function payload(){const bs=openingScope(),allowed=bs?[...bs.filter(b=>!scopeNow||b.branch_id===scopeNow).map(b=>b.branch_code).filter(c=>c!=='central'),...(domain==='inventory'&&!scopeNow?['central']:[])]:[];if(!allowed.includes(scope.value)||!/^\d{4}-\d{2}-\d{2}$/.test(day.value)||evidence.value.trim().length<5||ref&&!ref.value.trim())throw Error('input');
    const rawJson=format.value==='json'?rows.value:JSON.stringify(parseOpeningTable(rows.value,domain,format.value));
    const lines=JSON.parse(rawJson);if(!Array.isArray(lines)||lines.length<(domain==='gl'?2:1)||lines.length>100)throw Error('input');
    // Compare each numeric lexeme before serialization; reject exponent/rounded values.
@@ -4638,8 +4643,8 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   }
   const reasons={invalid_envelope:'صيغة البيانات غير صحيحة',invalid_line_count:'عدد السطور غير مسموح',invalid_business_date:'تاريخ غير صالح',invalid_manual_ref:'مرجع القيد غير صالح',missing_evidence_reference:'مرجع المستند مطلوب',unknown_operating_branch:'الفرع غير معروف',invalid_line_shape:'بيانات السطر غير صحيحة',duplicate_account_code:'تكرار الحساب',invalid_line_amount:'مبلغ غير صالح',unbalanced_journal:'القيد غير متوازن',approved_active_accounts_missing:'حسابات نشطة معتمدة غير متوفرة',manual_reference_already_used:'مرجع القيد مستخدم مسبقًا',invalid_quantity_or_unit:'كمية أو وحدة غير صالحة',invalid_source_ref:'مرجع الحركة غير صالح أو محجوز',duplicate_warehouse_material:'تكرار مادة في مخزن',duplicate_source_ref:'تكرار مرجع الحركة',active_warehouse_missing:'المخزن النشط غير موجود',warehouse_outside_scope:'المخزن خارج النطاق',active_material_missing:'المادة النشطة غير موجودة',base_unit_mismatch:'وحدة القياس غير مطابقة',opening_already_recorded:'رصيد افتتاحي مسجل',source_ref_already_used:'مرجع الحركة مستخدم',cutoff_requires_reconciliation:'التاريخ يحتاج إلى مطابقة'};
   form.onsubmit=async e=>{e.preventDefault();resetScope();if(busy||!alive())return;clear();let p;try{p=payload()}catch{status.textContent='راجع النطاق والتاريخ والمراجع وصيغة السطور والأرقام.';return}
-   busy=true;const ticket=++generation,requestScope=scopeNow;for(const el of controls)el.disabled=true;status.textContent='جاري المعاينة…';
-   const current=()=>alive()&&generation===ticket&&scopeValue()===requestScope;
+   busy=true;const ticket=++generation,requestScope=scopeNow,requestSig=scopeSig;for(const el of controls)el.disabled=true;status.textContent='جاري المعاينة…';
+   const current=()=>alive()&&generation===ticket&&scopeValue()===requestScope&&scopeSignature()===requestSig&&Boolean(openingScope());
    try{const {data:s,error}=await client.auth.getSession();const token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
     const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify({action:'opening_preview',domain,payload:p}),cache:'no-store',redirect:'error'});
     const v=await response.json(),again=await client.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('session');
@@ -4649,7 +4654,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
     if(domain==='gl'&&r.status!=='invalid'&&Number.isFinite(r.debit_total)&&Number.isFinite(r.credit_total))result.append(create('p','','إجمالي المدين: '+r.debit_total.toFixed(2)+' · إجمالي الدائن: '+r.credit_total.toFixed(2)));
     result.append(create('p','ff360-muted','لم يتم ترحيل أو اعتماد أي رصيد.'));result.hidden=false;status.textContent='تمت المعاينة.';
    }catch{if(current()){clear();status.textContent='تعذر التحقق من المعاينة؛ تحقق من الجلسة والاتصال.';}}
-   finally{if(alive()&&generation===ticket){busy=false;for(const el of controls)el.disabled=false;resetScope();}}
+   finally{if(alive()&&generation===ticket){busy=false;for(const el of controls)el.disabled=!openingScope();resetScope();}}
   };
   panel.append(create('h2','','معاينة الأرصدة الافتتاحية'),create('p','ff360-muted',domain==='gl'?'أدخل رموز الحسابات ومبالغ المدين والدائن المعتمدة. لا يُنشأ قيد.':'أدخل رموز المخزن والمادة ووحدة الأساس والكمية والمرجع. لا تُنشأ حركة أو قيمة مخزنية.'),form,status,result);body.append(panel);
  }
