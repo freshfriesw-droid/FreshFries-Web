@@ -267,6 +267,8 @@ function excelBlob(rows){
  const end=header(22);end.u32(0,0x06054b50);end.u16(8,files.length);end.u16(10,files.length);end.u32(12,centralSize);end.u32(16,offset);
  return new Blob([...local,...central,end.buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
+// Pure shared workbook renderer. Callers must supply already authorized rows; no data access.
+window.ff360ReportWorkbook=excelBlob;
 async function exportTable(format){
  if(!result||!selected().length||!identity.startsWith(me()+':'))return;
  const uid=me(),tag=identity,revision=pdfRevision;
