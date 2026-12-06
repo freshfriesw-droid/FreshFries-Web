@@ -246,6 +246,19 @@ with sync_playwright() as pw:
   batch.locator('[data-material-batch-code=FF-MAT-001]').select_option('raw');batch.locator('[data-material-batch-code=FF-MAT-008]').select_option('packaging')
   batch.get_by_role('button',name='معاينة المجموعة دون تفعيل').click();batch.locator('[data-ff360-material-batch-result][data-count="2"]').wait_for()
   ck(f'{w} batch exact two selected references',p.evaluate("()=>__batchRequest.items.length===2&&__batchRequest.items[1].code==='FF-MAT-008'&&__batchRequest.items[1].proposed_kind==='packaging'"))
+  csvbtn=batch.get_by_role('button',name='تصدير كشف المواد CSV');xlbtn=batch.get_by_role('button',name='تصدير كشف المواد Excel (.xlsx)')
+  ck(f'{w} reviewed batch exports enabled',csvbtn.is_enabled() and xlbtn.is_enabled())
+  with p.expect_download() as material_csv: csvbtn.click()
+  import csv as material_csv_reader
+  with open(material_csv.value.path(),encoding='utf-8-sig',newline='') as f: material_rows=list(material_csv_reader.reader(f))
+  ck(f'{w} material export source and measured conversion preserved',len(material_rows)==3 and all(len(row)==16 for row in material_rows) and material_rows[1][11]=='20' and material_rows[2][11]=='' and material_rows[2][10]=='عدد فعلي' and material_rows[1][13]=='a'*64 and 'لا تسجيل' in material_rows[2][15])
+  with p.expect_download() as material_xlsx: xlbtn.click()
+  import zipfile as material_zip
+  with material_zip.ZipFile(material_xlsx.value.path()) as z: material_xml=z.read('xl/worksheets/sheet1.xml').decode()
+  ck(f'{w} material XLSX exact source references', 'FF-MAT-001' in material_xml and 'FF-MAT-008' in material_xml and 'a'*64 in material_xml and '<f>' not in material_xml)
+  batch.locator('[data-material-batch-code=FF-MAT-008]').select_option('semi_finished');ck(f'{w} changed selection invalidates material exports',csvbtn.is_disabled() and xlbtn.is_disabled())
+  batch.locator('[data-material-batch-code=FF-MAT-008]').select_option('packaging');batch.get_by_role('button',name='معاينة المجموعة دون تفعيل').click();batch.locator('[data-ff360-material-batch-result][data-count="2"]').wait_for()
+
   p.evaluate("()=>{__batchMode='duplicate'}");batch.get_by_role('button',name='معاينة المجموعة دون تفعيل').click();batch.get_by_role('status').filter(has_text='تعذر التحقق').wait_for();ck(f'{w} duplicate batch response rejected',batch.locator('[data-ff360-material-batch-result]').is_hidden())
   bad=envelope();bad['institutional_development']['material_reference_preview']['snapshot']['cards'][1]['units'][0]['factor']=8;setval(bad);ck(f'{w} invalid measured reference rejected',cards.count()==0 and mc.count()==0 and ic.count()==15)
   bad=envelope();bad['institutional_development']['material_reference_preview']['snapshot']['approved']=99;setval(bad);ck(f'{w} contradictory material reference counts rejected',cards.count()==0)
