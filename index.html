@@ -566,7 +566,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="sectionbar"><h2>📋 مركز التجربة الشاملة</h2><div class="flex"><button id="ff47Reload" type="button" class="outline">تحديث النتائج</button><button id="ff47Close" type="button" class="outline">إغلاق</button></div></div>
  <p class="muted">مخصص للمدير العام على <b>قاعدة التطوير فقط</b>. جهزنا سيناريوهات كل أقسام Fresh Fries في جولة واحدة؛ نسجل نتيجة كل سيناريو عندما نبدأ التجربة النهائية، ولا نحتاج إلى تجربتها الآن. لا تسجل أرقام العملاء أو كلمات المرور في الملاحظات.</p>
  <div class="ff47-tools">
-  <label>رقم النسخة<input id="ff47Version" type="text" maxlength="40" value="v38.36.1-rc1" autocomplete="off"></label>
+  <label>رقم النسخة<input id="ff47Version" type="text" maxlength="40" placeholder="الإصدار المختبر أو SHA" autocomplete="off"></label>
   <label>عنوان الجولة<input id="ff47Title" type="text" maxlength="120" value="التجربة الشاملة قبل الإطلاق" autocomplete="off"></label>
   <button id="ff47Create" type="button" class="primary">إنشاء جولة اختبار</button>
  </div>
@@ -577,6 +577,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
   <button id="ff47Reopen" type="button" class="outline hidden">إعادة فتح الجولة</button>
  </div>
  <div id="ff47Status" role="status" aria-live="polite" class="muted">ابدأ بإنشاء جولة أو اختيار جولة محفوظة عندما يحين موعد التجربة الشاملة.</div>
+ <div id="ff47CatalogCoverage" class="muted" role="status" aria-live="polite"></div>
  <div id="ff47Stats" class="ff47-stats"></div>
  <div class="ff47-progress" aria-label="نسبة السيناريوهات الناجحة"><div id="ff47Progress" style="width:0%"></div></div>
  <div class="ff47-tools">
@@ -2370,7 +2371,7 @@ const ff46PrevReset=resetUI;resetUI=function(){ff46PrevReset();ff46Reset();};
 
 
 // v38.17 — manager-only integrated QA runs. Testing is deferred until the final stage.
-let ff47Runs=[],ff47Detail=null,ff47Busy=false;
+let ff47Runs=[],ff47Detail=null,ff47Busy=false,ff47Epoch=0,ff47DetailRequest=0;
 const ff47Labels={not_tested:'لم يُختبر',passed:'نجح',failed:'فشل',blocked:'متعطل'};
 const ff47RunLabels={draft:'مسودة',in_progress:'قيد الاختبار',completed:'مكتملة'};
 function ff47Nav(){
@@ -2379,7 +2380,8 @@ function ff47Nav(){
  if(!ok)$('ff47QAPanel').classList.add('hidden');
 }
 function ff47Reset(){
- ff47Runs=[];ff47Detail=null;ff47Busy=false;
+ ff47Epoch++;ff47DetailRequest++;ff47Runs=[];ff47Detail=null;ff47Busy=false;
+ $('ff47CatalogCoverage').textContent='';$('ff47Version').value='';
  $('ff47QABtn').classList.add('hidden');$('ff47QAPanel').classList.add('hidden');
  $('ff47Runs').innerHTML='<option value="">اختر جولة</option>';
  $('ff47Status').textContent='ابدأ بإنشاء جولة أو اختيار جولة محفوظة عندما يحين موعد التجربة الشاملة.';
@@ -2393,7 +2395,9 @@ function ff47CsvCell(x){
 }
 async function ff47LoadRuns(preferred){
  if(data?.role!=='manager')return;
+ const epoch=ff47Epoch;
  const rows=await rpc('ff47_test_runs_list');
+ if(epoch!==ff47Epoch||data?.role!=='manager')return;
  if(!Array.isArray(rows))throw Error('قائمة جولات الاختبار غير صالحة');
  ff47Runs=rows;
  const select=$('ff47Runs'),current=preferred||select.value;
@@ -2403,14 +2407,18 @@ async function ff47LoadRuns(preferred){
  else{ff47Detail=null;ff47Render();}
 }
 async function ff47LoadDetail(id){
- if(!id){ff47Detail=null;ff47Render();return;}
+ const epoch=ff47Epoch,request=++ff47DetailRequest;
+ ff47Detail=null;ff47Render();
+ if(!id||data?.role!=='manager')return;
  const r=await rpc('ff47_test_run_detail',{p_run:id});
+ if(epoch!==ff47Epoch||request!==ff47DetailRequest||data?.role!=='manager')return;
  if(!r?.run?.id||!Array.isArray(r.cases)||!r.summary)throw Error('تفاصيل الجولة غير مكتملة');
  ff47Detail=r;ff47Render();
 }
 function ff47Render(){
  const d=ff47Detail;
  if(!d){
+  $('ff47CatalogCoverage').textContent='';
   $('ff47Status').textContent='لم تبدأ جولة اختبار بعد. أنشئ جولة عندما نصل للتجربة النهائية.';
   $('ff47Cases').innerHTML='';$('ff47History').innerHTML='';$('ff47Stats').innerHTML='';$('ff47Category').innerHTML='<option value="">كل الأقسام</option>';
   $('ff47Progress').style.width='0%';$('ff47Export').disabled=true;$('ff47Finish').disabled=true;$('ff47Reopen').classList.add('hidden');return;
@@ -2422,7 +2430,11 @@ function ff47Render(){
  $('ff47Stats').innerHTML=stats.map(([l,v])=>`<div class="ff47-stat"><span class="muted">${esc(l)}</span><b>${esc(v)}</b></div>`).join('');
  $('ff47Progress').style.width=(total?Math.min(100,100*passed/total):0)+'%';
  $('ff47Export').disabled=false;
- $('ff47Finish').disabled=done||total===0||passed!==total;
+ const cov=d.catalog_coverage;
+ const known=!!cov&&['active','missing','changed','retired'].every(k=>Number.isSafeInteger(cov[k])&&cov[k]>=0);
+ const current=known&&cov.active>0&&cov.missing===0&&cov.changed===0&&cov.retired===0&&total===cov.active;
+ $('ff47CatalogCoverage').textContent=known?`تغطية الكتالوج الحالي: ${total} في الجولة / ${cov.active} نشط · ناقص: ${cov.missing} · تغير تعريفه: ${cov.changed} · مؤرشف: ${cov.retired}. ${current?'مطابق للكتالوج الحالي؛ لا يعني القبول أو الإطلاق.':'الجولة تاريخية أو غير مطابقة؛ أنشئ جولة جديدة للإصدار المطلوب دون تعديل التاريخ.'}`:'تعذر التحقق من تطابق كتالوج القبول؛ لا يمكن إكمال الجولة.';
+ $('ff47Finish').disabled=done||total===0||passed!==total||!current;
  $('ff47Reopen').classList.toggle('hidden',!done);
  const oldCat=$('ff47Category').value;
  const cats=[...new Set(d.cases.map(x=>x.category))];
@@ -2467,7 +2479,7 @@ async function ff47Create(){
  catch(e){toast('تعذر إنشاء الجولة: '+e.message)}finally{ff47Busy=false;$('ff47Create').disabled=false}
 }
 async function ff47Save(key,btn){
- if(ff47Busy||!ff47Detail||ff47Detail.run.state==='completed')return;
+ if(ff47Busy||!ff47Detail||data?.role!=='manager'||ff47Detail.run.state==='completed')return;
  const state=$('ff47State_'+key)?.value,notes=$('ff47Notes_'+key)?.value.trim()||'';
  if(['failed','blocked'].includes(state)&&!notes)return toast('اكتب سبب الفشل أو التعطيل');
  ff47Busy=true;btn.disabled=true;
@@ -2478,7 +2490,7 @@ async function ff47Save(key,btn){
  }catch(e){toast('تعذر حفظ الاختبار: '+e.message)}finally{ff47Busy=false;if(document.contains(btn))btn.disabled=false}
 }
 async function ff47ChangeRunState(state){
- if(ff47Busy||!ff47Detail||data?.role!=='manager')return;
+ if(ff47Busy||!ff47Detail||data?.role!=='manager'||(state==='completed'&&$('ff47Finish').disabled))return;
  if(!confirm(state==='completed'?'جميع الاختبارات ناجحة؟ سيُقفل تعديل النتائج حتى إعادة فتح الجولة.':'إعادة فتح الجولة المكتملة للتصحيح؟'))return;
  ff47Busy=true;
  try{const runId=ff47Detail.run.id;await rpc('ff47_test_run_set_state',{p_run:runId,p_state:state});await ff47LoadRuns(runId);toast('تم تحديث حالة جولة الاختبار');}
@@ -4175,12 +4187,28 @@ function readHrMonthReview(v){
  const sync=readReferenceSync(v);if(sync&&sync.employee.content_integrity!==r.reference_integrity)return null;
  return r;
 }
+const HR_CALENDAR_PARTITION_FIELDS=[['prior_expected','مراجعات الأيام المنقضية المطلوبة'],['prior_reviewed','مراجعات الأيام المنقضية المسجلة'],['prior_unreviewed','مراجعات الأيام المنقضية المتبقية'],['today_expected','مراجعات اليوم الجاري المطلوبة'],['today_reviewed','مراجعات اليوم الجاري المسجلة'],['today_unreviewed','مراجعات اليوم الجاري المتبقية'],['future_expected','مراجعات الأيام المستقبلية المتوقعة'],['future_reviewed','مراجعات الأيام المستقبلية المسجلة'],['future_unreviewed','مراجعات الأيام المستقبلية غير المسجلة']];
+function readHrCalendarPartition(r){
+ const q=r?.calendar_partition;if(!q||q.schema_version!==1||q.business_day!==r.business_day||!dayKey(q.business_day)||!HR_CALENDAR_PARTITION_FIELDS.every(([k])=>safeCount(q[k])))return null;
+ const day=Number(q.business_day.slice(8)),staff=r.eligible_staff;
+ if(!Number.isSafeInteger(day)||day<1||day>r.calendar_days||q.prior_expected!==staff*(day-1)||q.today_expected!==staff||q.future_expected!==staff*(r.calendar_days-day))return null;
+ for(const part of ['prior','today','future'])if(q[part+'_reviewed']+q[part+'_unreviewed']!==q[part+'_expected'])return null;
+ return q.prior_reviewed+q.today_reviewed+q.future_reviewed===r.reviewed_days&&q.prior_unreviewed+q.today_unreviewed+q.future_unreviewed===r.unreviewed_days?q:null;
+}
+function appendHrCalendarPartition(section,r){
+ const part=create('section','');part.dataset.ff360HrCalendarPartition='';part.append(create('h4','','مراجعة الحضور حسب الأيام المنقضية والجارية والمستقبلية'));
+ const q=readHrCalendarPartition(r);if(!q){const p=create('p','ff360-muted','تفصيل المراجعات حتى اليوم غير متاح أو غير متسق؛ لا يستنتج منه غياب.');p.setAttribute('role','status');part.append(p);section.append(part);return;}
+ part.append(create('p','ff360-muted','اليوم التشغيلي: '+q.business_day+' · الأيام المنقضية لا تشمل اليوم الجاري.'));
+ const grid=create('div','ff360-kpis');for(const [k,label] of HR_CALENDAR_PARTITION_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(q[k]));value.dataset.ff360HrCalendarCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
+ part.append(grid,create('p','ff360-muted','الأيام المستقبلية غير مطالَب بمراجعتها الآن. عدم وجود مراجعة ليس غيابًا ولا اعتماد راتب أو صرف. القياس للموظفين المؤهلين في اللقطة الحالية فقط.'));section.append(part);
+}
 function appendHrMonthReview(root,v){
  const section=create('section','');section.dataset.ff360HrMonthReview='';section.append(create('h3','','رقابة اكتمال مراجعات الشهر'));
  const r=readHrMonthReview(v);if(!r){const p=create('p','ff360-muted',v?.branch_id?'مؤشرات مراجعة الشهر متاحة للنطاق العام فقط.':'مراجعة الشهر غير متاحة أو غير متسقة؛ لا تعني غياب الموظفين.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
  const caption=create('p','ff360-muted','الشهر: '+r.month.slice(0,7)+' · '+REF_SYNC_CONTENT[r.reference_integrity]);caption.dataset.ff360HrMonthIntegrity='';section.append(caption);
  const grid=create('div','ff360-kpis');for(const [k,label] of HR_MONTH_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',r[k]===null?'—':String(r[k]));value.dataset.ff360HrMonthCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(grid,create('p','ff360-muted','المصدر: مراجعات الأيام الحالية والهويات الوظيفية المتحققة للموظفين النشطين غير الموصلين في الفروع التشغيلية فقط. الفترة كامل الشهر التقويمي الجاري وتشمل الأيام المستقبلية. عدم المراجعة لا يعني الغياب؛ وجود مرجع راتب ليس اعتمادًا للحضور أو الراتب أو الصرف. لا تعرض مبالغ أو أسماء أو معرفات.'));
+ appendHrCalendarPartition(section,r);
  root.append(section);
 }
 const STOCK_LIMIT_REVIEW_FIELDS=[['pairs','أزواج المادة والمخزن المسجلة'],['configured','أزواج لها حدود مسجلة'],['not_configured','دون حدود محددة'],['opening_required','تحتاج رصيدًا افتتاحيًا'],['below_minimum','أقل من الحد الأدنى'],['above_maximum','أعلى من الحد الأقصى'],['within_limits','ضمن الحدود'],['review_required','تحتاج مراجعة المرجع أو الرصيد']];
@@ -4273,7 +4301,7 @@ function institutionalReadinessCsv(v){
  const limitReview=readStockLimitReview(v);if(limitReview){for(const [k,label] of STOCK_LIMIT_REVIEW_FIELDS)rows.push(['رقابة الحدود',label,String(limitReview[k]),branch,'A08 / ff360_inventory_limit_review',stamp,'الأزواج التشغيلية ذات رصيد أو حدود مسجلة','تطوير فقط؛ لا إعادة طلب تلقائية']);}
  const lotReview=readPurchaseLotReview(v);if(lotReview){const period=lotReview.start+' — '+lotReview.end+' بتوقيت صنعاء',src='A08 / ff360_purchase_lot_review_recent',state='أدلة الاستلام فقط؛ لا استنتاج مخزون متبقٍ أو إجراء تلقائي';for(const [k,label] of PURCHASE_LOT_REVIEW_FIELDS)rows.push(['رقابة دفعات الاستلام',label,String(lotReview[k]),branch,src,stamp,period,state]);}
  const dayReview=readHrDayReview(v);if(dayReview){for(const [k,label] of HR_DAY_REVIEW_FIELDS)rows.push(['مراجعات الأيام',label,String(dayReview[k]),branch,'A08 / ff360_hr_day_review_rollup',stamp,'جميع مراجعات الأيام التطويرية المحفوظة','تطوير فقط؛ لا احتساب رواتب']);}
- const monthReview=readHrMonthReview(v);if(monthReview){const period=monthReview.month.slice(0,7)+' — كامل الشهر التقويمي بما فيه الأيام المستقبلية',src='A08 / ff360_hr_month_review_rollup',state='تطوير فقط؛ لا اعتماد حضور أو راتب أو صرف';for(const [k,label] of HR_MONTH_REVIEW_FIELDS)rows.push(['مراجعة الشهر',label,monthReview[k]===null?'غير متاح':String(monthReview[k]),branch,src,stamp,period,state]);rows.push(['مراجعة الشهر','مطابقة المرجع المحلي',REF_SYNC_CONTENT[monthReview.reference_integrity],branch,src,stamp,period,state]);}
+ const monthReview=readHrMonthReview(v);if(monthReview){const period=monthReview.month.slice(0,7)+' — كامل الشهر التقويمي بما فيه الأيام المستقبلية',src='A08 / ff360_hr_month_review_rollup',state='تطوير فقط؛ لا اعتماد حضور أو راتب أو صرف';for(const [k,label] of HR_MONTH_REVIEW_FIELDS)rows.push(['مراجعة الشهر',label,monthReview[k]===null?'غير متاح':String(monthReview[k]),branch,src,stamp,period,state]);rows.push(['مراجعة الشهر','مطابقة المرجع المحلي',REF_SYNC_CONTENT[monthReview.reference_integrity],branch,src,stamp,period,state]);const q=readHrCalendarPartition(monthReview);if(q)for(const [k,label] of HR_CALENDAR_PARTITION_FIELDS)rows.push(['مراجعة الأيام حسب الزمن',label,String(q[k]),branch,src,stamp,'اليوم التشغيلي '+q.business_day+'؛ المنقضي لا يشمل اليوم؛ المستقبل غير مطلوب الآن',state]);}
  const countReview=readStockCountReview(v);if(countReview){for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS)rows.push(['رقابة الجرد',label,String(countReview[k]),branch,'A08 / ff360_inventory_count_review',stamp,'جميع سجلات الجرد التطويرية المحفوظة','تطوير فقط؛ لا تسوية تلقائية']);}
  const reconciliation=readPosJournalReview(v);if(reconciliation){for(const [k,label] of POS_JOURNAL_COUNTS)rows.push(['مطابقة القيود',label,String(reconciliation[k]),branch,'A08 / ff360_pos_journal_review',new Date(v.financial_development.as_of).toISOString(),'جميع الأحداث التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}
  const sync=readReferenceSync(v);if(sync){const syncStamp=new Date(sync.as_of).toISOString(),src='A08 / ff360_reference_sync_health';for(const kind of ['supplier','employee']){const r=sync[kind],label=REF_SYNC_NAMES[kind],period='آخر لقطة مرجعية محفوظة';rows.push([label,'الحالة',REF_SYNC_STATUS[r.status],branch,src,syncStamp,period,'مراقبة داخلية فقط']);rows.push([label,'مطابقة المحتوى',REF_SYNC_CONTENT[r.content_integrity],branch,src,syncStamp,period,'مراقبة داخلية فقط']);for(const [k,title] of REF_SYNC_FIELDS)rows.push([label,title,String(r[k]),branch,src,syncStamp,period,'مراقبة داخلية فقط']);rows.push([label,'آخر نجاح UTC',r.last_success_at===null?'غير متاح':new Date(r.last_success_at).toISOString(),branch,src,syncStamp,period,'مراقبة داخلية فقط']);}for(const [k,label] of REF_SYNC_ATTEMPTS)rows.push(['محاولات المزامنة',label,String(sync.attempts[k]),branch,src,syncStamp,'آخر 24 ساعة من وقت القراءة','مراقبة داخلية فقط']);const q=readReferenceQueue(sync);if(q){const label='رقابة طابور المزامنة',period='المعلقات الحالية ونتائج آخر 24 ساعة';rows.push([label,'الحالة',REF_QUEUE_STATUS[q.status],branch,src,syncStamp,period,'مراقبة داخلية فقط']);for(const [k,title] of REF_QUEUE_FIELDS)rows.push([label,title,q[k]===null?'غير متاح':String(q[k]),branch,src,syncStamp,period,'مراقبة داخلية فقط']);}}
