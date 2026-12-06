@@ -588,6 +588,51 @@ with sync_playwright() as pw:
   p.evaluate("()=>{__linkedSaved=null;__linkedWriteMode='absent'}");lp.locator('#ff360LinkedRefresh').click();ls.locator('option').nth(1).wait_for(state='attached');ls.select_option('11111111-1111-1111-1111-111111111111');lv.click();p.wait_for_function("()=>!document.getElementById('ff360LinkedSave').disabled");sb.click();p.wait_for_function("()=>document.getElementById('ff360LinkedSaveStatus').dataset.status==='uncertain'");cb.click();p.wait_for_function("()=>document.getElementById('ff360LinkedSaveStatus').dataset.status==='retry'");p.evaluate("()=>__linkedWriteMode='valid'");sb.click();p.wait_for_function("()=>document.getElementById('ff360LinkedResult').dataset.status==='saved'");ck(f'{w} linked absent recovery allows same-id retry only',p.evaluate("()=>JSON.stringify(__linkedWrite.at(-1))===JSON.stringify(__linkedWrite.at(-3))"))
   setval(envelope('b2'),'b2');ck(f'{w} linked persisted result cleared on branch switch',lr.is_hidden() and ss.inner_text()=='' and sb.is_disabled())
   p.evaluate("()=>__linkedRestore()")
+  # F7 financial command UI: scope, closed gate, explicit consent, immutable recovery and all forms.
+  finids={'b1':'00000000-0000-4000-8000-000000000021','b2':'00000000-0000-4000-8000-000000000022','b3':'00000000-0000-4000-8000-000000000023'}
+  def finmap(v):
+   if isinstance(v,dict):return {k:finmap(x) for k,x in v.items()}
+   if isinstance(v,list):return [finmap(x) for x in v]
+   return finids.get(v,v) if isinstance(v,str) else v
+  p.evaluate("""m=>{window.__finOriginalBranches=data.branches.map(x=>({...x}));window.__finOriginalOptions=[...document.getElementById('ffx-branch').options].map(x=>[x.value,x.text]);data.branches=data.branches.map(x=>({...x,id:m[x.id]||x.id}));for(const x of document.getElementById('ffx-branch').options)x.value=m[x.value]||x.value;}""",finids)
+  setval(finmap(envelope()));fp=home.locator('#ff360FinancialWorkspace');fb=fp.locator('#ff360FinBranch');fa=fp.locator('#ff360FinAction');fs=fp.locator('#ff360FinStatus');fr=fp.locator('#ff360FinRefresh');fsubmit=fp.locator('#ff360FinSubmit');frecover=fp.locator('#ff360FinRecover');fretry=fp.locator('#ff360FinRetry');fc=fp.locator('#ff360FinConfirm')
+  p.evaluate("""()=>{const old=window.fetch;window.__finRestore=()=>window.fetch=old;window.__finMode='closed';window.__finWrites=[];window.__finSaved={};window.__finId=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.fetch=async(u,o)=>{if(!String(u).endsWith('/functions/v1/ff360-master-editor')||!o?.body)return old(u,o);const a=JSON.parse(o.body);if(a.action!=='financial_dev')return old(u,o);const id=__finId,gate=__finMode!=='closed',base={mode:'financial_development_only',branch_id:a.branch_id,command:a.command,gate_enabled:gate,commercial_activation:false,ledger_posting:__finMode==='unsafe',inventory_posting:false};let result;
+  if(a.command==='workspace'){const ws={desks:[],openings:[],shifts:[],drafts:[],invoices:[],collections:[]};if(gate)Object.assign(ws,{desks:[{desk_code:'qa_desk',cashier_id:id(2)}],openings:[{id:id(31),desk_code:'qa_desk',cashier_id:id(2),shift_reference:'QA opening',amount:'500'}],shifts:[{id:id(32),desk_code:'qa_desk',cashier_id:id(2),expected_cash:'1350'}],drafts:[{id:id(33),channel:'delivery',business_date:'2026-12-03',cashier_desk_code:null,total:'2300'}],invoices:[{id:id(34),channel:'delivery',total:'2300',remaining:'2300'}],collections:[{id:id(35),invoice_id:id(34),method:'cash',refundable:'1000'}]});if(__finMode==='hold')await new Promise(r=>window.__finRelease=r);result={...base,business_date:'2026-12-03',workspace:ws};}
+  else if(a.command==='lookup'){const k=a.payload.target+':'+a.payload.reference_id;result={...base,target:a.payload.target,reference_id:a.payload.reference_id,found:!!__finSaved[k],id:__finSaved[k]||null};}
+  else {__finWrites.push(a);const ref=a.payload.request_id||a.payload.opening_id,k=a.command+':'+ref;if(__finMode==='absent')throw Error('QA no commit');const saved=__finSaved[k]||id(100+__finWrites.length);__finSaved[k]=saved;if(__finMode==='lost')throw Error('QA committed response lost');result={...base,id:saved,request_id:a.payload.request_id||null,opening_id:a.payload.opening_id||null};}
+  return new Response(JSON.stringify({ok:true,result}),{status:200});};}""")
+  fb.select_option(finids['b1']);fr.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='closed'")
+  ck(f'{w} financial gate closed blocks all writes',fa.is_disabled() and fsubmit.is_disabled() and p.evaluate("()=>__finWrites.length===0"))
+  p.evaluate("()=>__finMode='unsafe'");fr.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='unavailable'");ck(f'{w} financial unsafe flags rejected',fa.is_disabled() and fsubmit.is_disabled())
+  p.evaluate("()=>__finMode='valid'");fr.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='ready'")
+  def finfield(k):return fp.locator('#ff360Fin_'+k)
+  def finfill(kind,values):
+   fa.select_option(kind)
+   for k,v in values.items():
+    x=finfield(k)
+    if x.evaluate("e=>e.tagName")== 'SELECT':x.select_option(v)
+    else:x.fill(v)
+  def finrefresh():
+   fr.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='ready'")
+  uid=lambda n:'00000000-0000-4000-8000-'+str(n).zfill(12)
+  finfill('invoice_issue',{'draft_id':uid(33),'shift_id':uid(32)})
+  ck(f'{w} financial explicit confirmation required',fsubmit.is_disabled());fc.check();ck(f'{w} financial explicit scoped invoice enabled',fsubmit.is_enabled())
+  p.evaluate("()=>__finMode='lost'");fsubmit.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='uncertain'")
+  ck(f'{w} financial lost response locks new commands and persists reference only',fsubmit.is_disabled() and fa.is_disabled() and frecover.is_enabled() and p.evaluate("()=>{const k=[...Array(sessionStorage.length)].map((_,i)=>sessionStorage.key(i)).find(x=>x.startsWith('ff360-financial-pending-v1:'));const a=JSON.parse(sessionStorage.getItem(k));return Object.keys(a).sort().join(',')==='digest,reference_id,target'&&a.reference_id===__finWrites[0].payload.request_id}"))
+  frecover.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='saved'");ck(f'{w} financial exact lookup recovers without second invoice',p.evaluate("()=>__finWrites.length===1") and fsubmit.is_disabled())
+  p.evaluate("()=>__finMode='valid'");finrefresh();finfill('collect',{'invoice_id':uid(34),'shift_id':uid(32),'method':'cash','amount':'1000','external_ref':''});fc.check()
+  p.evaluate("()=>__finMode='absent'");fsubmit.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='uncertain'");frecover.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='retry'")
+  ck(f'{w} financial absence allows exact retry only',fretry.is_enabled() and fsubmit.is_disabled());p.evaluate("()=>__finMode='valid'");fretry.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='saved'");ck(f'{w} financial retry immutable body',p.evaluate("()=>JSON.stringify(__finWrites.at(-1))===JSON.stringify(__finWrites.at(-2))"))
+  for kind,values in [
+   ('opening_prepare',{'desk':'0','shift_reference':'QA shift','amount':'500.25','evidence_ref':'QA evidence'}),
+   ('shift_open',{'opening_id':uid(31),'approval_ref':'QA approval'}),
+   ('refund',{'collection_id':uid(35),'shift_id':uid(32),'amount':'200','reason':'QA reason','approval_ref':'QA approval','external_ref':''}),
+   ('voucher',{'shift_id':uid(32),'direction':'out','purpose':'operating_expense','amount':'50','document_ref':'QA-DOC','reason':'QA reason','evidence_ref':'QA evidence','approval_ref':'QA approval'}),
+   ('shift_close',{'shift_id':uid(32),'amount':'1350','reason':''})]:
+   finrefresh();finfill(kind,values);fc.check();ck(f'{w} financial {kind} valid form',fsubmit.is_enabled());fsubmit.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='saved'");ck(f'{w} financial {kind} exact server action',p.evaluate("k=>__finWrites.at(-1).command===k&&Object.keys(__finWrites.at(-1)).sort().join(',')==='action,branch_id,command,payload'",kind))
+  ck(f'{w} financial no horizontal overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  p.evaluate("()=>{__finMode='hold';window.__finRelease=null}");fr.click();p.wait_for_function("()=>typeof __finRelease==='function'");setval(finmap(envelope('b2')),finids['b2']);p.evaluate("()=>__finRelease()");p.wait_for_timeout(150);ck(f'{w} financial stale response discarded after branch change',fa.is_disabled() and fsubmit.is_disabled() and fp.locator('#ff360FinSummary').inner_text()=='')
+  p.evaluate("""()=>{__finRestore();data.branches=__finOriginalBranches;const f=document.getElementById('ffx-branch');f.replaceChildren(...__finOriginalOptions.map(x=>new Option(x[1],x[0])));}""")
   setval(envelope());
   p.evaluate("()=>{data.role='customer_service';window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");p.wait_for_timeout(150);ck(f'{w} role change clears center',home.is_hidden() and home.locator('[data-ff360-live-metric]').count()==0);ck(f'{w} no unexpected JS errors',not errs)
   ck(f'{w} role change removes opening preview',home.locator('[data-ff360-opening-preview]').count()==0);ck(f'{w} role change removes manager POS preview',home.locator('#ff360ManagerPos').count()==0)

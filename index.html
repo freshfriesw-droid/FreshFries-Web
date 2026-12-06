@@ -4688,6 +4688,7 @@ function paintCenter(){
  home.querySelector('[data-ff360-structural-preview]')?.ff360StructuralScopeReset?.();
  home.querySelector('[data-ff360-manager-pos]')?.ff360ManagerPosScopeReset?.();
  home.querySelector('#ff360ManagerLinked')?.ff360LinkedScopeReset?.();
+ home.querySelector('#ff360FinancialWorkspace')?.ff360FinancialScopeReset?.();
  paintCenterSearch(v);
 }
 
@@ -4699,6 +4700,181 @@ function guard(){const id=identity();if(!id||actor!==id){sync();return false}ret
 function showHome(){if(!guard())return;view='home';currentModule=currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
 function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;view='module';currentModule=key;currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);}
 function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
+
+// F7: existing manager-only engine; no gate activation or commercial posting.
+const ff360FinancialPending=new Map();
+window.addEventListener('ff-luxe-session-reset',()=>ff360FinancialPending.clear());
+function appendManagerFinancialWorkspace(body){
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const text=(v,min,max)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+const money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(v);
+const positive=v=>money(v)&&/[1-9]/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const nullable=(v,fn)=>v===null||fn(v);
+const method=v=>['cash','wallet','bank'].includes(v);
+const channel=v=>['local','delivery','reservation'].includes(v);
+const approval=v=>text(v,5,300),reason=v=>text(v,5,500),ref=v=>text(v,1,160),desk=v=>text(v,1,100);
+const targets=['opening_prepare','shift_open','invoice_issue','collect','refund','voucher','shift_close'];
+const rules={
+ lookup:{target:v=>targets.includes(v),reference_id:uuid},
+ workspace:{},
+ opening_prepare:{request_id:uuid,desk_code:desk,cashier_id:uuid,business_date:day,shift_reference:v=>text(v,1,80),amount:money,evidence_ref:v=>text(v,1,300)},
+ shift_open:{opening_id:uuid,approval_ref:approval},
+ invoice_issue:{request_id:uuid,draft_id:uuid,shift_id:uuid},
+ collect:{request_id:uuid,invoice_id:uuid,shift_id:uuid,method,amount:positive,external_ref:v=>nullable(v,ref)},
+ refund:{request_id:uuid,collection_id:uuid,shift_id:uuid,amount:positive,reason,approval_ref:approval,external_ref:v=>nullable(v,ref)},
+ voucher:{request_id:uuid,shift_id:uuid,direction:v=>['in','out'].includes(v),purpose:v=>['custody_receipt','custody_return','operating_expense','owner_withdrawal','other_approved'].includes(v),amount:positive,document_ref:ref,reason,evidence_ref:approval,approval_ref:approval},
+ shift_close:{request_id:uuid,shift_id:uuid,amount:money,reason:v=>nullable(v,reason)}
+};
+const check=(v,r)=>exact(v,Object.keys(r))&&Object.entries(r).every(([k,f])=>f(v[k]));
+function validFinancialRequest(b){
+ if(!exact(b,['action','branch_id','command','payload'])||b.action!=='financial_dev'||!uuid(b.branch_id)||!Object.hasOwn(rules,b.command)||!check(b.payload,rules[b.command]))return false;
+ const p=b.payload;
+ if(b.command==='collect'&&(p.method==='cash'?p.external_ref!==null:p.external_ref===null))return false;
+ if(b.command==='voucher'&&!(p.purpose==='other_approved'||(p.purpose==='custody_receipt'?p.direction==='in':p.direction==='out')))return false;
+ return true;
+}
+const schemas={desks:{desk_code:desk,cashier_id:uuid},openings:{id:uuid,desk_code:desk,cashier_id:uuid,shift_reference:v=>text(v,1,80),amount:money},shifts:{id:uuid,desk_code:desk,cashier_id:uuid,expected_cash:money},drafts:{id:uuid,channel,business_date:day,cashier_desk_code:v=>nullable(v,desk),total:money},invoices:{id:uuid,channel,total:money,remaining:money},collections:{id:uuid,invoice_id:uuid,method,refundable:money}};
+const common=['mode','branch_id','command','gate_enabled','commercial_activation','ledger_posting','inventory_posting'];
+function validFinancialResult(r,b){
+ if(!validFinancialRequest(b)||!exact(r,[...common,...(b.command==='workspace'?['business_date','workspace']:b.command==='lookup'?['target','reference_id','found','id']:['id','request_id','opening_id'])])||r.mode!=='financial_development_only'||r.branch_id!==b.branch_id||r.command!==b.command||typeof r.gate_enabled!=='boolean'||['commercial_activation','ledger_posting','inventory_posting'].some(k=>r[k]!==false))return false;
+ if(b.command==='lookup')return r.gate_enabled&&r.target===b.payload.target&&r.reference_id===b.payload.reference_id&&typeof r.found==='boolean'&&(r.found?uuid(r.id):r.id===null);
+ if(b.command!=='workspace')return r.gate_enabled&&uuid(r.id)&&r.request_id===(b.payload.request_id??null)&&r.opening_id===(b.payload.opening_id??null);
+ if(!day(r.business_date)||!exact(r.workspace,Object.keys(schemas)))return false;
+ return Object.entries(schemas).every(([k,s])=>Array.isArray(r.workspace[k])&&r.workspace[k].length<=100&&(r.gate_enabled||r.workspace[k].length===0)&&r.workspace[k].every(x=>check(x,s)));
+}
+
+ const panel=create('section','ff360-module');panel.id='ff360FinancialWorkspace';panel.dir='rtl';
+ const owner=actor,epoch=navEpoch,module=currentModule;
+ const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule===module;
+ const input=(id,label,type='text')=>{const x=create('input');x.id=id;x.type=type;x.autocomplete='off';x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
+ const select=(id,label)=>{const x=create('select');x.id=id;x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
+ const labeled=(name,x)=>{const z=create('label','ff360-muted',name);z.style.cssText='display:block;min-width:0;overflow-wrap:anywhere';z.append(x);return z;};
+ const labels={opening_prepare:'اقتراح عهدة افتتاحية',shift_open:'اعتماد وفتح وردية تطويرية',invoice_issue:'إصدار فاتورة تطويرية من مسودة',collect:'إثبات دفعة تطويرية',refund:'مرتجع دفعة تطويرية',voucher:'سند قبض أو صرف تطويري',shift_close:'إقفال وردية تطويرية'};
+ const channels={local:'محلي',delivery:'توصيل',reservation:'حجز'};
+ const methods={cash:'نقدي',wallet:'محفظة',bank:'بنك'};
+ const branch=select('ff360FinBranch','فرع المعاملات التطويرية'),action=select('ff360FinAction','نوع العملية المالية');
+ const status=create('p','ff360-muted','حدد الفرع ثم اقرأ حالة البوابة من الخادم.');status.id='ff360FinStatus';status.setAttribute('role','status');status.style.overflowWrap='anywhere';
+ const summary=create('p','ff360-muted','');summary.id='ff360FinSummary';summary.style.overflowWrap='anywhere';
+ const form=create('div');form.id='ff360FinFields';form.hidden=true;
+ const confirm=input('ff360FinConfirm','تأكيد تنفيذ العملية التطويرية','checkbox');confirm.style.width='auto';const confirmation=labeled('أؤكد تنفيذ العملية في نطاق التطوير فقط، دون ترحيل محاسبي أو مخزني.',confirm);confirmation.hidden=true;
+ const refresh=btn('قراءة حالة البوابة والبيانات',()=>void load()),submit=btn('تنفيذ العملية التطويرية المحددة',()=>void execute()),recover=btn('التحقق من نتيجة المعرّف السابق',()=>void lookup()),retry=btn('إعادة المحاولة بالطلب نفسه',()=>void repeat());
+ refresh.id='ff360FinRefresh';submit.id='ff360FinSubmit';recover.id='ff360FinRecover';retry.id='ff360FinRetry';
+ let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={};
+ const ctx=()=>{const v=centerRead(),selected=branch.value,scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(selected)&&v.branch_scope.some(x=>x.branch_id===selected)&&(!scope||scope===selected)?{branch_id:selected,business_date:v.business_day}:null;};
+ const storageKey=c=>'ff360-financial-pending-v1:'+owner+':'+c.branch_id;
+ const memoryKey=c=>storageKey(c);
+ const short=x=>x.slice(-8);
+ const say=(value,state='')=>{status.textContent=value;if(state)status.dataset.status=state;else delete status.dataset.status;};
+ function readMarker(c){
+  storageBlocked=false;if(!c)return null;
+  try{const raw=sessionStorage.getItem(storageKey(c));if(raw===null)return null;const x=JSON.parse(raw);if(!exact(x,['target','reference_id','digest'])||!targets.includes(x.target)||!uuid(x.reference_id)||!(x.digest===null||typeof x.digest==='string'&&/^[a-f0-9]{64}$/.test(x.digest)))throw Error('marker');return x;}
+  catch{storageBlocked=true;return null;}
+ }
+ async function digest(b){if(!crypto.subtle)return null;const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)));return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');}
+ function requestId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
+ function resetWorkspace(){workspace=null;stamp=0;confirm.checked=false;fields={};form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
+ function loadScope(){
+  const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
+  const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
+  if(k!==scopeKey){scopeKey=k;generation++;busy=false;retryAllowed=false;resetWorkspace();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(branchName(b.branch_id),b.branch_id)));branch.value=scope&&bs.some(b=>b.branch_id===scope)?scope:'';marker=readMarker(ctx());say(marker?'توجد عملية سابقة غير مؤكدة. تحقق من المعرّف: '+marker.reference_id:'حدد الفرع ثم اقرأ حالة البوابة من الخادم.',marker?'uncertain':'');}
+  if(workspace&&Date.now()-stamp>60000&&!busy){resetWorkspace();say(marker?'انتهت صلاحية البيانات؛ تحقق من العملية السابقة.':'انتهت صلاحية القراءة؛ حدّث البيانات.',marker?'uncertain':'stale');}
+  controls();
+ }
+ panel.ff360FinancialScopeReset=loadScope;
+ branch.onchange=()=>{if(busy)return;generation++;retryAllowed=false;resetWorkspace();marker=readMarker(ctx());say(marker?'تحقق من العملية السابقة: '+marker.reference_id:'اقرأ حالة البوابة للفرع المحدد.',marker?'uncertain':'');controls();};
+ function option(x,value,label){x.append(new Option(label,value));}
+ function chooser(key,label,items,format,value=x=>x.id){const x=select('ff360Fin_'+key,label);x.append(new Option('اختر',''));for(const item of items)option(x,String(value(item)),format(item));fields[key]=x;form.append(labeled(label,x));return x;}
+ function valueField(key,label,max=300){const x=input('ff360Fin_'+key,label);x.maxLength=max;fields[key]=x;form.append(labeled(label,x));return x;}
+ function amountField(label='المبلغ بالريال اليمني'){const x=valueField('amount',label,19);x.inputMode='decimal';x.placeholder='0.00';return x;}
+ function selectField(key,label,items){return chooser(key,label,items.map(([id,name])=>({id,name})),x=>x.name);}
+ function shifts(){chooser('shift_id','الوردية المفتوحة',workspace.shifts,x=>x.desk_code+' · '+short(x.id)+' · المتوقع '+x.expected_cash+' ر.ي');}
+ function draw(){
+  fields={};form.replaceChildren();confirm.checked=false;
+  const a=action.value,w=workspace;
+  form.hidden=!w||!w.gate_enabled||!targets.includes(a);confirmation.hidden=form.hidden;
+  if(form.hidden)return controls();
+  if(a==='opening_prepare'){chooser('desk','نقطة الكاشير والموظف',w.desks,x=>x.desk_code+' · '+short(x.cashier_id),(_,i)=>i); // Use array index, not user-entered IDs.
+   fields.desk.replaceChildren(new Option('اختر',''),...w.desks.map((x,i)=>new Option(x.desk_code+' · '+short(x.cashier_id),String(i))));
+   valueField('shift_reference','مرجع الوردية',80);amountField('مبلغ العهدة المقترحة');valueField('evidence_ref','مرجع دليل العهدة');
+  }else if(a==='shift_open'){chooser('opening_id','اقتراح العهدة',w.openings,x=>x.desk_code+' · '+x.shift_reference+' · '+x.amount+' ر.ي · '+short(x.id));valueField('approval_ref','مرجع الاعتماد');}
+  else if(a==='invoice_issue'){chooser('draft_id','المسودة المحفوظة',w.drafts,x=>channels[x.channel]+' · '+x.total+' ر.ي · '+(x.cashier_desk_code||'إدارة')+' · '+short(x.id));shifts();}
+  else if(a==='collect'){chooser('invoice_id','الفاتورة',w.invoices,x=>channels[x.channel]+' · المتبقي '+x.remaining+' ر.ي · '+short(x.id));shifts();selectField('method','طريقة الدفع',Object.entries(methods));amountField();valueField('external_ref','مرجع التحويل (يترك فارغًا للنقدي)',160);}
+  else if(a==='refund'){chooser('collection_id','الدفعة الأصلية',w.collections,x=>methods[x.method]+' · المتاح للرد '+x.refundable+' ر.ي · '+short(x.id));shifts();amountField('مبلغ المرتجع');valueField('reason','سبب المرتجع',500);valueField('approval_ref','مرجع الاعتماد');valueField('external_ref','مرجع التحويل العكسي (فارغ للنقدي)',160);}
+  else if(a==='voucher'){shifts();selectField('direction','اتجاه السند',[['in','قبض'],['out','صرف']]);selectField('purpose','غرض السند',[['custody_receipt','استلام عهدة'],['custody_return','إرجاع عهدة'],['operating_expense','مصروف تشغيل'],['owner_withdrawal','سحب المالك'],['other_approved','غرض آخر معتمد']]);amountField();valueField('document_ref','مرجع المستند',160);valueField('reason','السبب',500);valueField('evidence_ref','مرجع الدليل');valueField('approval_ref','مرجع الاعتماد');}
+  else if(a==='shift_close'){shifts();amountField('النقد المعدود فعليًا في الاختبار');valueField('reason','سبب الفرق إن وجد',500);}
+  for(const x of Object.values(fields)){x.oninput=x.onchange=()=>{confirm.checked=false;controls();};}
+  controls();
+ }
+ function build(rid){
+  const c=ctx(),a=action.value,w=workspace;if(!c||!w?.gate_enabled||!targets.includes(a))return null;
+  const val=k=>fields[k]?.value?.trim()||'',nullable=k=>val(k)||null;let p;
+  if(a==='opening_prepare'){const x=val('desk')!==''?w.desks[Number(val('desk'))]:null;if(!x)return null;p={request_id:rid,desk_code:x.desk_code,cashier_id:x.cashier_id,business_date:w.business_date||c.business_date,shift_reference:val('shift_reference'),amount:val('amount'),evidence_ref:val('evidence_ref')};}
+  else if(a==='shift_open')p={opening_id:val('opening_id'),approval_ref:val('approval_ref')};
+  else if(a==='invoice_issue')p={request_id:rid,draft_id:val('draft_id'),shift_id:val('shift_id')};
+  else if(a==='collect')p={request_id:rid,invoice_id:val('invoice_id'),shift_id:val('shift_id'),method:val('method'),amount:val('amount'),external_ref:nullable('external_ref')};
+  else if(a==='refund')p={request_id:rid,collection_id:val('collection_id'),shift_id:val('shift_id'),amount:val('amount'),reason:val('reason'),approval_ref:val('approval_ref'),external_ref:nullable('external_ref')};
+  else if(a==='voucher')p={request_id:rid,shift_id:val('shift_id'),direction:val('direction'),purpose:val('purpose'),amount:val('amount'),document_ref:val('document_ref'),reason:val('reason'),evidence_ref:val('evidence_ref'),approval_ref:val('approval_ref')};
+  else if(a==='shift_close')p={request_id:rid,shift_id:val('shift_id'),amount:val('amount'),reason:nullable('reason')};
+  const b={action:'financial_dev',branch_id:c.branch_id,command:a,payload:p};
+  return validFinancialRequest(b)?b:null;
+ }
+ function controls(){
+  const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=60000,mem=c&&ff360FinancialPending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null;
+  branch.disabled=busy||!centerRead()||!!($x('ffx-branch')?.value);
+  refresh.disabled=!c||busy;recover.disabled=!c||busy||!marker||storageBlocked;
+  retry.disabled=!c||busy||!marker||!retryAllowed||!mem||storageBlocked;
+  action.disabled=!c||busy||!fresh||!workspace?.gate_enabled||!!marker&&!reentry||storageBlocked;
+  const locked=busy||!fresh||!workspace?.gate_enabled||!!marker&&!reentry||storageBlocked;
+  for(const x of Object.values(fields))x.disabled=locked;
+  confirm.disabled=locked;submit.disabled=!c||locked||!confirm.checked||!build(marker?.reference_id||'00000000-0000-4000-8000-000000000001');
+ }
+ confirm.onchange=controls;action.onchange=draw;
+ async function transport(b,current,connection){
+  const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token)throw Error('session');
+  const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validFinancialResult(v.result,b))throw Error('unverified');
+  return v.result;
+ }
+ function begin(c){const ticket=++generation,connection=client,key=JSON.stringify(c);busy=true;controls();return {connection,current:()=>alive()&&client===connection&&generation===ticket&&JSON.stringify(ctx())===key,finish:()=>{if(alive()&&generation===ticket){busy=false;loadScope();}}};}
+ async function load(){
+  loadScope();const c=ctx();if(!c||busy)return;resetWorkspace();const run=begin(c);say('جاري التحقق من البوابة والبيانات…','loading');
+  try{const r=await transport({action:'financial_dev',branch_id:c.branch_id,command:'workspace',payload:{}},run.current,run.connection);if(!run.current()||r.business_date!==c.business_date)throw Error('day');
+   workspace={...r.workspace,gate_enabled:r.gate_enabled,business_date:r.business_date};stamp=Date.now();marker=readMarker(c);
+   if(!r.gate_enabled){say('البوابة المالية مغلقة؛ لا يمكن إنشاء أو تنفيذ أي عملية.','closed');}
+   else{summary.textContent='مسودات '+workspace.drafts.length+' · ورديات مفتوحة '+workspace.shifts.length+' · فواتير '+workspace.invoices.length+' · دفعات '+workspace.collections.length+' — آخر 100 سجل لكل نوع.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
+  }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
+ }
+ function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}ff360FinancialPending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا ترحيل محاسبي أو مخزني. حدّث البيانات قبل العملية التالية.','saved');}
+ async function send(b,c,run){
+  try{const r=await transport(b,run.current,run.connection);if(run.current())finishSaved(c,r.id);}
+  catch{if(run.current()){retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}
+ }
+ async function execute(){
+  loadScope();const c=ctx();if(!c||busy||submit.disabled||storageBlocked)return;
+  let id;try{id=marker?.reference_id||requestId();}catch{return;}
+  const b=build(id);if(!b)return;const run=begin(c);
+  try{const hash=await digest(b);if(!run.current())return;
+   if(marker){if(!retryAllowed||marker.target!==b.command||marker.reference_id!==(b.payload.request_id||b.payload.opening_id)||!marker.digest||marker.digest!==hash){say('البيانات لا تطابق العملية السابقة؛ لم يُرسل طلب جديد.','mismatch');return;}}
+   else{const next={target:b.command,reference_id:b.payload.request_id||b.payload.opening_id,digest:hash};sessionStorage.setItem(storageKey(c),JSON.stringify(next));marker=next;}
+   ff360FinancialPending.set(memoryKey(c),Object.freeze(b));retryAllowed=false;confirm.checked=false;controls();say('جاري تنفيذ العملية التطويرية…','saving');await send(b,c,run);
+  }catch{if(run.current())say('تعذر حفظ هوية العملية أو التحقق منها؛ لم تُنشأ هوية أخرى.','unavailable');}finally{run.finish();}
+ }
+ async function lookup(){
+  loadScope();const c=ctx(),m=marker;if(!c||busy||!m||storageBlocked)return;retryAllowed=false;const run=begin(c);say('جاري التحقق من المعرّف السابق…','checking');
+  try{const b={action:'financial_dev',branch_id:c.branch_id,command:'lookup',payload:{target:m.target,reference_id:m.reference_id}},r=await transport(b,run.current,run.connection);if(!run.current()||marker!==m)return;
+   if(r.found)finishSaved(c,r.id);
+   else{retryAllowed=true;const mem=ff360FinancialPending.get(memoryKey(c));if(!mem&&workspace?.gate_enabled&&m.digest){action.value=m.target;draw();}say(mem?'لم يظهر سجل لهذا المعرّف؛ يمكن إعادة إرسال الطلب نفسه فقط.':m.digest?'لم يظهر سجل؛ أعد قراءة البيانات وإدخال القيم الأصلية نفسها للتحقق من تطابقها قبل الإرسال.':'لا توجد نتيجة مؤكدة والطلب الأصلي غير متاح؛ يلزم التحقق الإداري ولا يسمح بطلب جديد في هذا النطاق.','retry');}
+  }catch{if(run.current())say('تعذر التحقق؛ لا يعني ذلك عدم وجود العملية.','uncertain');}finally{run.finish();}
+ }
+ async function repeat(){
+  loadScope();const c=ctx(),m=marker,b=c&&ff360FinancialPending.get(memoryKey(c));if(!c||busy||!m||!b||!retryAllowed||retry.disabled||m.target!==b.command||m.reference_id!==(b.payload.request_id||b.payload.opening_id))return;
+  retryAllowed=false;const run=begin(c);say('إعادة إرسال المعرّف والبيانات الأصلية…','saving');try{await send(b,c,run);}finally{run.finish();}
+ }
+ panel.append(create('h2','','عمليات المبيعات والصندوق — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا يمكن فتح البوابة من هذه الواجهة. العمليات مستقلة عن الإطلاق التجاري والترحيل.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status);body.append(panel);loadScope();
+}
+
 function appendManagerLinkedPreview(body){
  const panel=create('section','ff360-module');panel.id='ff360ManagerLinked';panel.dir='rtl';
  const owner=actor,epoch=navEpoch;
@@ -4975,6 +5151,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   const summary=create('section','ff360-module');summary.dataset.ff360InvoiceReview='';summary.append(create('p','ff360-muted','بانتظار البيانات'));body.append(summary,btn('تحديث المراجعة',()=>{if(guard())void refreshDailyKpi(true)}));
  }
  if(m[0]==='sales'||m[0]==='cashboxes'){
+  appendManagerFinancialWorkspace(body);
   body.append(create('h2','','حالة التطوير المالي'),create('p','ff360-muted','قراءة مقيدة من قاعدة التشغيل لبيان جاهزية مسارات البيع والصناديق.'));
   const dev=create('section','ff360-module');dev.dataset.ff360FinancialDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
@@ -7562,7 +7739,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.closeAddition)imported.delete('additionItemsInput');
  if(b.id==='ffBurgerCancel'){imported.delete('burger');if($('ff360BurgerSummary'))$('ff360BurgerSummary').textContent='لم يتم اختيار أصناف بعد';}
 },true);
-window.addEventListener('ff-luxe-session-reset',()=>{closePicker();imported.clear();clearNativePos();nativePosKey='';const panel=$('ff360NativePos');if(panel){panel.hidden=true;panel.classList.add('hidden');}});window.addEventListener('ff-assembly-snapshot-success',syncNativePos);setInterval(()=>{if(!$('ff360NativePos')?.hidden)syncNativePos();$('ff360ManagerPos')?.ff360ManagerPosScopeReset?.();$('ff360ManagerLinked')?.ff360LinkedScopeReset?.()},15000);window.addEventListener('ff:order-created',()=>{imported.delete('newItems');imported.delete('ffbQuickInput');});
+window.addEventListener('ff-luxe-session-reset',()=>{closePicker();imported.clear();clearNativePos();nativePosKey='';const panel=$('ff360NativePos');if(panel){panel.hidden=true;panel.classList.add('hidden');}});window.addEventListener('ff-assembly-snapshot-success',syncNativePos);setInterval(()=>{if(!$('ff360NativePos')?.hidden)syncNativePos();$('ff360ManagerPos')?.ff360ManagerPosScopeReset?.();$('ff360ManagerLinked')?.ff360LinkedScopeReset?.();$('ff360FinancialWorkspace')?.ff360FinancialScopeReset?.()},15000);window.addEventListener('ff:order-created',()=>{imported.delete('newItems');imported.delete('ffbQuickInput');});
 function start(){scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});installRpcGuard();window.addEventListener('ff-assembly-snapshot-success',installRpcGuard);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 // Expose a pure read-only converter for reproducible tests, not a mutation bypass.
