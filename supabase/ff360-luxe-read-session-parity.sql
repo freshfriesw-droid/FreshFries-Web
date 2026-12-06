@@ -92,13 +92,13 @@ BEGIN
  SELECT role INTO v_role FROM public.ff_profiles WHERE user_id=auth.uid() AND active=true;
  IF v_role IS NULL OR v_role NOT IN ('manager','customer_service') THEN RAISE EXCEPTION 'غير مصرح' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.ff_branches WHERE id=p_branch AND active=true) THEN RETURN jsonb_build_object('state','invalid_branch'); END IF;
- SELECT count(*) INTO v_eligible FROM public.ff_drivers d JOIN public.ff38_driver_presence p ON p.driver_id=d.id WHERE d.branch_id=p_branch AND d.active AND p.state IN ('ready','busy') AND p.checked_in_at IS NOT NULL AND p.last_seen_at>now()-interval '90 seconds' AND NOT EXISTS(SELECT 1 FROM ff_private.automatic_dispatch_exclusions pin WHERE pin.branch_id=p_branch AND pin.driver_id=d.id);
+ SELECT count(*) INTO v_eligible FROM public.ff_drivers d JOIN public.ff38_driver_presence p ON p.driver_id=d.id WHERE d.branch_id=p_branch AND d.active AND p.state IN ('ready','busy') AND p.checked_in_at IS NOT NULL AND p.checked_out_at IS NULL AND p.last_seen_at>now()-interval '90 seconds' AND NOT EXISTS(SELECT 1 FROM ff_private.automatic_dispatch_exclusions pin WHERE pin.branch_id=p_branch AND pin.driver_id=d.id);
  SELECT d.id,d.name,a.active_count+w.waiting_count AS active_count,a.same_area
  INTO v_candidate FROM public.ff_drivers d
  JOIN public.ff38_driver_presence p ON p.driver_id=d.id
  CROSS JOIN LATERAL (SELECT count(*)::int active_count,count(*) FILTER (WHERE lower(btrim(o.area_snapshot))=lower(btrim(coalesce(p_area,''))))::int same_area FROM public.ff38_delivery_tasks t JOIN public.ff_orders o ON o.id=t.order_id WHERE t.driver_id=d.id AND t.delivered_at IS NULL AND o.status<>'cancelled') a
  CROSS JOIN LATERAL (SELECT count(*)::int waiting_count FROM public.ff38_dispatch_offers f WHERE f.driver_id=d.id AND f.status='offered' AND f.expires_at>now()) w
- WHERE d.branch_id=p_branch AND d.active AND p.state IN ('ready','busy') AND p.checked_in_at IS NOT NULL AND p.last_seen_at>now()-interval '90 seconds'
+ WHERE d.branch_id=p_branch AND d.active AND p.state IN ('ready','busy') AND p.checked_in_at IS NOT NULL AND p.checked_out_at IS NULL AND p.last_seen_at>now()-interval '90 seconds'
  AND NOT EXISTS(SELECT 1 FROM ff_private.automatic_dispatch_exclusions pin WHERE pin.branch_id=p_branch AND pin.driver_id=d.id)
  AND a.active_count+w.waiting_count<5
  AND (a.active_count+w.waiting_count<2 OR a.same_area>0)
