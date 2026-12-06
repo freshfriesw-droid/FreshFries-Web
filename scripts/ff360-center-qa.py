@@ -284,6 +284,7 @@ with sync_playwright() as pw:
   hc=mr.locator('[data-ff360-hr-calendar-count]');ck(f'{w} elapsed day coverage separates current and future',hc.count()==9 and mr.locator('[data-ff360-hr-calendar-count=prior_unreviewed]').inner_text()=='3' and mr.locator('[data-ff360-hr-calendar-count=future_unreviewed]').inner_text()=='56')
   bad=envelope();bad['institutional_development']['hr_month_review']['calendar_partition']['prior_unreviewed']=4;setval(bad);ck(f'{w} invalid elapsed coverage withheld without losing monthly evidence',hc.count()==0 and mc.count()==10)
   bad=envelope();bad['institutional_development']['hr_month_review'].pop('calendar_partition');setval(bad);ck(f'{w} missing elapsed coverage not invented',hc.count()==0 and mc.count()==10)
+  setval(envelope()) # restore valid monthly partition before checking its matching worklist
   wc=ins.locator('[data-ff360-hr-day-worklist]');wrows=wc.locator('[data-ff360-hr-worklist-day]')
   ck(f'{w} global daily worklist matches current-month totals',wrows.count()==3 and wrows.nth(0).locator('td').all_text_contents()==['2026-12-01','2','1','1'])
   setval(envelope('b1'),'b1');ck(f'{w} branch daily worklist scoped',wrows.count()==3 and wrows.nth(2).locator('td').all_text_contents()==['2026-12-03','1','1','0'])
