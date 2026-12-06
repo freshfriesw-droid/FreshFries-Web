@@ -2030,7 +2030,15 @@ const clean=(v,min,max)=>typeof v==='string'&&v.length>=min&&v.length<=max&&v===
 function validDriverCustodyRequest(b){return exact(b,['action','branch_id','driver_id','day','request_id','settlement_id','shift_id','desk_code','declared_cash','counted_cash','evidence_ref','previous_id'])&&b.action==='driver_custody_draft_save'&&['branch_id','driver_id','request_id','settlement_id','shift_id'].every(k=>uuid(b[k]))&&day(b.day)&&clean(b.desk_code,1,100)&&money(b.declared_cash)&&money(b.counted_cash)&&clean(b.evidence_ref,5,200)&&(b.previous_id===null||uuid(b.previous_id));}
 function validDriverCustodyResult(r,b){return validDriverCustodyRequest(b)&&exact(r,['mode','id','request_id','revision','previous_id','settlement_id','branch_id','driver_id','delivery_day','shift_id','desk_code','shift_business_date','cashier_id','declared_cash','counted_cash','difference','evidence_ref','recovered','review_status','handover_confirmed','posting_allowed','commercial_activation'])&&r.mode==='development_custody_draft_only'&&uuid(r.id)&&uuid(r.cashier_id)&&Number.isSafeInteger(r.revision)&&r.revision>=1&&((r.revision===1)===(r.previous_id===null))&&['request_id','previous_id','settlement_id','branch_id','driver_id','shift_id','desk_code','evidence_ref'].every(k=>r[k]===b[k])&&r.delivery_day===b.day&&day(r.shift_business_date)&&money(r.declared_cash)&&money(r.counted_cash)&&minor(r.declared_cash)===minor(b.declared_cash)&&minor(r.counted_cash)===minor(b.counted_cash)&&minor(r.difference)===minor(r.declared_cash)-minor(r.counted_cash)&&typeof r.recovered==='boolean'&&r.review_status===(r.recovered?'historical_draft_only':minor(r.difference)!==0n?'cash_difference_review_required':'evidence_review_required')&&['handover_confirmed','posting_allowed','commercial_activation'].every(k=>r[k]===false);}
 
- return {validDriverCustodyRequest,validDriverCustodyResult};})();
+function validDriverCustodyReviewRequest(b){return exact(b,['action','branch_id','driver_id','day','settlement_id','request_id'])&&b.action==='driver_custody_draft_review'&&['branch_id','driver_id','settlement_id'].every(k=>uuid(b[k]))&&day(b.day)&&(b.request_id===null||uuid(b.request_id))}
+function validDriverCustodyReviewResult(r,b){
+ if(!validDriverCustodyReviewRequest(b)||!exact(r,['mode','branch_id','driver_id','day','settlement_id','request_id','latest_id','latest_revision','record','handover_confirmed','posting_allowed','commercial_activation'])||r.mode!=='development_custody_review_only'||['branch_id','driver_id','day','settlement_id','request_id'].some(k=>r[k]!==b[k])||['handover_confirmed','posting_allowed','commercial_activation'].some(k=>r[k]!==false)||!(r.latest_id===null?r.latest_revision===null:uuid(r.latest_id)&&Number.isSafeInteger(r.latest_revision)&&r.latest_revision>=1))return false;
+ const d=r.record;if(d===null)return b.request_id!==null||r.latest_id===null;
+ const q={action:'driver_custody_draft_save',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,settlement_id:b.settlement_id,request_id:d.request_id,shift_id:d.shift_id,desk_code:d.desk_code,declared_cash:d.declared_cash,counted_cash:d.counted_cash,evidence_ref:d.evidence_ref,previous_id:d.previous_id};
+ return validDriverCustodyResult(d,q)&&d.recovered===true&&r.latest_id!==null&&d.revision<=r.latest_revision&&(d.revision===r.latest_revision)===(d.id===r.latest_id)&&(b.request_id===null?d.id===r.latest_id:d.request_id===b.request_id);
+}
+
+ return {validDriverCustodyRequest,validDriverCustodyResult,validDriverCustodyReviewRequest,validDriverCustodyReviewResult};})();
  async function custodyForm(result,token){
   const z=result.settlement;
   if(result.review_status!=='manual_evidence_required'||result.has_more||z?.status!=='closed')return;
@@ -2038,30 +2046,37 @@ function validDriverCustodyResult(r,b){return validDriverCustodyRequest(b)&&exac
   add(section,'h3','مسودة عهدة الموصل');add(section,'p','سجل تطويري للأدلة فقط. لا يثبت استلام النقد ولا ينشئ سندًا أو قيدًا.');
   const say=add(section,'p','اقرأ الورديات المفتوحة من الخادم.');say.id='ff360DriverCustodyStatus';say.setAttribute('role','status');
   const field=(id,label,tag='input')=>{const a=add(section,'label',label);a.style.display='block';const x=document.createElement(tag);x.id=id;x.setAttribute('aria-label',label);x.style.cssText='display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box';if(tag==='input'){x.type='text';x.autocomplete='off';}a.append(x);return x};
-  const shift=field('ff360CustodyShift','الوردية المفتوحة','select'),declared=field('ff360CustodyDeclared','المبلغ المصرح به (ر.ي)'),counted=field('ff360CustodyCounted','المبلغ المعدود (ر.ي)'),evidence=field('ff360CustodyEvidence','مرجع إثبات العهدة'),previous=field('ff360CustodyPrevious','معرف المسودة السابقة للتصحيح (اختياري)');
-  declared.inputMode=counted.inputMode='decimal';evidence.maxLength=200;previous.maxLength=36;
+  const shift=field('ff360CustodyShift','الوردية المفتوحة','select'),declared=field('ff360CustodyDeclared','المبلغ المصرح به (ر.ي)'),counted=field('ff360CustodyCounted','المبلغ المعدود (ر.ي)'),evidence=field('ff360CustodyEvidence','مرجع إثبات العهدة'),previous=field('ff360CustodyPrevious','معرف آخر مسودة للتصحيح (من الخادم)');
+  declared.inputMode=counted.inputMode='decimal';evidence.maxLength=200;previous.maxLength=36;previous.readOnly=true;
   const label=add(section,'label',' أؤكد تسجيل مسودة تطويرية فقط');const confirm=document.createElement('input');confirm.type='checkbox';confirm.id='ff360CustodyConfirm';label.prepend(confirm);
   const refresh=add(section,'button','قراءة الورديات المفتوحة'),save=add(section,'button','حفظ المسودة أو استرجاع الطلب نفسه');refresh.type=save.type='button';refresh.id='ff360CustodyLoad';save.id='ff360CustodySave';refresh.className=save.className='outline';
-  let shifts=[],busy=false,stamp=0;
+  let shifts=[],busy=false,stamp=0,reviewReady=false;
   const alive=()=>current()&&section.isConnected&&section.getClientRects().length>0;
   const key='ff360-custody-pending-v1:'+owner+':'+b.branch_id+':'+b.driver_id+':'+b.day+':'+z.id;
   const marker=()=>{const raw=sessionStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);if(!exact(p,['request_id','digest'])||!uuid(p.request_id)||typeof p.digest!=='string'||!/^[0-9a-f]{64}$/.test(p.digest))throw Error('marker');return p};
   const message=(t,state)=>{say.textContent=t;say.dataset.status=state};
-  const controls=()=>{for(const x of [shift,declared,counted,evidence,previous,confirm,refresh])x.disabled=busy;save.disabled=busy||!shifts.length;button.disabled=busy};
+  const controls=()=>{for(const x of [shift,declared,counted,evidence,previous,confirm,refresh])x.disabled=busy;save.disabled=busy||!shifts.length||!reviewReady;button.disabled=busy};
   async function call(payload){
    const a=await connection.auth.getSession();if(!alive()||a.error||a.data?.session?.access_token!==token)throw Error('session');
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(payload),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const v=await response.json(),again=await connection.auth.getSession();if(!alive()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true)throw Error('unverified');return v.result;
   }
-  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];shift.replaceChildren(new Option('اختر الوردية',''));controls();
-   try{const w=await call({action:'financial_dev',branch_id:b.branch_id,command:'workspace',payload:{}});
+  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];reviewReady=false;shift.replaceChildren(new Option('اختر الوردية',''));controls();
+   try{const pending=marker(),q={action:'driver_custody_draft_review',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,settlement_id:z.id,request_id:null};
+    const latest=await call(q);if(!custodyContract.validDriverCustodyReviewResult(latest,q))throw Error('review');
+    let recovered=null;
+    if(pending){const rq={...q,request_id:pending.request_id},v=await call(rq);if(!custodyContract.validDriverCustodyReviewResult(v,rq)||v.latest_id!==latest.latest_id||v.latest_revision!==latest.latest_revision)throw Error('review conflict');if(v.record){recovered=v.record;sessionStorage.removeItem(key);}}
+    previous.value=latest.latest_id||'';if(latest.record&&(!pending||recovered)){declared.value=latest.record.declared_cash;counted.value=latest.record.counted_cash;evidence.value=latest.record.evidence_ref;confirm.checked=false;}
+    reviewReady=true;
+    if(recovered)message('تم استرجاع الطلب المحفوظ '+recovered.id+' · الإصدار '+recovered.revision+' · الفرق '+recovered.difference+' ر.ي. لا تسليم مؤكد.','saved');
+    const w=await call({action:'financial_dev',branch_id:b.branch_id,command:'workspace',payload:{}});
     if(!exact(w,['mode','branch_id','command','gate_enabled','commercial_activation','ledger_posting','inventory_posting','business_date','workspace'])||w.mode!=='financial_development_only'||w.branch_id!==b.branch_id||w.command!=='workspace'||w.gate_enabled!==true||['commercial_activation','ledger_posting','inventory_posting'].some(k=>w[k]!==false)||!day(w.business_date)||!exact(w.workspace,['desks','openings','shifts','drafts','invoices','collections']))throw Error('workspace');
     const ws=w.workspace;if(!Array.isArray(ws.shifts)||ws.shifts.length>100||!Array.isArray(ws.desks)||ws.desks.length>100||new Set(ws.shifts.map(x=>x.id)).size!==ws.shifts.length||!ws.shifts.every(x=>exact(x,['id','desk_code','cashier_id','expected_cash'])&&uuid(x.id)&&uuid(x.cashier_id)&&money(x.expected_cash)&&typeof x.desk_code==='string'&&x.desk_code.length>0&&x.desk_code.length<=100&&ws.desks.some(d=>exact(d,['desk_code','cashier_id'])&&d.desk_code===x.desk_code&&d.cashier_id===x.cashier_id)))throw Error('shifts');
     shifts=ws.shifts;stamp=Date.now();shift.append(...shifts.map(x=>new Option(x.desk_code+' · '+x.id.slice(-8),x.id)));
-    const prior=marker();message(prior?'طلب سابق غير مؤكد: '+prior.request_id+' — أعد إدخال الحقول نفسها قبل المحاولة.':shifts.length?'اختر الوردية وأدخل المبالغ من مستنداتك؛ لا تُستنتج من المبيعات.':'لا توجد ورديات مفتوحة.','ready');
-   }catch{if(alive()){shifts=[];message('تعذر قراءة الورديات أو علامة الاسترجاع؛ لا يمكن الحفظ.','unavailable')}}finally{busy=false;if(alive())controls()}
+    const prior=marker();if(!recovered)message(prior?'طلب سابق غير مؤكد: '+prior.request_id+' — أعد إدخال الحقول نفسها قبل المحاولة.':latest.record?'آخر مسودة رقم '+latest.latest_revision+' / '+latest.latest_id+'؛ راجع القيم قبل إنشاء تصحيح.':shifts.length?'اختر الوردية وأدخل المبالغ من مستنداتك؛ لا تُستنتج من المبيعات.':'لا توجد ورديات مفتوحة.','ready');
+   }catch{if(alive()){shifts=[];reviewReady=false;if(say.dataset.status!=='saved')message('تعذر التحقق من المسودة أو الورديات أو علامة الاسترجاع؛ لا يمكن الحفظ.','unavailable')}}finally{busy=false;if(alive())controls()}
   };
-  save.onclick=async()=>{if(!alive()||busy||!confirm.checked||Date.now()-stamp>60000){if(alive())message('حدّث الورديات وأكد المسودة أولًا.','invalid');return}
+  save.onclick=async()=>{if(!alive()||busy||!reviewReady||!confirm.checked||Date.now()-stamp>60000){if(alive())message('حدّث الورديات وأكد المسودة أولًا.','invalid');return}
    const selected=shifts.find(x=>x.id===shift.value);if(!selected){message('اختر وردية صحيحة.','invalid');return}
    let payload,prior,digest;busy=true;controls();
    try{
@@ -2072,7 +2087,7 @@ function validDriverCustodyResult(r,b){return validDriverCustodyRequest(b)&&exac
     sessionStorage.setItem(key,JSON.stringify({request_id:payload.request_id,digest}));message('جارٍ التحقق من الطلب '+payload.request_id,'loading');
     const v=await call(payload);if(!custodyContract.validDriverCustodyResult(v,payload)||v.cashier_id!==selected.cashier_id)throw Error('result');
     sessionStorage.removeItem(key);message('تم حفظ مسودة رقم '+v.revision+' — '+v.id+' · الفرق: '+v.difference+' ر.ي. لا تسليم مؤكد ولا ترحيل.','saved');
-    previous.value=v.id;confirm.checked=false;shifts=[];shift.replaceChildren(new Option('حدّث الورديات للتصحيح',''));
+    previous.value=v.id;confirm.checked=false;reviewReady=false;shifts=[];shift.replaceChildren(new Option('حدّث الورديات للتصحيح',''));
    }catch{if(alive())message(payload&&digest?'تعذر تأكيد النتيجة؛ أعد المحاولة بنفس البيانات والمعرف '+payload.request_id:'تحقق من المدخلات وإمكانية حفظ علامة الاسترجاع.','uncertain')}
    finally{busy=false;if(alive())controls()}
   };
