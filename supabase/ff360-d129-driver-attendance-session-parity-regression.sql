@@ -1,0 +1,53 @@
+BEGIN;
+DO $qa$
+DECLARE u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();bid uuid;did uuid:=gen_random_uuid();claim jsonb;variant text;n int:=0;before_presence jsonb;before_breaks jsonb;checkout timestamptz;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ SELECT id INTO STRICT bid FROM public.ff_branches WHERE code='cairo' AND ff_private.ff360_is_operating_branch(id);
+ INSERT INTO auth.users(id,email) VALUES(u,'ff360-qa-'||u::text||'@example.invalid');
+ INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(u,'QA isolated','driver',true);
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(sid,u,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour');
+ INSERT INTO public.ff_drivers(id,name,branch_id,active) VALUES(did,'QA isolated',bid,true);
+ INSERT INTO public.ff38_driver_links(user_id,driver_id) VALUES(u,did);
+ INSERT INTO public.ff38_driver_presence(driver_id,state,checked_in_at,last_seen_at) VALUES(did,'paused',now()-interval '10 minutes',now()) ON CONFLICT(driver_id) DO UPDATE SET state=excluded.state,checked_in_at=excluded.checked_in_at,last_seen_at=excluded.last_seen_at,checked_out_at=NULL;
+ INSERT INTO public.ff51_driver_breaks(driver_id,started_at) VALUES(did,now()-interval '5 minutes');
+ SELECT to_jsonb(p) INTO before_presence FROM public.ff38_driver_presence p WHERE driver_id=did;
+ SELECT jsonb_agg(to_jsonb(b)) INTO before_breaks FROM public.ff51_driver_breaks b WHERE driver_id=did;
+ FOREACH variant IN ARRAY ARRAY['missing','malformed','forged','expired','cutoff','banned'] LOOP
+  claim:=jsonb_build_object('sub',u,'role','authenticated');
+  IF variant='malformed' THEN claim:=claim||jsonb_build_object('session_id','bad');
+  ELSIF variant='forged' THEN claim:=claim||jsonb_build_object('session_id',gen_random_uuid());
+  ELSIF variant IN ('expired','cutoff','banned') THEN claim:=claim||jsonb_build_object('session_id',sid);END IF;
+  IF variant='expired' THEN UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=sid;END IF;
+  IF variant='cutoff' THEN UPDATE auth.sessions SET not_after=statement_timestamp()+interval '1 hour' WHERE id=sid;INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(u,statement_timestamp());END IF;
+  IF variant='banned' THEN DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id=u;UPDATE auth.users SET banned_until=statement_timestamp()+interval '1 hour' WHERE id=u;END IF;
+  PERFORM set_config('request.jwt.claims',claim::text,true);
+  IF public.ff_step12_session_valid() IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid fixture %',variant;END IF;
+  SET LOCAL ROLE authenticated;
+  BEGIN PERFORM public.ff38_clock_in();RAISE EXCEPTION 'clock in accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff38_clock_out();RAISE EXCEPTION 'clock out accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff38_heartbeat();RAISE EXCEPTION 'heartbeat accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff51_driver_set_break(false);RAISE EXCEPTION 'break accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  RESET ROLE;
+ END LOOP;
+ IF n<>24 OR (SELECT to_jsonb(p) FROM public.ff38_driver_presence p WHERE driver_id=did) IS DISTINCT FROM before_presence OR (SELECT jsonb_agg(to_jsonb(b)) FROM public.ff51_driver_breaks b WHERE driver_id=did) IS DISTINCT FROM before_breaks THEN RAISE EXCEPTION 'denial mutation mismatch';END IF;
+ UPDATE auth.users SET banned_until=NULL WHERE id=u;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated','session_id',sid)::text,true);
+ SET LOCAL ROLE authenticated;
+ -- Paused clock-in must preserve pause; do not run the real-order distribution path.
+ IF public.ff38_clock_in()->>'state' IS DISTINCT FROM 'paused' THEN RAISE EXCEPTION 'paused clock-in failed';END IF;
+ IF public.ff38_heartbeat()->>'state' IS DISTINCT FROM 'paused' THEN RAISE EXCEPTION 'heartbeat failed';END IF;
+ IF public.ff51_driver_set_break(false)->>'state' IS DISTINCT FROM 'ready' THEN RAISE EXCEPTION 'resume failed';END IF;
+ IF public.ff51_driver_set_break(true)->>'state' IS DISTINCT FROM 'paused' THEN RAISE EXCEPTION 'break failed';END IF;
+ IF public.ff38_clock_out()->>'state' IS DISTINCT FROM 'offline' THEN RAISE EXCEPTION 'clock-out failed';END IF;
+ RESET ROLE;
+ SELECT checked_out_at INTO checkout FROM public.ff38_driver_presence WHERE driver_id=did;
+ IF checkout IS NULL OR EXISTS(SELECT 1 FROM public.ff51_driver_breaks WHERE driver_id=did AND ended_at IS NULL) THEN RAISE EXCEPTION 'checkout did not close current break';END IF;
+ SET LOCAL ROLE authenticated;
+ IF public.ff38_clock_out()->>'state' IS DISTINCT FROM 'offline' OR public.ff38_heartbeat()->>'requires_clock_in' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'offline replay failed';END IF;
+ RESET ROLE;
+ IF (SELECT checked_out_at FROM public.ff38_driver_presence WHERE driver_id=did) IS DISTINCT FROM checkout THEN RAISE EXCEPTION 'checkout replay mutated timestamp';END IF;
+ IF EXISTS(SELECT 1 FROM public.ff38_dispatch_offers WHERE driver_id=did) OR EXISTS(SELECT 1 FROM public.ff38_delivery_tasks WHERE driver_id=did) THEN RAISE EXCEPTION 'unexpected dispatch';END IF;
+ PERFORM set_config('request.jwt.claims','{}',true);
+END $qa$;
+ROLLBACK;
