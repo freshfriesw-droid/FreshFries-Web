@@ -89,8 +89,9 @@ def check_step09():
     assert inp["p_branch"] in [b["id"] for b in branches]
     assert inp["p_items"][0]["qty"]==2
     writes.append(deepcopy(args));number=900001+len(writes)
-    orders.append(make_order("qa-created-"+str(number),number,inp["p_branch"],inp["p_items"]))
-    return {"order_number":number,"dispatch":{"state":"queued"}}
+    order_id="00000000-0000-4000-8000-"+f"{number:012d}"
+    orders.append(make_order(order_id,number,inp["p_branch"],inp["p_items"]))
+    return {"order_id":order_id,"order_number":number,"dispatch":{"state":"queued"}}
    return []
   with sync_playwright() as pw:
    browser=pw.chromium.launch(channel="chrome")
