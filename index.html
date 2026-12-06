@@ -3810,8 +3810,15 @@ function centerRead(){
   if(!actor||identity()!==actor||!key||dailyKpi.key!==key||dailyKpi.error||!dailyKpi.last||Date.now()-dailyKpi.last>90000)return null;
   const v=dailyKpi.values?.ff360_center;
   if(!v||v.schema_version!==1||v.source!=='A08'||v.environment!=='development'||v.timezone!=='Asia/Aden'||v.mode!=='existing_read_only'||v.branch_id!==branch||!/^\d{4}-\d{2}-\d{2}$/.test(v.business_day)||!Number.isFinite(Date.parse(v.as_of)))return null;
-  const expected=branch?[branchCode(branch)]:['cairo','khamseen','sam_mall'];
-  if(expected.some(x=>!['cairo','khamseen','sam_mall'].includes(x))||v.branch_count!==expected.length||!Array.isArray(v.branches)||v.branches.length!==expected.length||new Set(v.branches.map(b=>b.branch_code)).size!==expected.length||v.branches.some(b=>!expected.includes(b.branch_code)))return null;
+  const manifest=v.branch_scope,known=data?.branches;
+  if(!Array.isArray(manifest)||!manifest.length||!Array.isArray(known)||!safeCount(v.branch_count)||v.branch_count!==manifest.length||!Array.isArray(v.branches)||v.branches.length!==manifest.length)return null;
+  const ids=new Set(),codes=new Set();
+  for(const b of manifest){
+   if(!b||Object.keys(b).length!==2||typeof b.branch_id!=='string'||!b.branch_id||typeof b.branch_code!=='string'||!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(b.branch_code)||ids.has(b.branch_id)||codes.has(b.branch_code)||known.filter(x=>x.id===b.branch_id&&x.code===b.branch_code).length!==1)return null;
+   ids.add(b.branch_id);codes.add(b.branch_code);
+  }
+  if(branch&&(manifest.length!==1||manifest[0].branch_id!==branch))return null;
+  if(new Set(v.branches.map(b=>b?.branch_code)).size!==manifest.length||v.branches.some(b=>!b||!codes.has(b.branch_code)))return null;
   for(const [metric] of FF360_METRICS){if(!safeCount(v.totals?.[metric])||v.branches.some(b=>!safeCount(b.metrics?.[metric]))||v.branches.reduce((n,b)=>n+b.metrics[metric],0)!==v.totals[metric])return null;}
   if(!Array.isArray(v.cards)||v.cards.length!==4||FF360_METRICS.some(([k])=>v.cards.filter(c=>c.metric_key===k&&typeof c.title_ar==='string'&&typeof c.definition_ar==='string'&&['business_day','live'].includes(c.period_key)).length!==1))return null;
   if(!Array.isArray(v.modules)||v.modules.length!==12||MODULES.some(([k])=>v.modules.filter(x=>x.module_key===k&&typeof x.title_ar==='string'&&x.can_open===false).length!==1))return null;
@@ -3973,7 +3980,7 @@ function readPosReceiptReview(v){
  if(a.status!=='available'||a.total_count===0||a.receipts.length!==Math.min(a.total_count,a.limit))return null;
  const seen=new Set();
  for(const r of a.receipts){
-  if(!r||typeof r.technical_number!=='string'||!/^DEV-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(r.technical_number)||seen.has(r.technical_number)||typeof r.branch_id!=='string'||(v.branch_id!==null&&r.branch_id!==v.branch_id)||branchCode(r.branch_id)!==r.branch_code||!['cairo','sam_mall','khamseen'].includes(r.branch_code)||!Object.prototype.hasOwnProperty.call(POS_RECEIPT_CHANNELS,r.channel)||!Number.isFinite(Date.parse(r.issued_at))||Date.parse(r.issued_at)>Date.parse(a.as_of)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||!r.methods||Object.keys(r.methods).length!==3)return null;
+  if(!r||typeof r.technical_number!=='string'||!/^DEV-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(r.technical_number)||seen.has(r.technical_number)||typeof r.branch_id!=='string'||(v.branch_id!==null&&r.branch_id!==v.branch_id)||branchCode(r.branch_id)!==r.branch_code||!v.branch_scope.some(b=>b.branch_id===r.branch_id&&b.branch_code===r.branch_code)||!Object.prototype.hasOwnProperty.call(POS_RECEIPT_CHANNELS,r.channel)||!Number.isFinite(Date.parse(r.issued_at))||Date.parse(r.issued_at)>Date.parse(a.as_of)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||!r.methods||Object.keys(r.methods).length!==3)return null;
   seen.add(r.technical_number);
   const totals=Object.fromEntries(POS_RECEIPT_TOTALS.map(([k])=>[k,exactCents(r[k])]));
   if(Object.values(totals).some(n=>n===null)||totals.items_subtotal+totals.delivery_fee!==totals.total||totals.collected>totals.total||totals.refunded>totals.collected||totals.net_collected!==totals.collected-totals.refunded||totals.uncollected_before_refunds!==totals.total-totals.collected)return null;
@@ -4161,7 +4168,7 @@ function readGlPeriod(v){
 }
 function glPeriodCsv(v){
  const r=readGlPeriod(v);if(!r||r.status!=='verified_period_movements'||r.details_status!=='complete')return null;
- const branch=r.branch_id===null?'all':branchCode(r.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;
+ const branch=r.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===r.branch_id)?.branch_code;if(!branch)return null;
  const rows=[['النطاق','من','إلى','معرف الحساب','رمز الحساب التاريخي','اسم الحساب التاريخي','عدد السطور','مدين','دائن','صافي حركة مدين','صافي حركة دائن','المصدر','وقت القراءة UTC','نوع التقرير']];
  const source='A08 / ff360_gl_period_movements_dev',stamp=new Date(r.as_of).toISOString(),kind='حركة تطويرية فقط؛ لا أرصدة افتتاحية';
  for(const x of r.rows)rows.push([branch,r.start,r.end,x.account_id,x.account_code_snapshot,x.account_name_snapshot,String(x.line_count),x.debit,x.credit,x.net_debit,x.net_credit,source,stamp,kind]);
@@ -4185,7 +4192,7 @@ function appendGlPeriod(root,v){
 }
 function institutionalReadinessCsv(v){
  const a=readInstitutionalDev(v);if(!a)return null;
- const branch=a.branch_id===null?'all':branchCode(a.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;
+ const branch=a.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===a.branch_id)?.branch_code;if(!branch)return null;
  const rows=[['الوحدة','المؤشر','القيمة','النطاق','المصدر','وقت القراءة UTC','تعريف الفترة','حالة التفعيل']];
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
  const stamp=new Date(a.as_of).toISOString();
