@@ -1,9 +1,29 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "F7 native cashier preview and scoped shift readiness; exact reviewed source deltas",
+  "reviewed_candidate": "F7 local draft canonical row memory and payment allocation preview",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
+    {
+      "id": "native_pos_payment_plan_panel",
+      "before": "<p role=\"status\">إجمالي المعاينة: <strong id=\"ff360NativePosTotal\">0 ر.ي</strong></p></section></section>",
+      "after": "<p role=\"status\">إجمالي المعاينة: <strong id=\"ff360NativePosTotal\">0 ر.ي</strong></p><div id=\"ff360NativePosPayment\" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class=\"muted\">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class=\"actions\"><label>نقدي <input id=\"ff360NativePosCash\" type=\"text\" inputmode=\"decimal\" autocomplete=\"off\" maxlength=\"13\" placeholder=\"0\" aria-label=\"مبلغ نقدي مقترح\"></label><label>محفظة <input id=\"ff360NativePosWallet\" type=\"text\" inputmode=\"decimal\" autocomplete=\"off\" maxlength=\"13\" placeholder=\"0\" aria-label=\"مبلغ محفظة مقترح\"></label><label>بنك <input id=\"ff360NativePosBank\" type=\"text\" inputmode=\"decimal\" autocomplete=\"off\" maxlength=\"13\" placeholder=\"0\" aria-label=\"مبلغ بنكي مقترح\"></label></div><p id=\"ff360NativePosPaymentStatus\" role=\"status\"></p></div></section></section>"
+    },
+    {
+      "id": "native_pos_draft_memory",
+      "before": "let nativePosKey='';\nfunction clearNativePos(){",
+      "after": "let nativePosKey='',nativePosDraft=null,nativePosDay='';\nconst POS_PAY_IDS=['ff360NativePosCash','ff360NativePosWallet','ff360NativePosBank'];\nfunction posPaymentMinor(value){\n const t=value.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫','.');\n if(!t)return 0;if(!/^\\d{1,9}(?:\\.\\d{1,2})?$/.test(t))return null;\n const [w,f='']=t.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));return Number.isSafeInteger(n)?n:null;\n}\nfunction posAmount(n){return String(Math.trunc(n/100))+(n%100?'.'+String(n%100).padStart(2,'0'):'');}\nfunction paintNativePosPayment(){\n const panel=$('ff360NativePosPayment'),status=$('ff360NativePosPaymentStatus');if(!panel||!status)return;\n const ctx=nativePosContext(),draft=nativePosDraft;\n const valid=!!(ctx&&draft&&draft.key===JSON.stringify(ctx)&&draft.day===nativePosDay);\n panel.hidden=!valid;if(!valid){if(status.textContent)status.textContent='';return;}\n const amounts=POS_PAY_IDS.map(id=>posPaymentMinor($(id)?.value||''));\n const total=draft.total*100,sum=amounts.reduce((a,b)=>a+(b??0),0);\n const msg=amounts.some(x=>x===null)?'أدخل مبالغ غير سالبة بدقة منزلتين كحد أقصى':sum>total?'التوزيع المقترح يتجاوز إجمالي المعاينة':('الموزع المقترح: '+posAmount(sum)+' ر.ي — المتبقي للتوزيع: '+posAmount(total-sum)+' ر.ي — لم يسجل تحصيل');\n if(status.textContent!==msg)status.textContent=msg;\n}\nfunction resetNativePosPayment(){for(const id of POS_PAY_IDS){const input=$(id);if(input)input.value='';}paintNativePosPayment();}\nfor(const id of POS_PAY_IDS)$(id)?.addEventListener('input',paintNativePosPayment);\nfunction clearNativePos(){\n nativePosDraft=null;resetNativePosPayment();"
+    },
+    {
+      "id": "native_pos_draft_day_reset",
+      "before": " const ctx=nativePosContext(),key=ctx?JSON.stringify(ctx):'';\n if(key!==nativePosKey){if(active?.ctx.target===POS_TARGET)closePicker();clearNativePos();nativePosKey=key;}",
+      "after": " const ctx=nativePosContext(),key=ctx?JSON.stringify(ctx):'',day=nativePosReadiness(ctx)?.business_day||'';\n if(key!==nativePosKey||day!==nativePosDay){if(active?.ctx.target===POS_TARGET)closePicker();nativePosDay=day;clearNativePos();nativePosKey=key;}"
+    },
+    {
+      "id": "native_pos_draft_canonical_rows",
+      "before": " t.area.value=linesFor(selected.items);list.replaceChildren(...rows);total.textContent=String(selected.total)+' ر.ي';",
+      "after": " const canonical=selected.items.map(x=>Object.freeze({name:x.name,qty:x.qty,price:x.price,item_notes:String(x.item_notes||''),ff360_option_id:x.ff360_option_id,ff360_sku:x.ff360_sku,...(x.ff360_ref?{ff360_ref:x.ff360_ref}:{}),...(x.ff360_addon_id?{ff360_addon_id:x.ff360_addon_id}:{})}));\n if(canonical.some(x=>typeof x.ff360_option_id!=='string'||typeof x.ff360_sku!=='string'||!x.ff360_option_id||!x.ff360_sku||!textSafe(x.item_notes)))fail('هوية مسودة البيع غير صالحة');\n nativePosDraft=Object.freeze({key:JSON.stringify(t.ctx),day:nativePosDay,total:selected.total,rows:Object.freeze(canonical)});\n t.area.value=linesFor(selected.items);list.replaceChildren(...rows);total.textContent=String(selected.total)+' ر.ي';resetNativePosPayment();"
+    },
     {
       "id": "native_pos_readiness_label",
       "before": "<p class=\"muted\" id=\"ff360NativePosScope\"></p><p class=\"muted\">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p>",
