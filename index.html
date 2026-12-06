@@ -4710,24 +4710,33 @@ function appendManagerLinkedPreview(body){
  const result=create('div');result.id='ff360LinkedResult';result.hidden=true;
  const refresh=btn('تحديث المصادر',()=>void load()),verify=btn('معاينة المصدر خادميًا',()=>void submit());refresh.id='ff360LinkedRefresh';verify.id='ff360LinkedVerify';
  const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
- let key='',generation=0,rows=[],loaded=0,busy=false,listToken=null;
+ const save=btn('حفظ مسودة تطويرية مرتبطة',()=>void persist()),check=btn('استرجاع المسودة / التحقق من الحفظ',()=>void recoverDraft());
+ save.id='ff360LinkedSave';check.id='ff360LinkedCheck';
+ const recover=create('input');recover.id='ff360LinkedRecoverSource';recover.type='text';recover.maxLength=36;recover.autocomplete='off';recover.setAttribute('aria-label','معرف المصدر لاسترجاع المسودة');recover.style.cssText='width:100%;min-width:0;max-width:100%';
+ const saveStatus=create('p','ff360-muted','');saveStatus.id='ff360LinkedSaveStatus';saveStatus.setAttribute('role','status');
+ let key='',generation=0,rows=[],loaded=0,busy=false,listToken=null,proof=null,pending=null,saved=false;
+ const exact=(x,k)=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===k.length&&k.every(z=>Object.hasOwn(x,z));
+ function saveSay(s,state=''){saveStatus.textContent=s;if(state)saveStatus.dataset.status=state;else delete saveStatus.dataset.status;}
+ function resetPersist(){proof=null;pending=null;saved=false;recover.value='';saveSay('');}
+ function requestId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
  function say(s){status.textContent=s}
  function clear(){result.hidden=true;result.replaceChildren();delete result.dataset.status}
- function reset(){generation++;busy=false;rows=[];loaded=0;listToken=null;source.replaceChildren(new Option('اختر المصدر',''));clear();}
+ function reset(){generation++;busy=false;rows=[];loaded=0;listToken=null;source.replaceChildren(new Option('اختر المصدر',''));resetPersist();clear();}
  function context(){const v=centerRead(),scope=$x('ffx-branch')?.value||null,b=v?.branch_scope.find(x=>x.branch_id===branch.value);return alive()&&v&&b&&(!scope||scope===b.branch_id)?{branch_id:b.branch_id,channel:channel.value,day:v.business_day}:null;}
- function controls(){const c=context();refresh.disabled=!c||busy;source.disabled=!c||busy||!loaded;verify.disabled=!c||busy||!loaded||!rows.some(x=>x.id===source.value);}
+ function controls(){const c=context(),scope=$x('ffx-branch')?.value||null,selected=rows.some(x=>x.id===source.value),fresh=proof&&proof.connection===client&&proof.p.source_id===source.value&&Date.now()-proof.at<=60000;branch.disabled=!centerRead()||!!scope||busy||!!pending;channel.disabled=busy||!!pending;refresh.disabled=!c||busy||!!pending;source.disabled=!c||busy||!loaded||!!pending;verify.disabled=!c||busy||!loaded||!selected||!!pending;save.disabled=!c||busy||saved||(pending?!pending.canRetry:!fresh||proof.r.existing_draft);recover.disabled=!c||busy||!!pending;check.disabled=!c||busy||(!pending&&!uuid(recover.value.trim()));}
  function sync(){
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(b=>!scope||scope===b.branch_id):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>[x.branch_id,x.branch_code])]);
   if(k!==key){key=k;reset();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(branchName(b.branch_id),b.branch_id)));branch.value=scope&&bs.some(b=>b.branch_id===scope)?scope:'';branch.disabled=!v||!!scope;say('حدد الفرع ونوع المصدر ثم حدّث القائمة.');}
-  if(loaded&&Date.now()-loaded>60000){reset();say('انتهت صلاحية القائمة؛ حدّث المصادر.');}
+  if(loaded&&Date.now()-loaded>60000&&!pending){reset();say('انتهت صلاحية القائمة؛ حدّث المصادر.');}
   controls();
  }
  panel.ff360LinkedScopeReset=sync;
- branch.onchange=channel.onchange=()=>{reset();controls();say('حدّث المصادر للفرع والنوع المحددين.');};
- source.onchange=()=>{generation++;busy=false;clear();controls();say('المصدر مختار؛ لم تُنفذ المعاينة بعد.');};
+ branch.onchange=channel.onchange=()=>{if(pending||busy)return;reset();controls();say('حدّث المصادر للفرع والنوع المحددين.');};
+ source.onchange=()=>{if(pending||busy)return;generation++;busy=false;resetPersist();recover.value=source.value;clear();controls();say('المصدر مختار؛ لم تُنفذ المعاينة بعد.');};
+ recover.oninput=()=>{if(pending||busy)return;generation++;proof=null;saved=false;clear();saveSay('الاسترجاع لا ينشئ مسودة.');controls();};
  async function load(){
-  sync();const ctx=context();if(!ctx||busy)return;reset();const ticket=++generation,connection=client;
+  sync();const ctx=context();if(!ctx||busy||pending)return;reset();const ticket=++generation,connection=client;
   const current=()=>alive()&&connection===client&&generation===ticket&&JSON.stringify(context())===JSON.stringify(ctx);
   busy=true;controls();say('جاري قراءة المصادر…');
   try{
@@ -4747,21 +4756,68 @@ function appendManagerLinkedPreview(body){
   const fee=minor(r.delivery_fee),total=minor(r.total);return fee!==null&&total!==null&&minor(r.items_subtotal)===sum&&total===sum+fee&&total<1000000000000000000n&&(p.channel!=='reservation'||fee===0n);
  }
  async function submit(){
-  sync();const ctx=context(),id=source.value;if(!ctx||busy||!loaded||!rows.some(x=>x.id===id))return;
-  clear();const p={action:'pos_linked_preview',branch_id:ctx.branch_id,channel:ctx.channel,source_id:id},ticket=++generation,connection=client;
+  sync();const ctx=context(),id=source.value;if(!ctx||busy||pending||!loaded||!rows.some(x=>x.id===id))return;
+  clear();proof=null;saved=false;recover.value=id;saveSay('');const p={action:'pos_linked_preview',branch_id:ctx.branch_id,channel:ctx.channel,source_id:id},ticket=++generation,connection=client;
   const current=()=>alive()&&connection===client&&generation===ticket&&Date.now()-loaded<=60000&&source.value===id&&JSON.stringify(context())===JSON.stringify(ctx);
   busy=true;controls();say('جاري التحقق الخادمي…');
   try{
    const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token||token!==listToken)throw Error('session');
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(p),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!valid(v.result,p))throw Error('contract');
-   const r=v.result;result.append(create('p','','تاريخ المصدر: '+r.business_date));for(const x of r.lines)result.append(create('p','',x.name+' · '+x.quantity+' × '+x.unit_price+' = '+x.line_total+' ر.ي'));
+   const r=v.result;proof={p,r,connection,token,at:Date.now()};result.append(create('p','','تاريخ المصدر: '+r.business_date));for(const x of r.lines)result.append(create('p','',x.name+' · '+x.quantity+' × '+x.unit_price+' = '+x.line_total+' ر.ي'));
    result.append(create('p','','الأصناف: '+r.items_subtotal+' ر.ي'),create('p','','التوصيل: '+r.delivery_fee+' ر.ي'),create('p','','الإجمالي: '+r.total+' ر.ي'),create('p','ff360-muted',r.existing_draft?'توجد مسودة سابقة مرتبطة بالمصدر؛ لا تنشئ مسودة مكررة.':'لا توجد مسودة مرتبطة عند المعاينة.'),create('p','ff360-muted','معاينة فقط — لم تحفظ مسودة ولم تصدر فاتورة ولم يسجل تحصيل.'));result.dataset.status='verified_preview';result.hidden=false;say('تم التحقق الخادمي من المصدر.');
   }catch{if(current()){clear();say('تعذر التحقق الخادمي؛ حدّث المصدر والجلسة.');}}
   finally{if(alive()&&generation===ticket){busy=false;sync();}}
  }
+ function validStored(r,p,isSave){
+  const flags=['financial_posting','payment_confirmed','can_issue_invoice','commercial_activation'],keys=['mode','branch_id','channel','source_id','request_id','record',...flags];if(isSave)keys.push('reused');
+  if(!exact(r,keys)||r.mode!==(isSave?'linked_pos_draft_saved':'linked_pos_draft_review_only')||r.branch_id!==p.branch_id||r.channel!==p.channel||r.source_id!==p.source_id||r.request_id!==p.request_id||flags.some(k=>r[k]!==false)||isSave&&typeof r.reused!=='boolean')return false;
+  const x=r.record;if(!isSave&&x===null)return true;
+  if(!exact(x,['id','request_id','state','business_date','source_hash','item_count','lines','items_subtotal','delivery_fee','total'])||!uuid(x.id)||!uuid(x.request_id)||x.state!=='draft'||!dayKey(x.business_date)||p.request_id!==null&&x.request_id!==p.request_id)return false;
+  if(isSave&&(x.business_date!==p.business_date||x.source_hash!==p.source_hash))return false;
+  return valid({mode:'linked_pos_preview_only',branch_id:p.branch_id,channel:p.channel,source_id:p.source_id,business_date:x.business_date,source_hash:x.source_hash,item_count:x.item_count,lines:x.lines,items_subtotal:x.items_subtotal,delivery_fee:x.delivery_fee,total:x.total,existing_draft:true,draft_persisted:false,payment_confirmed:false,can_issue_invoice:false,financial_posting:false,commercial_activation:false},p);
+ }
+ function matchesProof(x,r){return x.business_date===r.business_date&&x.source_hash===r.source_hash&&x.item_count===r.item_count&&x.items_subtotal===r.items_subtotal&&x.delivery_fee===r.delivery_fee&&x.total===r.total&&x.lines.every((v,j)=>['name','quantity','unit_price','line_total'].every(k=>v[k]===r.lines[j][k]));}
+ async function transport(connection,p,current,expected=null){
+  const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token||expected!==null&&token!==expected)throw Error('session');
+  const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(p),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true)throw Error('unverified');return v.result;
+ }
+ function showStored(x,sourceId,state){
+  clear();proof=null;pending=null;saved=source.value===sourceId;recover.value=sourceId;
+  result.append(create('p','','المسودة المحفوظة: '+x.id),create('p','','معرف الطلب للحفظ: '+x.request_id),create('p','','تاريخ المصدر: '+x.business_date));
+  for(const l of x.lines)result.append(create('p','',l.name+' · '+l.quantity+' × '+l.unit_price+' = '+l.line_total+' ر.ي'));
+  result.append(create('p','','الأصناف: '+x.items_subtotal+' ر.ي'),create('p','','التوصيل: '+x.delivery_fee+' ر.ي'),create('p','','الإجمالي: '+x.total+' ر.ي'),create('p','ff360-muted','مسودة تطويرية مرتبطة — لم تصدر فاتورة ولم يُثبت تحصيل أو ترحيل.'));
+  result.dataset.status=state;result.hidden=false;saveSay('تم التحقق من المسودة المحفوظة دون تكرار.','saved');
+ }
+ async function persist(){
+  sync();const ctx=context(),connection=client;if(!ctx||busy||saved)return;let first=false;
+  if(!pending){const f=proof;if(!f||f.connection!==connection||f.p.source_id!==source.value||f.p.branch_id!==ctx.branch_id||f.p.channel!==ctx.channel||f.r.existing_draft||Date.now()-f.at>60000)return;
+   let id;try{id=requestId();if(!uuid(id))throw Error('id');}catch{saveSay('تعذر إنشاء معرف حفظ آمن؛ لم يُرسل الطلب.','unavailable');return;}
+   pending={body:Object.freeze({...f.p,action:'pos_linked_draft_save',request_id:id,business_date:f.r.business_date,source_hash:f.r.source_hash}),preview:f.r,token:f.token,canRetry:true};first=true;
+  }
+  const item=pending;if(!item.canRetry||item.body.branch_id!==ctx.branch_id||item.body.channel!==ctx.channel||item.body.source_id!==source.value)return;
+  item.canRetry=false;const ticket=++generation,current=()=>alive()&&connection===client&&generation===ticket&&pending===item&&source.value===item.body.source_id&&JSON.stringify(context())===JSON.stringify(ctx);
+  busy=true;controls();saveSay('جاري حفظ المسودة المرتبطة…','saving');
+  try{const r=await transport(connection,item.body,current,first?item.token:null);if(!current()||!validStored(r,item.body,true)||!matchesProof(r.record,item.preview))throw Error('contract');showStored(r.record,item.body.source_id,'saved');}
+  catch{if(current())saveSay('نتيجة الحفظ غير مؤكدة. استعلم بنفس المعرف قبل إعادة المحاولة: '+item.body.request_id,'uncertain');}
+  finally{if(alive()&&generation===ticket){busy=false;sync();}}
+ }
+ async function recoverDraft(){
+  sync();const ctx=context(),connection=client,item=pending,id=item?.body.source_id||recover.value.trim();if(!ctx||busy||!uuid(id))return;
+  if(item&&(item.body.branch_id!==ctx.branch_id||item.body.channel!==ctx.channel))return;
+  const p={action:'pos_linked_draft_review',branch_id:ctx.branch_id,channel:ctx.channel,source_id:id,request_id:item?.body.request_id||null};
+  if(item)item.canRetry=false;const ticket=++generation,current=()=>alive()&&connection===client&&generation===ticket&&pending===item&&(item?source.value===id:recover.value.trim()===id)&&JSON.stringify(context())===JSON.stringify(ctx);
+  busy=true;controls();saveSay('جاري التحقق من المسودة المحفوظة…','checking');
+  try{const r=await transport(connection,p,current);if(!current()||!validStored(r,p,false))throw Error('contract');
+   if(r.record){if(item&&!matchesProof(r.record,item.preview))throw Error('identity');showStored(r.record,id,'reviewed');}
+   else if(item){item.canRetry=true;saveSay('لم تظهر مسودة لهذا المعرف؛ أعد الحفظ بالمعرف نفسه فقط.','retry');}
+   else{proof=null;saved=false;clear();saveSay('لا تظهر مسودة محفوظة في هذا النطاق؛ أعد معاينة المصدر قبل أي حفظ.','absent');}
+  }catch{if(current())saveSay('تعذر التحقق؛ لا يعني ذلك عدم وجود مسودة.','uncertain');}
+  finally{if(alive()&&generation===ticket){busy=false;sync();}}
+ }
  const labelled=(label,x)=>{const l=create('label','',label);l.append(x);return l;};
- panel.append(create('h2','','معاينة طلب أو حجز — المدير العام'),create('p','ff360-muted','قراءة المصدر التاريخي فقط، دون إنشاء مسودة أو فاتورة أو تحصيل.'),labelled('الفرع',branch),labelled('نوع المصدر',channel),refresh,labelled('المصدر',source),verify,status,result);body.append(panel);sync();
+ panel.append(create('h2','','مسودة طلب أو حجز — المدير العام'),create('p','ff360-muted','معاينة المصدر التاريخي وحفظ مسودة تطويرية صريحة دون إصدار فاتورة أو تحصيل أو ترحيل.'),labelled('الفرع',branch),labelled('نوع المصدر',channel),refresh,labelled('المصدر',source),verify,status,result,save,labelled('معرف المصدر للاسترجاع (يملأ تلقائيًا عند الاختيار)',recover),check,saveStatus);body.append(panel);sync();
 }
 function appendManagerPosPreview(body){
  const panel=create('section','ff360-module');panel.id='ff360ManagerPos';panel.dataset.ff360ManagerPos='';panel.dir='rtl';
