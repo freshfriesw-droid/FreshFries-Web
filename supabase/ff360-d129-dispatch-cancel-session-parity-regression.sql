@@ -1,0 +1,46 @@
+BEGIN;
+DO $qa$
+DECLARE u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();bid uuid;oid uuid:=gen_random_uuid();did uuid:=gen_random_uuid();claim jsonb;variant text;n int:=0;response jsonb;number bigint:=8000000000000000000+(random()*1000000000)::bigint;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ SELECT id INTO STRICT bid FROM public.ff_branches WHERE code='cairo' AND ff_private.ff360_is_operating_branch(id);
+ INSERT INTO auth.users(id,email) VALUES(u,'ff360-qa-'||u::text||'@example.invalid');
+ INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(u,'QA isolated','customer_service',true);
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(sid,u,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour');
+ INSERT INTO public.ff_drivers(id,name,branch_id,active) VALUES(did,'QA isolated',bid,false);
+ INSERT INTO public.ff_orders(id,order_number,branch_id,phone_snapshot,area_snapshot,created_by,created_at,business_date) VALUES(oid,number,bid,'000000000','QA isolated',u,(((statement_timestamp() AT TIME ZONE 'Asia/Aden')::date+time '10:00') AT TIME ZONE 'Asia/Aden'),(statement_timestamp() AT TIME ZONE 'Asia/Aden')::date);
+ claim:=jsonb_build_object('sub',u,'role','authenticated','session_id',sid);
+ PERFORM set_config('request.jwt.claims',claim::text,true);
+ IF public.ff_step12_session_valid() IS DISTINCT FROM true THEN RAISE EXCEPTION 'invalid fixture';END IF;
+ SET LOCAL ROLE authenticated;
+ response:=public.ff38_dispatch(oid,did);
+ IF response->>'state' IS DISTINCT FROM 'queued' THEN RAISE EXCEPTION 'valid targeted dispatch failed %',response;END IF;
+ response:=public.ff49_manual_dispatch(oid,did,'QA isolated reason');
+ IF response->>'state' IS DISTINCT FROM 'queued' THEN RAISE EXCEPTION 'valid manual dispatch failed %',response;END IF;
+ RESET ROLE;
+ FOREACH variant IN ARRAY ARRAY['missing','malformed','forged','expired','cutoff','banned'] LOOP
+  claim:=jsonb_build_object('sub',u,'role','authenticated');
+  IF variant='malformed' THEN claim:=claim||jsonb_build_object('session_id','bad');
+  ELSIF variant='forged' THEN claim:=claim||jsonb_build_object('session_id',gen_random_uuid());
+  ELSIF variant IN ('expired','cutoff','banned') THEN claim:=claim||jsonb_build_object('session_id',sid);END IF;
+  IF variant='expired' THEN UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=sid;END IF;
+  IF variant='cutoff' THEN UPDATE auth.sessions SET not_after=statement_timestamp()+interval '1 hour' WHERE id=sid;INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(u,statement_timestamp());END IF;
+  IF variant='banned' THEN DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id=u;UPDATE auth.users SET banned_until=statement_timestamp()+interval '1 hour' WHERE id=u;END IF;
+  PERFORM set_config('request.jwt.claims',claim::text,true);
+  IF public.ff_step12_session_valid() IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid fixture %',variant;END IF;
+  SET LOCAL ROLE authenticated;
+  BEGIN PERFORM public.ff38_dispatch(oid,did);RAISE EXCEPTION 'dispatch accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff49_manual_dispatch(oid,did,'QA isolated reason');RAISE EXCEPTION 'manual dispatch accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff38_cancel_unassigned_order(oid,'QA isolated reason');RAISE EXCEPTION 'cancel accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  RESET ROLE;
+ END LOOP;
+ IF n<>18 OR (SELECT status FROM public.ff_orders WHERE id=oid)<>'new' OR (SELECT count(*) FROM public.ff49_manual_dispatch_audit WHERE order_id=oid)<>1 OR EXISTS(SELECT 1 FROM public.ff38_delivery_tasks WHERE order_id=oid) OR EXISTS(SELECT 1 FROM public.ff38_dispatch_offers WHERE order_id=oid) THEN RAISE EXCEPTION 'denial or mutation mismatch';END IF;
+ UPDATE auth.users SET banned_until=NULL WHERE id=u;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated','session_id',sid)::text,true);
+ SET LOCAL ROLE authenticated;
+ IF public.ff38_cancel_unassigned_order(oid,'QA restored')->>'status' IS DISTINCT FROM 'cancelled' THEN RAISE EXCEPTION 'restored cancel failed';END IF;
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.ff38_order_cancellation_audit WHERE order_id=oid)<>1 THEN RAISE EXCEPTION 'cancel audit mismatch';END IF;
+ PERFORM set_config('request.jwt.claims','{}',true);
+END $qa$;
+ROLLBACK;
