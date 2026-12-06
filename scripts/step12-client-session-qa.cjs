@@ -4,15 +4,15 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('index.html','utf8');
 function extract(a,b){const x=source.indexOf(a),y=source.indexOf(b,x+a.length);assert(x>=0&&y>x,'missing source marker '+a);return source.slice(x,y);}
-const reloadSource=extract('async function reload(force=false)','function ding()');
+const reloadSource=extract('let ffSnapshotRetryAfter=0,ffSnapshotConsecutiveFailures=0;','function ding()');
 const roleSource=extract('async function ff28ReadRole(','async function setSession(');
 const logoutSource=extract("$('logoutBtn').onclick=","$('refreshBtn').onclick=");
 const defer=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 const tick=()=>new Promise(r=>setImmediate(r));
 function harness(){
  const elements=new Map(),events=[],calls=[],toasts=[];
- const $=id=>{if(!elements.has(id))elements.set(id,{disabled:false,textContent:'',classList:{add(){},remove(){}}});return elements.get(id)};
- const c=vm.createContext({console,Date,Event:class{constructor(t){this.type=t}},window:{dispatchEvent:e=>events.push(e.type)},$,data:{role:'cashier'},user:{id:'A'},ff28Epoch:1,ffV12AssemblyActive:false,client:{auth:{signOut:async()=>({error:null})}},inFlight:false,ffSnapshotRetryAfter:0,ffSnapshotConsecutiveFailures:0,selfPermissionsNextTry:0,selfPermissions:null,selfPermissionsFetchedAt:0,rejectPermissionsNextTry:0,rejectPermissions:{},rejectPermissionReady:false,additionReady:false,additionData:[],lastAdditionKey:'',fetchCount:0,ff39LastSync:Date.now(),draw(){events.push('draw')},conn(){events.push('conn')},ding(){events.push('ding')},notify(){events.push('notify')},ff39RefreshInbox(){events.push('inbox')},time:()=>'',toast:s=>toasts.push(s),rpc:async(name)=>{calls.push(name);if(name==='ff49_snapshot')return {role:c.data.role};if(name==='ff38_my_permissions')return {view_reports:true};if(name==='ff52_list_additions'||name==='ff38_get_reject_permissions')return [];throw Error(name)},resetUI(){events.push('reset');c.ff28Epoch++;c.user=null;c.data=null;c.inFlight=false;c.selfPermissions=null;c.additionData=[];}});
+ const $=id=>{if(!elements.has(id))elements.set(id,{disabled:false,textContent:'',dataset:{},classList:{add(){},remove(){}}});return elements.get(id)};
+ const c=vm.createContext({console,Date,Event:class{constructor(t){this.type=t}},window:{dispatchEvent:e=>events.push(e.type),addEventListener(){}},navigator:{onLine:true},$,data:{role:'cashier'},user:{id:'A'},ff28Epoch:1,ffV12AssemblyActive:false,client:{auth:{signOut:async()=>({error:null})}},inFlight:false,ffSnapshotRetryAfter:0,ffSnapshotConsecutiveFailures:0,selfPermissionsNextTry:0,selfPermissions:null,selfPermissionsFetchedAt:0,rejectPermissionsNextTry:0,rejectPermissions:{},rejectPermissionReady:false,additionReady:false,additionData:[],lastAdditionKey:'',fetchCount:0,ff39LastSync:Date.now(),draw(){events.push('draw')},conn(s){events.push('conn');$('connection').textContent=s},ding(){events.push('ding')},notify(){events.push('notify')},ff39RefreshInbox(){events.push('inbox')},time:()=>'',toast:s=>toasts.push(s),rpc:async(name)=>{calls.push(name);if(name==='ff49_snapshot')return {role:c.data.role};if(name==='ff38_my_permissions')return {view_reports:true};if(name==='ff52_list_additions'||name==='ff38_get_reject_permissions')return [];throw Error(name)},resetUI(){events.push('reset');c.ff28Epoch++;c.user=null;c.data=null;c.inFlight=false;c.selfPermissions=null;c.additionData=[];c.ffSnapshotStatus('locked');}});
  vm.runInContext(reloadSource+'\n'+roleSource+'\n'+logoutSource,c);
  return {c,events,calls,toasts,$};
 }
@@ -67,4 +67,19 @@ async function main(){
  {const h=harness(),d=defer();h.c.client.auth.signOut=async()=>d.promise;const p=h.$('logoutBtn').onclick();switchAccount(h);d.resolve({error:null});await p;assert.equal(h.c.user.id,'B');assert(!h.events.includes('reset'));count++;}
  assert.equal(count,14);console.log('PASS STEP12 client session generation: '+count+' cases; deferred RPC isolation, revoked session, role fallback, logout');
 }
-main().then(submitChecks).catch(e=>{console.error(e);process.exitCode=1});
+async function connectionChecks(){
+ let n=0;
+ // No false success on offline; keep last confirmed snapshot time and make no request.
+ {const h=harness();await h.c.reload(true);const at=h.$('connection').dataset.lastConfirmedAt;assert(at);assert.equal(h.$('connection').dataset.syncState,'confirmed');const before=h.calls.length;h.c.navigator.onLine=false;await h.c.ffSnapshotNetworkChanged();await h.c.reload(true);assert.equal(h.calls.length,before);assert.equal(h.$('connection').dataset.syncState,'offline');assert.equal(h.$('connection').dataset.lastConfirmedAt,at);n++;}
+ // Reconnect reads exactly once even with a previous retry backoff, without writing.
+ {const h=harness();h.c.navigator.onLine=false;await h.c.ffSnapshotNetworkChanged();h.c.navigator.onLine=true;await h.c.ffSnapshotNetworkChanged();assert.equal(h.calls.filter(x=>x==='ff49_snapshot').length,1);assert(h.calls.every(x=>['ff49_snapshot','ff38_my_permissions','ff52_list_additions','ff38_get_reject_permissions'].includes(x)));assert.equal(h.$('connection').dataset.syncState,'confirmed');n++;}
+ // A failed refresh is stale, never a newer confirmed timestamp.
+ {const h=harness();await h.c.reload(true);const at=h.$('connection').dataset.lastConfirmedAt;h.c.rpc=async()=>{throw Error('network timeout')};await h.c.reload(true);assert.equal(h.$('connection').dataset.syncState,'failed');assert.equal(h.$('connection').dataset.lastConfirmedAt,at);n++;}
+ // A pre-disconnect response cannot update after reconnect; release only its own
+ // in-flight slot, then re-read once and confirm the new response.
+ {const h=harness(),old=defer(),fresh=defer();let calls=0;h.c.rpc=async name=>{if(name==='ff49_snapshot')return ++calls===1?old.promise:fresh.promise;return name==='ff38_my_permissions'?{}:[]};const p=h.c.reload(true);h.c.navigator.onLine=false;await h.c.ffSnapshotNetworkChanged();h.c.navigator.onLine=true;await h.c.ffSnapshotNetworkChanged();assert.equal(calls,1);old.resolve({role:'cashier',marker:'old'});await p;await tick();assert.equal(calls,2);assert.equal(h.$('connection').dataset.syncState,'recovering');assert.notEqual(h.c.data.marker,'old');fresh.resolve({role:'cashier',marker:'new'});await tick();assert.equal(h.c.data.marker,'new');assert.equal(h.$('connection').dataset.syncState,'confirmed');n++;}
+ // Sign-out clears timestamp, and a late response cannot revive old status.
+ {const h=harness();await h.c.reload(true);const d=defer();h.c.rpc=async()=>d.promise;const p=h.c.reload(true);h.c.resetUI();d.resolve({role:'cashier'});await p;assert.equal(h.$('connection').dataset.syncState,'locked');assert.equal(h.$('connection').dataset.lastConfirmedAt,'');n++;}
+ assert.equal(n,5);console.log('PASS D129 staff snapshot recovery: '+n+' cases; offline no reads, no automatic mutation replay, fresh generation only');
+}
+main().then(submitChecks).then(connectionChecks).catch(e=>{console.error(e);process.exitCode=1});
