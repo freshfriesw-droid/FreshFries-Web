@@ -1,0 +1,48 @@
+BEGIN;
+DO $qa$
+DECLARE u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();bid uuid;rid uuid;q uuid:=gen_random_uuid();payload jsonb;r jsonb;claim jsonb;variant text;n int:=0;reward_code text:='QA-'||upper(gen_random_uuid()::text);token uuid:=gen_random_uuid();reward_rid uuid;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ SELECT id INTO STRICT bid FROM public.ff_branches WHERE code='cairo' AND ff_private.ff360_is_operating_branch(id);
+ IF has_function_privilege('authenticated','public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)','EXECUTE') OR has_function_privilege('anon','public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)','EXECUTE') THEN RAISE EXCEPTION 'direct create still granted';END IF;
+ IF NOT has_function_privilege('authenticated','public.ff27_submit(uuid,text,jsonb)','EXECUTE') OR NOT has_function_privilege('authenticated','public.ff_reward_redeem(text,uuid,text,text,numeric,text,uuid,boolean)','EXECUTE') THEN RAISE EXCEPTION 'authorized entrypoint lost';END IF;
+ INSERT INTO auth.users(id,email) VALUES(u,'ff360-qa-'||u::text||'@example.invalid');
+ INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(u,'QA isolated','customer_service',true);
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(sid,u,statement_timestamp()-interval '1 hour',statement_timestamp(),statement_timestamp()+interval '1 hour');
+ payload:=jsonb_build_object('p_branch',bid,'p_customer_name','QA isolated','p_phone','000000000','p_items',jsonb_build_array(jsonb_build_object('name','QA isolated item','qty',1,'price',1)),'p_notes','QA isolated');
+ INSERT INTO public.ff_reward_codes(code,kind,recipient_name,recipient_phone,items,issued_by) VALUES(reward_code,'hospitality','QA isolated','000000000',payload->'p_items',u);
+ claim:=jsonb_build_object('sub',u,'role','authenticated','session_id',sid);
+ PERFORM set_config('request.jwt.claims',claim::text,true);
+ IF public.ff_step12_session_valid() IS DISTINCT FROM true THEN RAISE EXCEPTION 'invalid fixture';END IF;
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.ff49_create_reservation(bid,'QA isolated','000000000',NULL,payload->'p_items','QA isolated');RAISE EXCEPTION 'direct call accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ r:=public.ff27_submit(q,'reservation',payload);rid:=(r->>'reservation_id')::uuid;
+ IF rid IS NULL OR public.ff27_submit(q,'reservation',payload) IS DISTINCT FROM r THEN RAISE EXCEPTION 'atomic reservation or replay failed';END IF;
+ IF public.ff49_reservation_transition(rid,'reviewed','QA review')->>'status'<>'reviewed' THEN RAISE EXCEPTION 'valid transition failed';END IF;
+ r:=public.ff_reward_redeem(reward_code,bid,'reservation','',0,'QA isolated',token,true);reward_rid:=(r->>'reservation_id')::uuid;
+ IF reward_rid IS NULL OR (public.ff_reward_redeem(reward_code,bid,'reservation','',0,'QA isolated',token,true)->>'reservation_id')::uuid IS DISTINCT FROM reward_rid THEN RAISE EXCEPTION 'reward replay failed';END IF;
+ RESET ROLE;
+ FOREACH variant IN ARRAY ARRAY['missing','malformed','forged','expired','cutoff','banned'] LOOP
+  claim:=jsonb_build_object('sub',u,'role','authenticated');
+  IF variant='malformed' THEN claim:=claim||jsonb_build_object('session_id','bad');
+  ELSIF variant='forged' THEN claim:=claim||jsonb_build_object('session_id',gen_random_uuid());
+  ELSIF variant IN ('expired','cutoff','banned') THEN claim:=claim||jsonb_build_object('session_id',sid);END IF;
+  IF variant='expired' THEN UPDATE auth.sessions SET not_after=statement_timestamp()-interval '1 second' WHERE id=sid;END IF;
+  IF variant='cutoff' THEN UPDATE auth.sessions SET not_after=statement_timestamp()+interval '1 hour' WHERE id=sid;INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(u,statement_timestamp());END IF;
+  IF variant='banned' THEN DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id=u;UPDATE auth.users SET banned_until=statement_timestamp()+interval '1 hour' WHERE id=u;END IF;
+  PERFORM set_config('request.jwt.claims',claim::text,true);
+  IF public.ff_step12_session_valid() IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid fixture %',variant;END IF;
+  SET LOCAL ROLE authenticated;
+  BEGIN PERFORM public.ff49_reservation_transition(rid,'confirmed','QA denial');RAISE EXCEPTION 'transition accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  BEGIN PERFORM public.ff_reward_redeem(reward_code,bid,'reservation','',0,'QA isolated',token,true);RAISE EXCEPTION 'reward accepted invalid session';EXCEPTION WHEN insufficient_privilege THEN n:=n+1;END;
+  RESET ROLE;
+ END LOOP;
+ IF n<>12 OR (SELECT count(*) FROM public.ff49_reservations WHERE created_by=u)<>2 OR (SELECT status FROM public.ff49_reservations WHERE id=rid)<>'reviewed' OR (SELECT count(*) FROM public.ff49_reservation_events WHERE reservation_id=rid)<>2 THEN RAISE EXCEPTION 'denial or mutation count mismatch';END IF;
+ UPDATE auth.users SET banned_until=NULL WHERE id=u;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated','session_id',sid)::text,true);
+ SET LOCAL ROLE authenticated;
+ IF public.ff49_reservation_transition(rid,'confirmed','QA restored')->>'status'<>'confirmed' THEN RAISE EXCEPTION 'restored transition failed';END IF;
+ RESET ROLE;
+ PERFORM set_config('request.jwt.claims','{}',true);
+END $qa$;
+ROLLBACK;
