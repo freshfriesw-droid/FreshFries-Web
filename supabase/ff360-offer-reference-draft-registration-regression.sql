@@ -34,7 +34,13 @@ BEGIN
  IF ff_private.ff360_offer_reference_status(v,br)->>'status'<>'reference_changed' THEN RAISE EXCEPTION 'Changed reference not detected';END IF;
  n:=ff_private.ff360_menu_accept(s||jsonb_build_object('allergyStatus','hidden','serverNow',clock_timestamp(),'offers','[]'::jsonb));
  IF ff_private.ff360_offer_reference_status(v,br)->>'status'<>'not_current_source' OR NOT EXISTS(SELECT 1 FROM public.ff_offers WHERE id=v AND NOT active) THEN RAISE EXCEPTION 'Source disappearance/archive failed';END IF;
- IF denied<>8 THEN RAISE EXCEPTION 'Expected eight denials; got %',denied;END IF;
+ -- Expired source can never be newly registered even if a historical source payload is syntactically valid.
+ o:=o||jsonb_build_object('id','ofr_FF-OFR-998','sku','FF-OFR-998','name','FF360 QA expired reference','startsAt',to_char((clock_timestamp()-interval '2 hours') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'endsAt',to_char((clock_timestamp()-interval '1 second') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+ n:=ff_private.ff360_menu_accept(s||jsonb_build_object('allergyStatus','hidden','serverNow',clock_timestamp(),'offers',jsonb_build_array(o)));
+ SELECT source_at INTO t FROM ff_private.ff360_menu_sync_state WHERE singleton;
+ BEGIN PERFORM ff_private.ff360_register_offer_reference_draft('FF-OFR-998',t,repeat('0',64));RAISE EXCEPTION 'Expired source registered';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM NOT IN ('Reference missing or ambiguous','Source stale or changed') THEN RAISE;END IF;denied:=denied+1;END;
+ BEGIN INSERT INTO public.ff_offers(name,price,details) VALUES('FF360 QA malformed reference',1,'{"ff360_reference":{"activation_authorized":false}}');RAISE EXCEPTION 'Malformed metadata accepted';EXCEPTION WHEN check_violation THEN IF SQLERRM<>'Invalid reference metadata' THEN RAISE;END IF;denied:=denied+1;END;
+ IF denied<>10 THEN RAISE EXCEPTION 'Expected ten denials; got %',denied;END IF;
  IF EXISTS(SELECT 1 FROM public.ff_offers WHERE active) OR has_function_privilege('anon','ff_private.ff360_register_offer_reference_draft(text,timestamptz,text)','EXECUTE') OR has_function_privilege('authenticated','ff_private.ff360_register_offer_reference_draft(text,timestamptz,text)','EXECUTE') OR has_function_privilege('service_role','ff_private.ff360_register_offer_reference_draft(text,timestamptz,text)','EXECUTE') THEN RAISE EXCEPTION 'Unexpected activation or grant';END IF;
 END $qa$;
 ROLLBACK;
