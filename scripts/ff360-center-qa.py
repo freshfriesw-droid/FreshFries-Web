@@ -1,5 +1,5 @@
 from pathlib import Path
-import ast,re,base64,json,copy,datetime,os,shutil,csv,io
+import ast,re,base64,json,copy,datetime,os,shutil,csv,io,zipfile,xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
 root=Path(os.environ.get('FF_QA_ROOT',Path(__file__).resolve().parents[1])); wr=Path(os.environ.get('FF_QA_OUTPUT',root/'ff360-center-evidence'));wr.mkdir(parents=True,exist_ok=True); source=Path(os.environ.get('FF_QA_INDEX',root/'index.html'))
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a06-navigation-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
@@ -313,6 +313,17 @@ with sync_playwright() as pw:
   with p.expect_download() as info: gx.click()
   gl_download=info.value;gl_raw=Path(gl_download.path()).read_bytes();gl_rows=list(csv.reader(io.StringIO(gl_raw.decode('utf-8-sig'))))
   ck(f'{w} exact separate journal CSV with formula neutralization',gl_download.suggested_filename=='FF360-journal-movements-all-2026-11-27-2026-12-03.csv' and gl_raw.startswith(bytes([239,187,191])) and len(gl_rows)==4 and gl_rows[1][7]=='9007199254740993.01' and gl_rows[2][5]=="'=QA formula" and gl_rows[3][7]==gl_rows[3][8])
+  def read_xlsx(locator):
+   before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+   with p.expect_download() as info:locator.click()
+   d=info.value
+   with zipfile.ZipFile(d.path()) as z:
+    sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'));ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+    assert not sheet.findall('.//x:f',ns) and sheet.find('.//x:sheetView',ns).get('rightToLeft')=='1'
+    rows=[[cell.find('x:is/x:t',ns).text or '' for cell in row.findall('x:c',ns)] for row in sheet.findall('.//x:row',ns)]
+   assert p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>before
+   return d.suggested_filename,rows
+  xn,xr=read_xlsx(ins.locator('[data-ff360-gl-period-xlsx]'));ck(f'{w} native journal XLSX exact decimals and safe literal strings',xn=='FF360-journal-movements-all-2026-11-27-2026-12-03.xlsx' and xr[1][7]=='9007199254740993.01' and xr[2][5]=='=QA formula' and xr[3][7]==xr[3][8])
   bad=envelope();bad['gl_period_review']['rows'][0]['debit']='9007199254740993.02';setval(bad);ck(f'{w} exact penny mismatch rejected',ga.count()==0 and gx.count()==0)
   bad=envelope();bad['gl_period_review']['totals']['credit']='9007199254740993.00';setval(bad);ck(f'{w} unbalanced totals rejected',ga.count()==0 and gx.count()==0)
   bad=envelope();bad['gl_period_review']['opening_balances_included']=True;setval(bad);ck(f'{w} unsupported opening balance assertion rejected',ga.count()==0)
@@ -328,8 +339,11 @@ with sync_playwright() as pw:
    download=info.value;raw=Path(download.path()).read_bytes()
    return download.suggested_filename,raw,list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
   name,raw,rows=read_export();ck(f'{w} global CSV export exact counts and UTF-8 BOM',name=='FF360-development-readiness-all-2026-12-03.csv' and raw.startswith(bytes([239,187,191])) and len(rows)==113 and any(r[:3]==['مراجعة الأيام حسب الزمن','مراجعات الأيام المنقضية المتبقية','3'] for r in rows) and any(r[:3]==['رقابة طابور المزامنة','متوسط مدة النجاح (مللي ثانية)','3000'] for r in rows) and any(r[:3]==['رقابة دفعات الاستلام','استلامات دون دليل دفعات','1'] for r in rows) and any(r[:3]==['مراجعة الشهر','مراجعات كامل الشهر المتوقعة','62'] for r in rows) and any(r[:3]==['مزامنة مراجع الموظفين','مطابقة المحتوى','المحتوى المحلي مطابق للقطة المقبولة'] for r in rows) and any(r[:3]==['مزامنة مراجع الموظفين','عدد المراجع المحلية','32'] for r in rows) and any(r[:3]==['رقابة الحدود','أزواج المادة والمخزن المسجلة','6'] for r in rows) and any(r[:3]==['مراجعات الأيام','الأيام ذات المراجعة الحالية','4'] for r in rows) and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','3'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','6'] for r in rows) and any(r[:3]==['المخزون','إرساليات قيد النقل','1'] for r in rows) and any(r[:3]==['المشتريات','فواتير الموردين المطابقة','1'] for r in rows) and all(r[3]=='all' for r in rows[1:]))
+  xn,xr=read_xlsx(ins.locator('[data-ff360-readiness-xlsx]'));ck(f'{w} readiness native XLSX matches current scoped CSV',xn=='FF360-development-readiness-all-2026-12-03.xlsx' and xr==rows)
   ck(f'{w} export includes source and excludes personal data',all(r[4] in ['A08 / institutional_development v1','A08 / ff360_pos_journal_review','A08 / ff360_inventory_count_review','A08 / ff360_hr_day_review_rollup','A08 / ff360_hr_month_review_rollup','A08 / ff360_inventory_limit_review','A08 / ff360_purchase_lot_review_recent','A08 / ff360_reference_sync_health'] for r in rows[1:]) and not any('QA employee' in r for r in rows))
   setval(envelope('b1'),'b1');name,raw,rows=read_export();ck(f'{w} branch export scoped without global HR chart or supplier refs',name=='FF360-development-readiness-cairo-2026-12-03.csv' and len(rows)==52 and any(r[:3]==['رقابة دفعات الاستلام','استلامات الفترة','1'] for r in rows) and any(r[:3]==['رقابة الحدود','أزواج المادة والمخزن المسجلة','3'] for r in rows) and any(r[:3]==['مراجعات الأيام','الأيام ذات المراجعة الحالية','2'] for r in rows) and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','2'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','0'] for r in rows) and all(r[3]=='cairo' and r[0] not in ['مراجعة الهوية الوظيفية','مراجعة الشهر','مراجعة الأيام حسب الزمن','مزامنة مراجع الموظفين','مزامنة مراجع الموردين','محاولات المزامنة','رقابة طابور المزامنة'] and r[1] not in ['حسابات الدليل','المواد المعرفة','مراجع الموردين التشغيلية','المراجع المتحقق منها'] for r in rows[1:]))
+  xn,xr=read_xlsx(ins.locator('[data-ff360-readiness-xlsx]'));ck(f'{w} branch XLSX same scoped rows',xn=='FF360-development-readiness-cairo-2026-12-03.xlsx' and xr==rows)
+  denied=[];p.on('download',lambda d:denied.append(d.suggested_filename));p.evaluate("()=>{__qaCenterReply.mode='error'}");ins.locator('[data-ff360-readiness-xlsx]').click();p.wait_for_function("()=>!document.querySelector('[data-ff360-readiness-xlsx]')");ck(f'{w} server denial blocks cached report export',not denied)
   bad=envelope();bad['institutional_development']['inventory']['in_transit']=99;setval(bad);ck(f'{w} contradictory transit counts rejected',ic.count()==0 and exp.count()==0)
   bad=envelope();bad['institutional_development']['purchases']['matched_receipts']=99;setval(bad);ck(f'{w} impossible matched receipt count rejected',ic.count()==0 and exp.count()==0)
   setval(envelope(),None,'stale');ck(f'{w} stale data export unavailable',exp.count()==0)
