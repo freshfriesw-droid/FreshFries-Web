@@ -24,4 +24,20 @@ BEGIN
  END IF;
  END LOOP;
 END $qa$;
+DO $qa$
+DECLARE f text;g text;expr text;row record;actual boolean;
+BEGIN
+ IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'unbound QA required';END IF;
+ f:=pg_get_functiondef('ff_private.ff360_financial_dev_status(uuid)'::regprocedure);g:=pg_get_functiondef('ff_private.ff360_cashbox_opening_draft_insert_guard()'::regprocedure);
+ IF position('JOIN public.ff_profiles p ON p.user_id=a.user_id JOIN public.ff_user_branches ub ON ub.user_id=a.user_id AND ub.branch_id=d.branch_id WHERE a.desk_code=d.code AND p.active AND p.role=''cashier''' in f)=0 OR position('JOIN public.ff_profiles p ON p.user_id=a.user_id JOIN public.ff_user_branches ub ON ub.user_id=a.user_id AND ub.branch_id=d.branch_id WHERE d.code=NEW.desk_code' in g)=0 THEN RAISE EXCEPTION 'branch membership guard absent';END IF;
+ -- Extract the actual assignment predicate and evaluate it on fixtures without any writes.
+ expr:=substring(f FROM '(EXISTS\(SELECT 1 FROM public\.ff_luxe_cashier_staff_desks a[^\n]+\)) assigned');
+ IF expr IS NULL THEN RAISE EXCEPTION 'assignment predicate missing';END IF;
+ expr:=replace(replace(replace(expr,'public.ff_luxe_cashier_staff_desks','assignments'),'public.ff_profiles','profiles'),'public.ff_user_branches','memberships');
+ FOR row IN SELECT * FROM (VALUES (true,'cashier',true,true),(true,'cashier',false,false),(false,'cashier',true,false),(true,'customer_service',true,false),(false,'customer_service',false,false)) x(active,role,member,expected) LOOP
+ EXECUTE 'WITH assignments(user_id,desk_code) AS (VALUES (1,''desk'')), profiles(user_id,active,role) AS (VALUES (1,$1,$2)), memberships(user_id,branch_id) AS (VALUES (1,CASE WHEN $3 THEN ''branch'' ELSE ''other'' END)), desks(code,branch_id) AS (VALUES (''desk'',''branch'')) SELECT '||expr||' FROM desks d' INTO actual USING row.active,row.role,row.member;
+ IF actual IS DISTINCT FROM row.expected THEN RAISE EXCEPTION 'assignment predicate mismatch';END IF;
+ END LOOP;
+ IF ff_private.ff360_financial_dev_status(NULL) IS NOT NULL THEN RAISE EXCEPTION 'manager status leaked without scope';END IF;
+END $qa$;
 ROLLBACK;

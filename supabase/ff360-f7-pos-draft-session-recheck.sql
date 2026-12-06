@@ -101,4 +101,62 @@ END $function$
 DO $guard$ BEGIN
  IF EXISTS(SELECT FROM pg_temp.ff360_draft_scope_before b LEFT JOIN pg_proc p USING(oid) WHERE p.oid IS NULL OR ROW(p.proacl,p.proowner,p.provolatile,p.prosecdef,p.proconfig) IS DISTINCT FROM ROW(b.proacl,b.proowner,b.provolatile,b.prosecdef,b.proconfig)) THEN RAISE EXCEPTION 'draft attributes changed';END IF;
 END $guard$;
+DO $guard$ BEGIN
+ IF md5(pg_get_functiondef('ff_private.ff360_financial_dev_status(uuid)'::regprocedure))<>'954001b3fc64ab27d1e63f577082b744' OR md5(pg_get_functiondef('ff_private.ff360_cashbox_opening_draft_insert_guard()'::regprocedure))<>'dacaaf6e622d07c99baca27025099206' THEN RAISE EXCEPTION 'assignment scope baseline changed';END IF;
+ CREATE TEMP TABLE ff360_assignment_scope_before ON COMMIT DROP AS SELECT oid,proacl,proowner,provolatile,prosecdef,proconfig FROM pg_proc WHERE oid IN ('ff_private.ff360_financial_dev_status(uuid)'::regprocedure,'ff_private.ff360_cashbox_opening_draft_insert_guard()'::regprocedure);
+END $guard$;
+CREATE OR REPLACE FUNCTION ff_private.ff360_financial_dev_status(p_branch uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+DECLARE result jsonb; gate_state boolean;
+BEGIN
+ IF NOT ff_private.ff360_manager_context(p_branch) THEN RETURN NULL;END IF;
+ SELECT enabled INTO gate_state FROM ff_private.ff360_financial_dev_gate WHERE singleton;
+ IF gate_state IS NULL THEN RETURN NULL;END IF;
+ WITH scoped AS MATERIALIZED (SELECT id FROM public.ff_branches WHERE ff_private.ff360_is_operating_branch(id) AND (p_branch IS NULL OR id=p_branch)),
+ desks AS MATERIALIZED (
+ SELECT d.code,EXISTS(SELECT 1 FROM public.ff_luxe_cashier_staff_desks a JOIN public.ff_profiles p ON p.user_id=a.user_id JOIN public.ff_user_branches ub ON ub.user_id=a.user_id AND ub.branch_id=d.branch_id WHERE a.desk_code=d.code AND p.active AND p.role='cashier') assigned
+ FROM public.ff_luxe_cashier_desks d JOIN scoped b ON b.id=d.branch_id WHERE d.active
+ ), drafts AS MATERIALIZED (SELECT d.channel FROM ff_private.ff360_pos_drafts d JOIN scoped b ON b.id=d.branch_id),
+ shifts AS MATERIALIZED (SELECT s.state FROM ff_private.ff360_cashbox_shifts s JOIN scoped b ON b.id=s.branch_id)
+ SELECT jsonb_build_object('schema_version',1,'mode','development_only','scope','operating_branches_only','branch_id',p_branch,'as_of',statement_timestamp(),
+ 'gate_enabled',gate_state,'commercial_activation',false,
+ 'desks',(SELECT count(*) FROM desks),'assigned_desks',(SELECT count(*) FROM desks WHERE assigned),
+ 'drafts',(SELECT count(*) FROM drafts),'local_drafts',(SELECT count(*) FROM drafts WHERE channel='local'),'delivery_drafts',(SELECT count(*) FROM drafts WHERE channel='delivery'),'reservation_drafts',(SELECT count(*) FROM drafts WHERE channel='reservation'),
+ 'opening_proposals',(SELECT count(*) FROM ff_private.ff360_cashbox_opening_drafts x JOIN scoped b ON b.id=x.branch_id),
+ 'shifts',(SELECT count(*) FROM shifts),'open_shifts',(SELECT count(*) FROM shifts WHERE state='open'),'closed_shifts',(SELECT count(*) FROM shifts WHERE state='closed'),
+ 'invoices',(SELECT count(*) FROM ff_private.ff360_pos_invoices x JOIN scoped b ON b.id=x.branch_id),
+ 'collections',(SELECT count(*) FROM ff_private.ff360_pos_collections x JOIN scoped b ON b.id=x.branch_id),
+ 'refunds',(SELECT count(*) FROM ff_private.ff360_pos_refunds x JOIN scoped b ON b.id=x.branch_id),
+ 'closings',(SELECT count(*) FROM ff_private.ff360_cashbox_closings x JOIN scoped b ON b.id=x.branch_id),'voucher_receipts',(SELECT count(*) FROM ff_private.ff360_cashbox_vouchers x JOIN scoped b ON b.id=x.branch_id WHERE direction='in'),'voucher_disbursements',(SELECT count(*) FROM ff_private.ff360_cashbox_vouchers x JOIN scoped b ON b.id=x.branch_id WHERE direction='out'),'voucher_posted',(SELECT count(*) FROM ff_private.ff360_voucher_posting_review x JOIN scoped b ON b.id=x.branch_id WHERE posting_status='posted_development'),'voucher_unposted',(SELECT count(*) FROM ff_private.ff360_voucher_posting_review x JOIN scoped b ON b.id=x.branch_id WHERE posting_status='unposted'),'voucher_reversed',(SELECT count(*) FROM ff_private.ff360_voucher_posting_review x JOIN scoped b ON b.id=x.branch_id WHERE posting_status='reversed_accounting_review_cash_unchanged'))
+ INTO result;
+ -- Counts only, through the existing scoped manager contract; no source amounts or identifiers exposed.
+ RETURN result || jsonb_build_object('pos_journal_review',(
+ SELECT jsonb_build_object('source','ff360_pos_journal_review','mode','development_reconciliation_only','events',count(*),
+ 'unposted',count(*) FILTER(WHERE posting_status='unposted'),
+ 'posted',count(*) FILTER(WHERE posting_status='posted_development'),
+ 'reversed',count(*) FILTER(WHERE posting_status='reversed_accounting_review_source_unchanged'),
+ 'review_required',count(*) FILTER(WHERE posting_status='review_required'))
+ FROM ff_private.ff360_pos_journal_review v
+ WHERE ff_private.ff360_is_operating_branch(v.branch_id) AND (p_branch IS NULL OR v.branch_id=p_branch)));
+END $function$
+;
+CREATE OR REPLACE FUNCTION ff_private.ff360_cashbox_opening_draft_insert_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+ IF NEW.branch_id IS NULL OR NOT ff_private.ff360_manager_context(NEW.branch_id) OR NEW.requested_by IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'cashbox opening manager required' USING ERRCODE='42501';END IF;
+ IF NEW.business_date IS NULL OR NEW.business_date NOT BETWEEN date '2020-01-01' AND public.ff_business_date(now()) OR NOT ff_private.ff360_cashbox_finite_money(NEW.proposed_opening_cash) OR NEW.proposed_opening_cash NOT BETWEEN 0 AND 100000000000 OR coalesce(length(btrim(NEW.shift_reference)),0) NOT BETWEEN 1 AND 80 OR coalesce(length(btrim(NEW.evidence_reference)),0) NOT BETWEEN 1 AND 300 OR NEW.shift_reference IS DISTINCT FROM btrim(NEW.shift_reference) OR NEW.evidence_reference IS DISTINCT FROM btrim(NEW.evidence_reference) THEN RAISE EXCEPTION 'invalid explicit opening evidence' USING ERRCODE='22023';END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.ff_luxe_cashier_desks d JOIN public.ff_luxe_cashier_staff_desks a ON a.desk_code=d.code JOIN public.ff_profiles p ON p.user_id=a.user_id JOIN public.ff_user_branches ub ON ub.user_id=a.user_id AND ub.branch_id=d.branch_id WHERE d.code=NEW.desk_code AND d.branch_id=NEW.branch_id AND d.active AND p.user_id=NEW.cashier_id AND p.role='cashier' AND p.active) THEN RAISE EXCEPTION 'cashier desk assignment not verified' USING ERRCODE='42501';END IF;
+ NEW.created_at:=clock_timestamp();RETURN NEW;
+END $function$
+;
+DO $guard$ BEGIN
+ IF EXISTS(SELECT FROM pg_temp.ff360_assignment_scope_before b LEFT JOIN pg_proc p USING(oid) WHERE p.oid IS NULL OR ROW(p.proacl,p.proowner,p.provolatile,p.prosecdef,p.proconfig) IS DISTINCT FROM ROW(b.proacl,b.proowner,b.provolatile,b.prosecdef,b.proconfig)) THEN RAISE EXCEPTION 'assignment attributes changed';END IF;
+END $guard$;
 COMMIT;
