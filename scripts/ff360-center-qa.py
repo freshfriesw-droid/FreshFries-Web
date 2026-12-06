@@ -632,6 +632,73 @@ with sync_playwright() as pw:
    finrefresh();finfill(kind,values);fc.check();ck(f'{w} financial {kind} valid form',fsubmit.is_enabled());fsubmit.click();p.wait_for_function("()=>document.getElementById('ff360FinStatus').dataset.status==='saved'");ck(f'{w} financial {kind} exact server action',p.evaluate("k=>__finWrites.at(-1).command===k&&Object.keys(__finWrites.at(-1)).sort().join(',')==='action,branch_id,command,payload'",kind))
   ck(f'{w} financial no horizontal overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
   p.evaluate("()=>{__finMode='hold';window.__finRelease=null}");fr.click();p.wait_for_function("()=>typeof __finRelease==='function'");setval(finmap(envelope('b2')),finids['b2']);p.evaluate("()=>__finRelease()");p.wait_for_timeout(150);ck(f'{w} financial stale response discarded after branch change',fa.is_disabled() and fsubmit.is_disabled() and fp.locator('#ff360FinSummary').inner_text()=='')
+  # F8 UI: actual existing manager page, strict synthetic HTTP results, 15 commands and exact recovery.
+  p.evaluate("""()=>{const old=window.fetch;window.__f8Restore=()=>window.fetch=old;window.__f8Mode='closed';window.__f8Writes=[];window.__f8Saved={};const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  window.fetch=async(u,o)=>{if(!String(u).endsWith('/functions/v1/ff360-master-editor')||!o?.body)return old(u,o);const a=JSON.parse(o.body);if(!['f8_review','f8_dev'].includes(a.action))return old(u,o);const open=__f8Mode!=='closed',base={branch_id:a.branch_id,financial_gate:open,ledger_gate:open,inventory_gate:open,commercial_activation:__f8Mode==='unsafe'};let result;
+  if(a.action==='f8_review'){result={...base,mode:'f8_development_review_only',review:a.review};if(a.review==='workspace'){const ws=Object.fromEntries(['accounts','warehouses','destinations','materials','balances','counts','suppliers','conversions','purchase_lines','receipts','matches','purchase_maps','funding_maps','journals','vouchers','voucher_maps','incoming'].map(k=>[k,[]]));if(open)Object.assign(ws,{
+   accounts:[{id:id(101),code:'ASSET',name:'QA asset',account_class:'asset'},{id:id(102),code:'PAY',name:'QA payable',account_class:'liability'}],
+   warehouses:[{id:id(103),code:'W-A',name:'QA stock',branch_id:a.branch_id}],destinations:[{id:id(104),code:'W-B',name:'QA destination',branch_id:a.branch_id===id(21)?id(22):id(21)}],
+   materials:[{id:id(105),code:'MAT',name:'QA material',base_unit:'kg'}],balances:[{warehouse_id:id(103),material_id:id(105),quantity:'10.25',updated_at:'2026-12-03T08:30:00.123456Z'}],
+   counts:[{id:id(106),warehouse_id:id(103),material_id:id(105),reference:'QA count',difference:'-0.25'}],suppliers:[{id:id(107),name:'QA supplier'}],conversions:[{material_id:id(105),unit:'bag',base_unit:'kg',mode:'measured_quantity',factor:null}],
+   purchase_lines:[{id:id(108),supplier_id:id(107),material_id:id(105),warehouse_id:id(103),reference:'QA PO',unit:'bag',remaining:'2',price:'100',mode:'measured_quantity'}],
+   receipts:[{id:id(109),supplier_id:id(107),material_id:id(105),reference:'QA receipt',base_quantity:'5.5',expected_amount:'200',received_on:'2026-12-03',matched:false,latest_lot_id:null}],
+   matches:[{id:id(110),supplier_id:id(107),reference:'QA invoice',total:'200',business_date:'2026-12-03'}],purchase_maps:[{id:id(111),debit_account_id:id(101),payable_account_id:id(102)}],funding_maps:[{id:id(112),method:'cash',account_id:id(101)}],
+   journals:[{id:id(113),business_date:'2026-12-03',description:'QA journal',source_kind:'purchase_match',amount:'200',remaining_payable:'125',can_reverse:true}],
+   vouchers:[{id:id(114),reference:'QA voucher',direction:'out',purpose:'operating_expense',amount:'50'}],voucher_maps:[{id:id(115),direction:'out',purpose:'operating_expense',cash_account_id:id(101),counter_account_id:id(102)}],
+   incoming:[{id:id(116),material_id:id(105),from_warehouse_id:id(104),to_warehouse_id:id(103),reference:'QA shipment',quantity:'2.5',unit:'kg'}]});
+   if(__f8Mode==='wrong')ws.warehouses[0].branch_id=id(99);if(__f8Mode==='hold')await new Promise(r=>window.__f8Release=r);result={...result,business_date:'2026-12-03',options:ws,limit_per_list:100};}
+   else{const k=a.branch_id+':'+a.target+':'+a.request_id;result={...result,target:a.target,request_id:a.request_id,found:!!__f8Saved[k],id:__f8Saved[k]||null};}}
+  else{__f8Writes.push(a);if(__f8Mode==='absent')throw Error('QA no commit');const k=a.branch_id+':'+a.command+':'+a.payload.request_id,saved=__f8Saved[k]||id(200+__f8Writes.length);__f8Saved[k]=saved;if(__f8Mode==='lost')throw Error('QA committed response lost');result={...base,mode:'f8_development_only',command:a.command,request_id:a.payload.request_id,id:saved};}
+  return new Response(JSON.stringify({ok:true,result}),{status:200});};}""")
+  def openf8(module):
+   p.locator('#ff360-home-button').click();home.locator('[data-module='+module+']').click();setval(finmap(envelope()));return home.locator('#ff360F8Workspace')
+  f8=openf8('accounting');f8.locator('#ff360F8Branch').select_option(finids['b1'])
+  def f8state(state):p.wait_for_function("s=>document.getElementById('ff360F8Status').dataset.status===s",arg=state)
+  def f8load(state='ready'):f8.locator('#ff360F8Refresh').click();f8state(state)
+  def f8field(k):return f8.locator('#ff360F8_'+k)
+  def f8fill(kind,values):
+   f8.locator('#ff360F8Action').select_option(kind)
+   for k,v in values.items():
+    x=f8field(k)
+    if x.evaluate("e=>e.tagName")=='SELECT':x.select_option(v)
+    else:x.fill(v)
+  def f8commit(kind,values):
+   f8load();f8fill(kind,values);sub=f8.locator('#ff360F8Submit');ck(f'{w} F8 {kind} requires explicit confirmation',sub.is_disabled());f8.locator('#ff360F8Confirm').check();ck(f'{w} F8 {kind} exact form enabled',sub.is_enabled());sub.click();f8state('saved');ck(f'{w} F8 {kind} exact server action',p.evaluate("k=>__f8Writes.at(-1).command===k&&__f8Writes.at(-1).action==='f8_dev'&&Object.keys(__f8Writes.at(-1)).sort().join(',')==='action,branch_id,command,payload'",kind))
+  f8load('closed');ck(f'{w} F8 closed gate blocks writes',f8.locator('#ff360F8Action').is_disabled() and f8.locator('#ff360F8Submit').is_disabled() and p.evaluate('__f8Writes.length')==0)
+  for mode in ['unsafe','wrong']:
+   p.evaluate("m=>__f8Mode=m",mode);f8load('unavailable');ck(f'{w} F8 {mode} response denied',f8.locator('#ff360F8Submit').is_disabled())
+  p.evaluate("()=>__f8Mode='valid'");f8load()
+  f8fill('journal_manual',{'reference':'QA journal','description':'QA balanced journal','approval_ref':'QA approval','j0_account_id':uid(101),'j0_debit':'3.25','j1_account_id':uid(102),'j1_credit':'3.24'})
+  f8.locator('#ff360F8Confirm').check();ck(f'{w} F8 unequal journal blocked',f8.locator('#ff360F8Submit').is_disabled())
+  f8field('j1_credit').fill('3.25');f8.locator('#ff360F8Confirm').check();ck(f'{w} F8 balanced decimal journal enabled',f8.locator('#ff360F8Submit').is_enabled())
+  p.evaluate("()=>__f8Mode='lost'");f8.locator('#ff360F8Submit').click();f8state('uncertain');ck(f'{w} F8 lost response locks new command',f8.locator('#ff360F8Submit').is_disabled() and f8.locator('#ff360F8Action').is_disabled() and f8.locator('#ff360F8Recover').is_enabled())
+  ck(f'{w} F8 only marker and digest retained',p.evaluate("()=>{const k=[...Array(sessionStorage.length)].map((_,i)=>sessionStorage.key(i)).find(x=>x.startsWith('ff360-f8-pending-v1:'));const a=JSON.parse(sessionStorage.getItem(k));return Object.keys(a).sort().join(',')==='digest,reference_id,target'&&a.reference_id===__f8Writes[0].payload.request_id}"))
+  f8.locator('#ff360F8Recover').click();f8state('saved');ck(f'{w} F8 exact lookup recovered without duplicate',p.evaluate('__f8Writes.length')==1)
+  p.evaluate("()=>__f8Mode='valid'")
+  approval={'approval_ref':'QA approval'};evidence={**approval,'evidence_ref':'QA evidence'};ref={'reference':'QA reference'};reason={'reason':'QA reason'}
+  for kind,values in [
+   ('journal_reverse',{'entry_id':uid(113),**reason,**approval}),
+   ('purchase_post',{'match_id':uid(110),'map_id':uid(111),**approval}),
+   ('supplier_payment',{'journal_id':uid(113),'map_id':uid(112),'amount':'75',**ref,**evidence}),
+   ('voucher_post',{'voucher_id':uid(114),'map_id':uid(115),**approval})]:f8commit(kind,values)
+  f8=openf8('inventory');f8.locator('#ff360F8Branch').select_option(finids['b1'])
+  f8load();f8fill('stock_issue',{'warehouse_id':uid(103),'material_id':uid(105),'quantity':'0.25',**ref,**reason,**approval});f8.locator('#ff360F8Confirm').check()
+  p.evaluate("()=>__f8Mode='absent'");f8.locator('#ff360F8Submit').click();f8state('uncertain');f8.locator('#ff360F8Recover').click();f8state('retry');ck(f'{w} F8 absent response enables exact retry only',f8.locator('#ff360F8Retry').is_enabled() and f8.locator('#ff360F8Submit').is_disabled())
+  p.evaluate("()=>__f8Mode='valid'");f8.locator('#ff360F8Retry').click();f8state('saved');ck(f'{w} F8 retry exact original body',p.evaluate("()=>JSON.stringify(__f8Writes.at(-1))===JSON.stringify(__f8Writes.at(-2))"))
+  for kind,values in [
+   ('stock_waste',{'warehouse_id':uid(103),'material_id':uid(105),'quantity':'0.25',**ref,**reason,**approval}),
+   ('stock_count',{'warehouse_id':uid(103),'material_id':uid(105),'kind':'daily','actual':'10',**ref,'evidence_ref':'QA evidence','authorization_ref':'QA authorization'}),
+   ('stock_count_adjust',{'count_id':uid(106),**reason,**approval}),
+   ('purchase_order',{'supplier_id':uid(107),'warehouse_id':uid(103),'p0_material_id':uid(105),'p0_unit':'bag','p0_qty':'2','p0_unit_price':'100',**ref,**approval}),
+   ('purchase_receive',{'line_id':uid(108),'quantity':'2','measurements':'2.125,3.375',**ref,**evidence}),
+   ('purchase_lots',{'receipt_id':uid(109),'l0_lot_code':'QA-LOT','l0_quantity':'5.5','l0_expiry_on':'2027-01-01','l0_production_on':'',**evidence}),
+   ('purchase_match',{'supplier_id':uid(107),'receipt_ids':uid(109),'total':'200',**ref,**evidence}),
+   ('stock_dispatch',{'from_warehouse_id':uid(103),'to_warehouse_id':uid(104),'material_id':uid(105),'quantity':'2.5',**ref,**evidence}),
+   ('stock_receive',{'dispatch_id':uid(116),'quantity':'2.5',**evidence})]:f8commit(kind,values)
+  ck(f'{w} F8 exact captured book and measurements and all 15 forms',p.evaluate("()=>{const a=__f8Writes.find(x=>x.command==='stock_count').payload,b=__f8Writes.find(x=>x.command==='purchase_receive').payload;return a.expected_book==='10.25'&&a.book_updated_at==='2026-12-03T08:30:00.123456Z'&&JSON.stringify(b.measurements)==='[\"2.125\",\"3.375\"]'&&new Set(__f8Writes.map(x=>x.command)).size===15}"))
+  ck(f'{w} F8 responsive width',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  p.evaluate("()=>{__f8Mode='hold';window.__f8Release=null}");f8.locator('#ff360F8Refresh').click();p.wait_for_function("()=>typeof __f8Release==='function'");setval(finmap(envelope('b2')),finids['b2']);p.evaluate("()=>__f8Release()");p.wait_for_timeout(150);ck(f'{w} F8 stale response discarded after branch switch',f8.locator('#ff360F8Action').is_disabled() and f8.locator('#ff360F8Summary').inner_text()=='')
+  p.evaluate("()=>__f8Restore()")
   p.evaluate("""()=>{__finRestore();data.branches=__finOriginalBranches;const f=document.getElementById('ffx-branch');f.replaceChildren(...__finOriginalOptions.map(x=>new Option(x[1],x[0])));}""")
   setval(envelope());
   # Existing FF42 route: scoped evidence only, exact money, no settlement writes.
