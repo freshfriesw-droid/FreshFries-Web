@@ -196,6 +196,22 @@ with sync_playwright() as pw:
  from PIL import Image
  im=Image.open(out/"render-1.png").convert("L")
  assert im.getextrema()[0]<100 and sum(1 for p in im.getdata() if p<200)>500,"PDF is visually blank"
+ # Exercise the shared institutional renderer with the real pinned library,
+ # long rows, multiple pages and a revoked rendering callback (synthetic rows only).
+ import base64
+ shared=page.evaluate("""async()=>{const rows=[['المؤشر','القيمة','النطاق','المصدر','وقت القراءة UTC','الفترة'],...Array.from({length:38},(_,i)=>['مراجعة رقم '+i+' — بيانات اختبار طويلة لمطابقة قيود التقرير','9007199254740993.01','cairo','A08 / test fixture','2026-12-03T08:00:00Z','الفترة التجريبية '+i])];const blob=await window.ff360ReportPDF(rows,'تقرير مؤسسي تجريبي',()=>true);return await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.readAsDataURL(blob)})}""")
+ (out/'institutional.pdf').write_bytes(base64.b64decode(shared))
+ assert (out/'institutional.pdf').read_bytes().startswith(b'%PDF')
+ from subprocess import check_output
+ import re
+ count=int(re.search(r'Pages:\s+(\d+)',check_output(['pdfinfo',str(out/'institutional.pdf')],text=True)).group(1))
+ assert count>1
+ run(['pdftoppm','-scale-to','700','-png',str(out/'institutional.pdf'),str(out/'institutional-render')],check=True)
+ images=list(out.glob('institutional-render-*.png'));assert len(images)==count
+ for path in images:
+  im=Image.open(path).convert('L');assert im.getextrema()[0]<100 and sum(1 for px in im.getdata() if px<200)>500
+ assert page.evaluate("""async()=>{let n=0;try{await window.ff360ReportPDF([['مؤشر','قيمة'],['أ','1'],['ب','2']],'اختبار',()=>++n<3);return false}catch{return !document.querySelector('[data-ff360-pdf-layer]')}}""")
+ print('PASS shared institutional PDF: real multi-page nonblank RTL output and revoked render cleanup',flush=True)
  # Exercise the actual preview and sharing code; the OS share boundary is a
  # deterministic stub, not a claim of delivery to a real external recipient.
  page.locator('#ff76Share').click()
