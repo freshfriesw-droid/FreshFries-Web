@@ -1,9 +1,69 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "F7 manager-only native POS server preview using existing picker and authenticated transport; F7 linked source manager preview; D126 server-authoritative branch scope contract for center, receipt read and exports; D126 internal opening/warehouse/linked preview scope selectors; D129 existing staff snapshot read-only connection recovery and last-confirmed status; D129 status before retry and same request identity; D129 queue age, latency, failures and read-only export; D132 manager-global documented service reference in existing integration center",
+  "reviewed_candidate": "F7 manager-only native POS server preview using existing picker and authenticated transport; F7 linked source manager preview; D126 server-authoritative branch scope contract for center, receipt read and exports; D126 internal opening/warehouse/linked preview scope selectors; D129 existing staff snapshot read-only connection recovery and last-confirmed status; D129 status before retry and same request identity; D129 queue age, latency, failures and read-only export; D132 manager-global documented service reference in existing integration center; F11 legacy operations report null/zero distinction, request scope and fresh exports",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
+    {
+      "id": "f11_legacy_report_print_final_scope",
+      "before": "    await logo.decode();win.focus();win.print();",
+      "after": "    await logo.decode();if(!ff40ExportCurrent(binding,r))throw Error('تغير الحساب أو التقرير');win.focus();win.print();"
+    },
+    {
+      "id": "f11_legacy_report_print_quality_scope",
+      "before": "const q=await rpc('ff27_quality',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});if(user?.id!==id)throw Error('تغير الحساب');",
+      "after": "const q=await rpc('ff27_quality',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});if(!ff40ExportCurrent(binding,r)||data?.role!=='manager')throw Error('تغير الحساب أو التقرير');"
+    },
+    {
+      "id": "f11_legacy_report_print_money",
+      "before": "    const summary=branch+' · الطلبات '+fresh.totals.orders+' · المسلّمة '+fresh.totals.delivered+' · قيمة الطلبات المسلّمة '+fresh.totals.delivered_order_value+' ريال';",
+      "after": "    const summary=branch+' · الطلبات '+fresh.totals.orders+' · المسلّمة '+fresh.totals.delivered+' · قيمة الطلبات المسلّمة '+ff40Money(fresh.totals.delivered_order_value);"
+    },
+    {
+      "id": "f11_legacy_report_print_scope",
+      "before": "   if(csv.disabled||!ff40CanReport()||!ff40ReportData)return toast('أعدّ التقرير للفترة المحددة أولًا');\n   const r=ff40ReportData,id=user?.id;\n   const win=!share?window.open('','_blank'):null;\n   try{\n    const fresh=await rpc('ff40_operations_report',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});\n    if(user?.id!==id||ff40ReportData!==r)throw Error('تغير الحساب أو التقرير');",
+      "after": "   const r=ff40ReportData,binding=ff40ReportBinding;\n   if(csv.disabled||!ff40ExportCurrent(binding,r))return toast('أعدّ التقرير للفترة المحددة أولًا');\n   const win=!share?window.open('','_blank'):null;\n   try{\n    const fresh=await ff40FreshExport(binding,r);\n    if(!ff40ExportCurrent(binding,r))throw Error('تغير الحساب أو التقرير');"
+    },
+    {
+      "id": "f11_legacy_report_reset_clear",
+      "before": "resetUI=function(){ff40PriorReset();ff40ReportData=null;ff40AlertsAt=0;",
+      "after": "resetUI=function(){ff40PriorReset();ff40InvalidateReport();ff40AlertsAt=0;"
+    },
+    {
+      "id": "f11_legacy_report_filter_clear",
+      "before": "for(const id of ['ff40From','ff40To','ff40ReportBranch'])$(id).addEventListener('change',()=>{ff40ReportData=null;$('ff40ExportCSV').disabled=true;$('ff40ReportStatus').textContent='تم تغيير عوامل التصفية؛ اضغط إعداد التقرير لتحديث البيانات.'});",
+      "after": "for(const id of ['ff40From','ff40To','ff40ReportBranch'])$(id).addEventListener('change',()=>{ff40InvalidateReport();$('ff40ReportStatus').textContent='تم تغيير عوامل التصفية؛ اضغط إعداد التقرير لتحديث البيانات.'});"
+    },
+    {
+      "id": "f11_legacy_report_csv_revalidate",
+      "before": "function ff40Export(){\n if(!ff40ReportData)return toast('أعد التقرير أولًا');\n const r=ff40ReportData;\n const rows=[['النوع','التاريخ','الاسم','الطلبات/المسندة','المسلّمة','الملغاة','قيمة الطلبات المسلّمة (ريال)','متوسط مدة التسليم (دقيقة)']];\n for(const x of r.branches||[])rows.push(['فرع','',x.branch_name,x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);\n for(const x of r.days||[])rows.push(['يوم',x.day,'',x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);\n for(const x of r.drivers||[])rows.push(['موصل','',x.driver_name,x.assigned,x.delivered,'','',x.avg_delivery_minutes??'']);\n const csv='\\uFEFF'+rows.map(a=>a.map(ff40CsvCell).join(',')).join('\\r\\n');\n const file=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(file);\n const a=document.createElement('a');a.href=url;a.download=`FreshFries_Operations_${r.from}_${r.to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);\n}\n",
+      "after": "async function ff40Export(){\n const binding=ff40ReportBinding,report=ff40ReportData;\n if(!ff40ExportCurrent(binding,report))return toast('أعد التقرير أولًا');\n try{\n const r=await ff40FreshExport(binding,report);\n if(!ff40ExportCurrent(binding,report))return;\n const rows=[['النوع','التاريخ','الاسم','الطلبات/المسندة','المسلّمة','الملغاة','قيمة الطلبات المسلّمة (ريال)','متوسط مدة التسليم (دقيقة)']];\n for(const x of r.branches||[])rows.push(['فرع','',x.branch_name,x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);\n for(const x of r.days||[])rows.push(['يوم',x.day,'',x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);\n for(const x of r.drivers||[])rows.push(['موصل','',x.driver_name,x.assigned,x.delivered,'','',x.avg_delivery_minutes??'']);\n const csv='\\uFEFF'+rows.map(a=>a.map(ff40CsvCell).join(',')).join('\\r\\n');\n const file=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(file);\n const a=document.createElement('a');a.href=url;a.download=`FreshFries_Operations_${r.from}_${r.to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);\n }catch(e){if(ff40ExportCurrent(binding,report)){ff40InvalidateReport();$('ff40ReportStatus').textContent='تعذر التحقق من صلاحية التقرير؛ أعد إعداده.';toast(e.message)}}\n}\n"
+    },
+    {
+      "id": "f11_legacy_report_request_freshness",
+      "before": "async function ff40LoadReport(){\n if(!ff40CanReport())return toast('ليس لديك إذن عرض التقارير');\n const from=$('ff40From').value,to=$('ff40To').value,branch=$('ff40ReportBranch').value||null;\n if(!from||!to||from>to||to>ff40TodayYemen())return toast('راجع تاريخ بداية ونهاية التقرير');\n const b=$('ff40RunReport');b.disabled=true;$('ff40ReportStatus').textContent='جارٍ إعداد التقرير...';\n try{const r=await rpc('ff40_operations_report',{p_from:from,p_to:to,p_branch:branch});\n  if(!r||!r.totals||!Array.isArray(r.branches))throw Error('تنسيق التقرير غير متوقع');\n  ff40ReportData=r;ff40ShowReport(r);\n  $('ff40ReportStatus').textContent=`تقرير الفترة ${from} إلى ${to} · ${branch?branchName(branch):'كل الفروع المسموحة'}`;\n }catch(e){ff40ReportData=null;$('ff40ExportCSV').disabled=true;$('ff40ReportStatus').textContent='تعذر إعداد التقرير: '+e.message;toast(e.message)}\n finally{b.disabled=false}\n}\n",
+      "after": "async function ff40LoadReport(){\n if(!ff40CanReport()||!user?.id)return toast('ليس لديك إذن عرض التقارير');\n const from=$('ff40From').value,to=$('ff40To').value,branch=$('ff40ReportBranch').value||null;\n if(!from||!to||from>to||to>ff40TodayYemen())return toast('راجع تاريخ بداية ونهاية التقرير');\n ff40InvalidateReport();\n const binding={generation:ff40ReportGeneration,connection:client,key:ff40ScopeKey()};\n const b=$('ff40RunReport');b.disabled=true;$('ff40ReportStatus').textContent='جارٍ إعداد التقرير...';\n try{const r=await rpc('ff40_operations_report',{p_from:from,p_to:to,p_branch:branch});\n  if(!ff40ScopeCurrent(binding))return;\n  if(!ff40ValidateReport(r,from,to,branch))throw Error('تنسيق التقرير غير متوقع');\n  ff40ReportData=r;ff40ReportBinding=binding;ff40ShowReport(r);\n  $('ff40ReportStatus').textContent=`تقرير الفترة ${from} إلى ${to} · ${branch?branchName(branch):'كل الفروع المسموحة'}`;\n }catch(e){if(ff40ScopeCurrent(binding)){ff40InvalidateReport();$('ff40ReportStatus').textContent='تعذر إعداد التقرير: '+e.message;toast(e.message)}}\n finally{if(ff40ScopeCurrent(binding))b.disabled=false}\n}\n"
+    },
+    {
+      "id": "f11_legacy_report_kpi_null",
+      "before": "${esc(String(value??0))}</strong></div>`).join('');",
+      "after": "${esc(String(value??'—'))}</strong></div>`).join('');"
+    },
+    {
+      "id": "f11_legacy_report_money_null",
+      "before": "function ff40Money(n){return `${amount(Number(n||0))} ريال`}",
+      "after": "function ff40Money(n){return n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':`${amount(Number(n))} ريال`}"
+    },
+    {
+      "id": "f11_legacy_report_nav_scope",
+      "before": " if(!can)$('ff40ReportsPanel').classList.add('hidden');",
+      "after": " if(!can){$('ff40ReportsPanel').classList.add('hidden');ff40InvalidateReport();}\n else if(ff40ReportBinding&&!ff40ScopeCurrent(ff40ReportBinding))ff40InvalidateReport();"
+    },
+    {
+      "id": "f11_legacy_report_scope_state",
+      "before": "let ff40ReportData=null, ff40AlertsAt=0,ff40AlertsLoading=false,ff40InitializedAlerts=false;",
+      "after": "let ff40ReportData=null,ff40ReportBinding=null,ff40ReportGeneration=0, ff40AlertsAt=0,ff40AlertsLoading=false,ff40InitializedAlerts=false;\nfunction ff40ScopeKey(){\n if(!user?.id||!ff40CanReport())return null;\n return JSON.stringify([user.id,data.role,$('ff40From').value,$('ff40To').value,$('ff40ReportBranch').value||null]);\n}\nfunction ff40ScopeCurrent(binding){return !!binding&&binding.generation===ff40ReportGeneration&&binding.connection===client&&binding.key===ff40ScopeKey();}\nfunction ff40InvalidateReport(){\n ff40ReportGeneration++;ff40ReportData=null;ff40ReportBinding=null;$('ff40ExportCSV').disabled=true;$('ff40RunReport').disabled=false;\n for(const id of ['ff40KPIs','ff40BranchTable','ff40DayTable','ff40DriverTable'])$(id).replaceChildren();\n}\nfunction ff40ValidateReport(r,from,to,branch){\n return !!r&&r.from===from&&r.to===to&&(r.branch_id||null)===branch&&r.totals&&typeof r.totals==='object'&&!Array.isArray(r.totals)&&['branches','days','drivers'].every(k=>Array.isArray(r[k]));\n}\nfunction ff40ExportCurrent(binding,r){return ff40ScopeCurrent(binding)&&ff40ReportBinding===binding&&ff40ReportData===r;}\nasync function ff40FreshExport(binding,r){\n if(!ff40ExportCurrent(binding,r))throw Error('أعد التقرير للنطاق الحالي أولًا');\n const fresh=await rpc('ff40_operations_report',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});\n if(!ff40ExportCurrent(binding,r)||!ff40ValidateReport(fresh,r.from,r.to,r.branch_id||null))throw Error('تغير الحساب أو التقرير');\n return fresh;\n}\nwindow.addEventListener('ff-luxe-session-reset',()=>ff40InvalidateReport());"
+    },
     {
       "id": "d132_service_reference_helpers",
       "before": "function paintCenter(){",

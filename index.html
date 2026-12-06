@@ -1636,7 +1636,27 @@ $('ff39SentRefresh').addEventListener('click',ff39LoadSent);
 
 
 // Fresh Fries v38.10 — Operational reporting and read-only live computed alerts.
-let ff40ReportData=null, ff40AlertsAt=0,ff40AlertsLoading=false,ff40InitializedAlerts=false;
+let ff40ReportData=null,ff40ReportBinding=null,ff40ReportGeneration=0, ff40AlertsAt=0,ff40AlertsLoading=false,ff40InitializedAlerts=false;
+function ff40ScopeKey(){
+ if(!user?.id||!ff40CanReport())return null;
+ return JSON.stringify([user.id,data.role,$('ff40From').value,$('ff40To').value,$('ff40ReportBranch').value||null]);
+}
+function ff40ScopeCurrent(binding){return !!binding&&binding.generation===ff40ReportGeneration&&binding.connection===client&&binding.key===ff40ScopeKey();}
+function ff40InvalidateReport(){
+ ff40ReportGeneration++;ff40ReportData=null;ff40ReportBinding=null;$('ff40ExportCSV').disabled=true;$('ff40RunReport').disabled=false;
+ for(const id of ['ff40KPIs','ff40BranchTable','ff40DayTable','ff40DriverTable'])$(id).replaceChildren();
+}
+function ff40ValidateReport(r,from,to,branch){
+ return !!r&&r.from===from&&r.to===to&&(r.branch_id||null)===branch&&r.totals&&typeof r.totals==='object'&&!Array.isArray(r.totals)&&['branches','days','drivers'].every(k=>Array.isArray(r[k]));
+}
+function ff40ExportCurrent(binding,r){return ff40ScopeCurrent(binding)&&ff40ReportBinding===binding&&ff40ReportData===r;}
+async function ff40FreshExport(binding,r){
+ if(!ff40ExportCurrent(binding,r))throw Error('أعد التقرير للنطاق الحالي أولًا');
+ const fresh=await rpc('ff40_operations_report',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});
+ if(!ff40ExportCurrent(binding,r)||!ff40ValidateReport(fresh,r.from,r.to,r.branch_id||null))throw Error('تغير الحساب أو التقرير');
+ return fresh;
+}
+window.addEventListener('ff-luxe-session-reset',()=>ff40InvalidateReport());
 let ff40OldAlertKeys=new Set();
 function ff40CanReport(){return Boolean(data&&canAction('view_reports'));}
 function ff40CanAlerts(){return ff40CanReport()&&data.role!=='driver';}
@@ -1644,7 +1664,8 @@ function ff40Nav(){
  const can=ff40CanReport(),warn=ff40CanAlerts();
  $('ff40ReportsBtn').classList.toggle('hidden',!can);
  $('ff40AlertsBtn').classList.toggle('hidden',!warn);
- if(!can)$('ff40ReportsPanel').classList.add('hidden');
+ if(!can){$('ff40ReportsPanel').classList.add('hidden');ff40InvalidateReport();}
+ else if(ff40ReportBinding&&!ff40ScopeCurrent(ff40ReportBinding))ff40InvalidateReport();
  if(!warn)$('ff40AlertsPanel').classList.add('hidden');
 }
 function ff40SetBranches(){
@@ -1670,37 +1691,43 @@ function ff40Table(cols,rows){
  return `<table class="ff40-table"><thead><tr>${cols.map(c=>`<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>`+
   rows.map(r=>'<tr>'+cols.map(c=>`<td>${esc(String(c[1](r)??'—'))}</td>`).join('')+'</tr>').join('')+'</tbody></table>';
 }
-function ff40Money(n){return `${amount(Number(n||0))} ريال`}
+function ff40Money(n){return n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':`${amount(Number(n))} ريال`}
 function ff40Minutes(n){return n===null||n===undefined?'—':`${Number(n)} دقيقة`}
 function ff40ShowReport(r){
  const t=r.totals||{};
  const cards=[['الطلبات',t.orders],['المسلّمة',t.delivered],['قيد التنفيذ',t.in_progress],['بانتظار الإسناد',t.awaiting_assignment],['الملغاة',t.cancelled],['قيمة الطلبات المسلّمة',ff40Money(t.delivered_order_value)],['رسوم توصيل المسلّم',ff40Money(t.delivered_delivery_fees)],['متوسط من الإسناد للتسليم',ff40Minutes(t.avg_delivery_minutes)]];
- $('ff40KPIs').innerHTML=cards.map(([name,value])=>`<div class="stat"><span class="muted">${esc(String(name))}</span><strong class="ff40-kpi" style="font-size:19px">${esc(String(value??0))}</strong></div>`).join('');
+ $('ff40KPIs').innerHTML=cards.map(([name,value])=>`<div class="stat"><span class="muted">${esc(String(name))}</span><strong class="ff40-kpi" style="font-size:19px">${esc(String(value??'—'))}</strong></div>`).join('');
  $('ff40BranchTable').innerHTML=ff40Table([['الفرع',x=>x.branch_name],['الطلبات',x=>x.orders],['المسلّمة',x=>x.delivered],['الملغاة',x=>x.cancelled],['قيمة المسلّمة',x=>ff40Money(x.delivered_order_value)]],r.branches);
  $('ff40DayTable').innerHTML=ff40Table([['التاريخ',x=>x.day],['الطلبات',x=>x.orders],['المسلّمة',x=>x.delivered],['قيمة المسلّمة',x=>ff40Money(x.delivered_order_value)]],r.days);
  $('ff40DriverTable').innerHTML=ff40Table([['الموصل',x=>x.driver_name],['الفرع',x=>branchName(x.branch_id)],['المسندة',x=>x.assigned],['المسلّمة',x=>x.delivered],['متوسط مدة التسليم',x=>ff40Minutes(x.avg_delivery_minutes)]],r.drivers);
  $('ff40ExportCSV').disabled=false;
 }
 async function ff40LoadReport(){
- if(!ff40CanReport())return toast('ليس لديك إذن عرض التقارير');
+ if(!ff40CanReport()||!user?.id)return toast('ليس لديك إذن عرض التقارير');
  const from=$('ff40From').value,to=$('ff40To').value,branch=$('ff40ReportBranch').value||null;
  if(!from||!to||from>to||to>ff40TodayYemen())return toast('راجع تاريخ بداية ونهاية التقرير');
+ ff40InvalidateReport();
+ const binding={generation:ff40ReportGeneration,connection:client,key:ff40ScopeKey()};
  const b=$('ff40RunReport');b.disabled=true;$('ff40ReportStatus').textContent='جارٍ إعداد التقرير...';
  try{const r=await rpc('ff40_operations_report',{p_from:from,p_to:to,p_branch:branch});
-  if(!r||!r.totals||!Array.isArray(r.branches))throw Error('تنسيق التقرير غير متوقع');
-  ff40ReportData=r;ff40ShowReport(r);
+  if(!ff40ScopeCurrent(binding))return;
+  if(!ff40ValidateReport(r,from,to,branch))throw Error('تنسيق التقرير غير متوقع');
+  ff40ReportData=r;ff40ReportBinding=binding;ff40ShowReport(r);
   $('ff40ReportStatus').textContent=`تقرير الفترة ${from} إلى ${to} · ${branch?branchName(branch):'كل الفروع المسموحة'}`;
- }catch(e){ff40ReportData=null;$('ff40ExportCSV').disabled=true;$('ff40ReportStatus').textContent='تعذر إعداد التقرير: '+e.message;toast(e.message)}
- finally{b.disabled=false}
+ }catch(e){if(ff40ScopeCurrent(binding)){ff40InvalidateReport();$('ff40ReportStatus').textContent='تعذر إعداد التقرير: '+e.message;toast(e.message)}}
+ finally{if(ff40ScopeCurrent(binding))b.disabled=false}
 }
 function ff40CsvCell(value){
  let s=String(value??'');
  if(/^[\s]*[=+@\-]/.test(s))s="'"+s; // spreadsheet-formula injection safety
  return '"'+s.replace(/"/g,'""')+'"';
 }
-function ff40Export(){
- if(!ff40ReportData)return toast('أعد التقرير أولًا');
- const r=ff40ReportData;
+async function ff40Export(){
+ const binding=ff40ReportBinding,report=ff40ReportData;
+ if(!ff40ExportCurrent(binding,report))return toast('أعد التقرير أولًا');
+ try{
+ const r=await ff40FreshExport(binding,report);
+ if(!ff40ExportCurrent(binding,report))return;
  const rows=[['النوع','التاريخ','الاسم','الطلبات/المسندة','المسلّمة','الملغاة','قيمة الطلبات المسلّمة (ريال)','متوسط مدة التسليم (دقيقة)']];
  for(const x of r.branches||[])rows.push(['فرع','',x.branch_name,x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);
  for(const x of r.days||[])rows.push(['يوم',x.day,'',x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);
@@ -1708,6 +1735,7 @@ function ff40Export(){
  const csv='\uFEFF'+rows.map(a=>a.map(ff40CsvCell).join(',')).join('\r\n');
  const file=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(file);
  const a=document.createElement('a');a.href=url;a.download=`FreshFries_Operations_${r.from}_${r.to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+ }catch(e){if(ff40ExportCurrent(binding,report)){ff40InvalidateReport();$('ff40ReportStatus').textContent='تعذر التحقق من صلاحية التقرير؛ أعد إعداده.';toast(e.message)}}
 }
 async function ff40LoadAlerts(force=false){
  if(!ff40CanAlerts()||ff40AlertsLoading||(!force&&Date.now()-ff40AlertsAt<30000))return;
@@ -1741,7 +1769,7 @@ $('ff40AlertsBtn').addEventListener('click',()=>{
 $('ff40ReportsClose').addEventListener('click',()=>$('ff40ReportsPanel').classList.add('hidden'));
 $('ff40AlertsClose').addEventListener('click',()=>$('ff40AlertsPanel').classList.add('hidden'));
 $('ff40RunReport').addEventListener('click',ff40LoadReport);
-for(const id of ['ff40From','ff40To','ff40ReportBranch'])$(id).addEventListener('change',()=>{ff40ReportData=null;$('ff40ExportCSV').disabled=true;$('ff40ReportStatus').textContent='تم تغيير عوامل التصفية؛ اضغط إعداد التقرير لتحديث البيانات.'});
+for(const id of ['ff40From','ff40To','ff40ReportBranch'])$(id).addEventListener('change',()=>{ff40InvalidateReport();$('ff40ReportStatus').textContent='تم تغيير عوامل التصفية؛ اضغط إعداد التقرير لتحديث البيانات.'});
 $('ff40ExportCSV').addEventListener('click',ff40Export);
 $('ff40AlertRefresh').addEventListener('click',()=>ff40LoadAlerts(true));
 $('ff40AlertBranch').addEventListener('change',()=>{
@@ -1757,7 +1785,7 @@ reload=async function(force=false){
  return out;
 };
 const ff40PriorReset=resetUI;
-resetUI=function(){ff40PriorReset();ff40ReportData=null;ff40AlertsAt=0;ff40OldAlertKeys=new Set();ff40InitializedAlerts=false;ff40AlertsLoading=false;
+resetUI=function(){ff40PriorReset();ff40InvalidateReport();ff40AlertsAt=0;ff40OldAlertKeys=new Set();ff40InitializedAlerts=false;ff40AlertsLoading=false;
  $('ff40ReportsPanel').classList.add('hidden');$('ff40AlertsPanel').classList.add('hidden');
  $('ff40ReportsBtn').classList.add('hidden');$('ff40AlertsBtn').classList.add('hidden');
  $('ff40AlertCount').textContent='0';$('ff40ReportStatus').textContent='';$('ff40AlertStatus').textContent='';$('ff40ExportCSV').disabled=true;
@@ -5720,15 +5748,15 @@ function ff27Submit(kind,input){
  for(const share of [false,true]){
   const b=document.createElement('button');b.textContent=share?'مشاركة ملخص':'طباعة / حفظ PDF';csv.before(b);
   b.onclick=async()=>{
-   if(csv.disabled||!ff40CanReport()||!ff40ReportData)return toast('أعدّ التقرير للفترة المحددة أولًا');
-   const r=ff40ReportData,id=user?.id;
+   const r=ff40ReportData,binding=ff40ReportBinding;
+   if(csv.disabled||!ff40ExportCurrent(binding,r))return toast('أعدّ التقرير للفترة المحددة أولًا');
    const win=!share?window.open('','_blank'):null;
    try{
-    const fresh=await rpc('ff40_operations_report',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});
-    if(user?.id!==id||ff40ReportData!==r)throw Error('تغير الحساب أو التقرير');
+    const fresh=await ff40FreshExport(binding,r);
+    if(!ff40ExportCurrent(binding,r))throw Error('تغير الحساب أو التقرير');
     const title='فريش فرايز · التقرير التشغيلي '+fresh.from+' — '+fresh.to;
     const branch=r.branch_id?branchName(r.branch_id):'جميع الفروع المصرحة';
-    const summary=branch+' · الطلبات '+fresh.totals.orders+' · المسلّمة '+fresh.totals.delivered+' · قيمة الطلبات المسلّمة '+fresh.totals.delivered_order_value+' ريال';
+    const summary=branch+' · الطلبات '+fresh.totals.orders+' · المسلّمة '+fresh.totals.delivered+' · قيمة الطلبات المسلّمة '+ff40Money(fresh.totals.delivered_order_value);
     if(share){if(navigator.share)await navigator.share({title,text:title+'\n'+summary});else{await navigator.clipboard.writeText(title+'\n'+summary);toast('نُسخ ملخص التقرير')}return}
     if(!win)throw Error('اسمح بفتح نافذة الطباعة');
     win.opener=null;const d=win.document;d.documentElement.dir='rtl';d.documentElement.lang='ar';d.title=title;
@@ -5740,12 +5768,12 @@ function ff27Submit(kind,input){
      for(const row of rows){const tr=tab.insertRow();for(const [,key] of cols)tr.insertCell().textContent=row[key]??'—'}
     }
     if(data?.role==='manager'){
-     const q=await rpc('ff27_quality',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});if(user?.id!==id)throw Error('تغير الحساب');
+     const q=await rpc('ff27_quality',{p_from:r.from,p_to:r.to,p_branch:r.branch_id||null});if(!ff40ExportCurrent(binding,r)||data?.role!=='manager')throw Error('تغير الحساب أو التقرير');
      add('h2','الفواتير والتحصيل والجودة');add('p','فواتير موثقة '+q.documented+' · بدون رقم '+q.undocumented+' · التحصيل في التسويات المقفلة '+q.confirmed_cash+' ريال');
      add('p','تقييمات العملاء '+q.rated+' · المتوسط '+(q.average??'—')+' · تقييمات بنجمتين أو أقل '+q.low);
      add('h2','الأصناف الأساسية في الطلبات المسلّمة');for(const i of q.items)add('p',i.name+' × '+i.qty);
     }
-    await logo.decode();win.focus();win.print();
+    await logo.decode();if(!ff40ExportCurrent(binding,r))throw Error('تغير الحساب أو التقرير');win.focus();win.print();
    }catch(e){win?.close();if(e.name!=='AbortError')toast(e.message)}
   };
  }

@@ -69,6 +69,30 @@ with sync_playwright() as pw:
   else:r.abort()
  ctx.route("**/*",route)
  page=ctx.new_page();page.goto(origin,wait_until="load");page.evaluate(fixture,"manager")
+ # Legacy operational report: null means withheld/no sample, not zero; stale asynchronous reports and exports fail closed.
+ page.evaluate("""async()=>{
+ const previous=rpc;
+ const from='2026-11-25',to='2026-11-25';
+ $('ff40From').value=from;$('ff40To').value=to;ff40SetBranches();$('ff40ReportBranch').value='b1';
+ let response={from,to,branch_id:'b1',totals:{orders:3,delivered:1,in_progress:1,awaiting_assignment:1,cancelled:0,delivered_order_value:null,delivered_delivery_fees:0,avg_delivery_minutes:null},branches:[],days:[],drivers:[]};
+ rpc=async(name,args)=>name==='ff40_operations_report'?response:previous(name,args);
+ await ff40LoadReport();
+ if(!ff40ReportData||$('ff40ExportCSV').disabled)throw Error('legacy report did not load');
+ const cards=[...$('ff40KPIs').querySelectorAll('.ff40-kpi')].map(x=>x.textContent);
+ if(cards[5]!=='—'||cards[6]==='—'||cards[7]!=='—')throw Error('null/zero presentation incorrect');
+ let resolve;rpc=(name,args)=>name==='ff40_operations_report'?new Promise(r=>resolve=r):previous(name,args);
+ const pending=ff40LoadReport();$('ff40ReportBranch').value='b2';$('ff40ReportBranch').dispatchEvent(new Event('change'));
+ resolve(response);await pending;
+ if(ff40ReportData||!$('ff40ExportCSV').disabled||$('ff40KPIs').children.length)throw Error('stale response survived filter change');
+ $('ff40ReportBranch').value='b1';
+ rpc=async(name,args)=>name==='ff40_operations_report'?response:previous(name,args);
+ await ff40LoadReport();
+ let reads=0;rpc=async(name,args)=>{if(name==='ff40_operations_report'){reads++;throw Error('session revoked')}return previous(name,args)};
+ await ff40Export();
+ if(reads!==1||ff40ReportData||!$('ff40ExportCSV').disabled||$('ff40KPIs').children.length)throw Error('revoked CSV was not withheld');
+ rpc=previous;ff40InvalidateReport();
+ }""")
+ print('PASS F11 legacy null/zero distinction, delayed filter response and revalidated CSV denial',flush=True)
  page.evaluate("""()=>{
  const prior=rpc;
  window.a10Revoked=false;window.a10Escalated=false;window.a10DetailsChanged=false;window.a10Presets=[];window.a10Shared=[];
