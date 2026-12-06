@@ -50,7 +50,7 @@ expect("approved preflight","OPTIONS",204)
 expect("foreign origin preflight","OPTIONS",403,"origin",origin="https://invalid.example")
 expect("GET rejected","GET",405,"method")
 expect("foreign origin rejected before auth","POST",403,"origin",origin="https://invalid.example",body={"action":"cashier_pos_preview"})
-for action in ("cashier_pos_preview","pos_preview","pos_linked_preview","opening_preview","material_intake_preview","structural_master_preview"):
+for action in ("cashier_pos_preview","pos_preview","pos_linked_preview","opening_preview","material_intake_preview","structural_master_preview","driver_settlement_reconcile","driver_custody_draft_save","f8_cost_evidence"):
     expect(action+" missing session","POST",401,"unauthorized",body={"action":action})
 expect("malformed bearer","POST",401,"unauthorized",body={"action":"cashier_pos_preview"},bearer="not-a-valid-jwt")
-print("PASS 11 live HTTP denial/preflight checks; no positive authenticated acceptance claimed")
+print("PASS 14 live HTTP denial/preflight checks; no positive authenticated acceptance claimed")
