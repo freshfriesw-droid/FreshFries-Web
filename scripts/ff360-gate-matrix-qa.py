@@ -107,6 +107,31 @@ INSERT INTO public.ff_branches VALUES('{BRANCH}',true);
     for fn in functions: check(fn,BRANCH,"00000")
     assert checks==80,checks
     print("PASS F7/F8 80 isolated gate/scope/session checks; no live gates or posting touched",flush=True)
+    # Isolate identity/session lifecycle transitions from gate state: all gates remain
+    # enabled only inside the disposable database. Every transition is restored.
+    def all_guards(expected,claim=None):
+        for fn in functions: check(fn,BRANCH,expected,claim)
+    all_guards("42501",claims(MANAGER,WORKER_SESSION))
+    all_guards("42501","SET request.jwt.claims='"+json.dumps({"sub":MANAGER,"role":"authenticated"})+"'; ")
+    transitions=(
+        (f"UPDATE public.ff_profiles SET active=false WHERE user_id='{MANAGER}'",f"UPDATE public.ff_profiles SET active=true WHERE user_id='{MANAGER}'"),
+        (f"UPDATE public.ff_profiles SET role='cashier' WHERE user_id='{MANAGER}'",f"UPDATE public.ff_profiles SET role='manager' WHERE user_id='{MANAGER}'"),
+        (f"UPDATE auth.users SET deleted_at=clock_timestamp() WHERE id='{MANAGER}'",f"UPDATE auth.users SET deleted_at=NULL WHERE id='{MANAGER}'"),
+        (f"UPDATE auth.users SET banned_until=clock_timestamp()+interval '1 hour' WHERE id='{MANAGER}'",f"UPDATE auth.users SET banned_until=clock_timestamp()-interval '1 hour' WHERE id='{MANAGER}'"),
+        (f"UPDATE public.ff_branches SET active=false WHERE id='{BRANCH}'",f"UPDATE public.ff_branches SET active=true WHERE id='{BRANCH}'"),
+        (f"DELETE FROM auth.sessions WHERE id='{SESSION}'",f"INSERT INTO auth.sessions VALUES('{SESSION}','{MANAGER}',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour')"),
+    )
+    for deny,restore in transitions:
+        sql(deny)
+        all_guards("42501")
+        sql(restore)
+        all_guards("00000")
+    sql(f"UPDATE auth.sessions SET not_after=NULL WHERE id='{SESSION}'")
+    all_guards("00000")
+    sql(f"UPDATE auth.sessions SET not_after=clock_timestamp()+interval '1 hour' WHERE id='{SESSION}'")
+    all_guards("00000")
+    assert checks==144,checks
+    print("PASS F7/F8 64 additional isolated identity/session lifecycle checks; 144 total; no live gates or posting touched",flush=True)
 except Exception:
     subprocess.run(["docker","logs",PG],check=False)
     raise
