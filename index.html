@@ -566,7 +566,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="sectionbar"><h2>📋 مركز التجربة الشاملة</h2><div class="flex"><button id="ff47Reload" type="button" class="outline">تحديث النتائج</button><button id="ff47Close" type="button" class="outline">إغلاق</button></div></div>
  <p class="muted">مخصص للمدير العام على <b>قاعدة التطوير فقط</b>. جهزنا سيناريوهات كل أقسام Fresh Fries في جولة واحدة؛ نسجل نتيجة كل سيناريو عندما نبدأ التجربة النهائية، ولا نحتاج إلى تجربتها الآن. لا تسجل أرقام العملاء أو كلمات المرور في الملاحظات.</p>
  <div class="ff47-tools">
-  <label>رقم النسخة<input id="ff47Version" type="text" maxlength="40" value="v38.36.1-rc1" autocomplete="off"></label>
+  <label>رقم النسخة<input id="ff47Version" type="text" maxlength="40" placeholder="الإصدار المختبر أو SHA" autocomplete="off"></label>
   <label>عنوان الجولة<input id="ff47Title" type="text" maxlength="120" value="التجربة الشاملة قبل الإطلاق" autocomplete="off"></label>
   <button id="ff47Create" type="button" class="primary">إنشاء جولة اختبار</button>
  </div>
@@ -577,6 +577,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
   <button id="ff47Reopen" type="button" class="outline hidden">إعادة فتح الجولة</button>
  </div>
  <div id="ff47Status" role="status" aria-live="polite" class="muted">ابدأ بإنشاء جولة أو اختيار جولة محفوظة عندما يحين موعد التجربة الشاملة.</div>
+ <div id="ff47CatalogCoverage" class="muted" role="status" aria-live="polite"></div>
  <div id="ff47Stats" class="ff47-stats"></div>
  <div class="ff47-progress" aria-label="نسبة السيناريوهات الناجحة"><div id="ff47Progress" style="width:0%"></div></div>
  <div class="ff47-tools">
@@ -2370,7 +2371,7 @@ const ff46PrevReset=resetUI;resetUI=function(){ff46PrevReset();ff46Reset();};
 
 
 // v38.17 — manager-only integrated QA runs. Testing is deferred until the final stage.
-let ff47Runs=[],ff47Detail=null,ff47Busy=false;
+let ff47Runs=[],ff47Detail=null,ff47Busy=false,ff47Epoch=0,ff47DetailRequest=0;
 const ff47Labels={not_tested:'لم يُختبر',passed:'نجح',failed:'فشل',blocked:'متعطل'};
 const ff47RunLabels={draft:'مسودة',in_progress:'قيد الاختبار',completed:'مكتملة'};
 function ff47Nav(){
@@ -2379,7 +2380,8 @@ function ff47Nav(){
  if(!ok)$('ff47QAPanel').classList.add('hidden');
 }
 function ff47Reset(){
- ff47Runs=[];ff47Detail=null;ff47Busy=false;
+ ff47Epoch++;ff47DetailRequest++;ff47Runs=[];ff47Detail=null;ff47Busy=false;
+ $('ff47CatalogCoverage').textContent='';$('ff47Version').value='';
  $('ff47QABtn').classList.add('hidden');$('ff47QAPanel').classList.add('hidden');
  $('ff47Runs').innerHTML='<option value="">اختر جولة</option>';
  $('ff47Status').textContent='ابدأ بإنشاء جولة أو اختيار جولة محفوظة عندما يحين موعد التجربة الشاملة.';
@@ -2393,7 +2395,9 @@ function ff47CsvCell(x){
 }
 async function ff47LoadRuns(preferred){
  if(data?.role!=='manager')return;
+ const epoch=ff47Epoch;
  const rows=await rpc('ff47_test_runs_list');
+ if(epoch!==ff47Epoch||data?.role!=='manager')return;
  if(!Array.isArray(rows))throw Error('قائمة جولات الاختبار غير صالحة');
  ff47Runs=rows;
  const select=$('ff47Runs'),current=preferred||select.value;
@@ -2403,14 +2407,18 @@ async function ff47LoadRuns(preferred){
  else{ff47Detail=null;ff47Render();}
 }
 async function ff47LoadDetail(id){
- if(!id){ff47Detail=null;ff47Render();return;}
+ const epoch=ff47Epoch,request=++ff47DetailRequest;
+ ff47Detail=null;ff47Render();
+ if(!id||data?.role!=='manager')return;
  const r=await rpc('ff47_test_run_detail',{p_run:id});
+ if(epoch!==ff47Epoch||request!==ff47DetailRequest||data?.role!=='manager')return;
  if(!r?.run?.id||!Array.isArray(r.cases)||!r.summary)throw Error('تفاصيل الجولة غير مكتملة');
  ff47Detail=r;ff47Render();
 }
 function ff47Render(){
  const d=ff47Detail;
  if(!d){
+  $('ff47CatalogCoverage').textContent='';
   $('ff47Status').textContent='لم تبدأ جولة اختبار بعد. أنشئ جولة عندما نصل للتجربة النهائية.';
   $('ff47Cases').innerHTML='';$('ff47History').innerHTML='';$('ff47Stats').innerHTML='';$('ff47Category').innerHTML='<option value="">كل الأقسام</option>';
   $('ff47Progress').style.width='0%';$('ff47Export').disabled=true;$('ff47Finish').disabled=true;$('ff47Reopen').classList.add('hidden');return;
@@ -2422,7 +2430,11 @@ function ff47Render(){
  $('ff47Stats').innerHTML=stats.map(([l,v])=>`<div class="ff47-stat"><span class="muted">${esc(l)}</span><b>${esc(v)}</b></div>`).join('');
  $('ff47Progress').style.width=(total?Math.min(100,100*passed/total):0)+'%';
  $('ff47Export').disabled=false;
- $('ff47Finish').disabled=done||total===0||passed!==total;
+ const cov=d.catalog_coverage;
+ const known=!!cov&&['active','missing','changed','retired'].every(k=>Number.isSafeInteger(cov[k])&&cov[k]>=0);
+ const current=known&&cov.active>0&&cov.missing===0&&cov.changed===0&&cov.retired===0&&total===cov.active;
+ $('ff47CatalogCoverage').textContent=known?`تغطية الكتالوج الحالي: ${total} في الجولة / ${cov.active} نشط · ناقص: ${cov.missing} · تغير تعريفه: ${cov.changed} · مؤرشف: ${cov.retired}. ${current?'مطابق للكتالوج الحالي؛ لا يعني القبول أو الإطلاق.':'الجولة تاريخية أو غير مطابقة؛ أنشئ جولة جديدة للإصدار المطلوب دون تعديل التاريخ.'}`:'تعذر التحقق من تطابق كتالوج القبول؛ لا يمكن إكمال الجولة.';
+ $('ff47Finish').disabled=done||total===0||passed!==total||!current;
  $('ff47Reopen').classList.toggle('hidden',!done);
  const oldCat=$('ff47Category').value;
  const cats=[...new Set(d.cases.map(x=>x.category))];
@@ -2467,7 +2479,7 @@ async function ff47Create(){
  catch(e){toast('تعذر إنشاء الجولة: '+e.message)}finally{ff47Busy=false;$('ff47Create').disabled=false}
 }
 async function ff47Save(key,btn){
- if(ff47Busy||!ff47Detail||ff47Detail.run.state==='completed')return;
+ if(ff47Busy||!ff47Detail||data?.role!=='manager'||ff47Detail.run.state==='completed')return;
  const state=$('ff47State_'+key)?.value,notes=$('ff47Notes_'+key)?.value.trim()||'';
  if(['failed','blocked'].includes(state)&&!notes)return toast('اكتب سبب الفشل أو التعطيل');
  ff47Busy=true;btn.disabled=true;
@@ -2478,7 +2490,7 @@ async function ff47Save(key,btn){
  }catch(e){toast('تعذر حفظ الاختبار: '+e.message)}finally{ff47Busy=false;if(document.contains(btn))btn.disabled=false}
 }
 async function ff47ChangeRunState(state){
- if(ff47Busy||!ff47Detail||data?.role!=='manager')return;
+ if(ff47Busy||!ff47Detail||data?.role!=='manager'||(state==='completed'&&$('ff47Finish').disabled))return;
  if(!confirm(state==='completed'?'جميع الاختبارات ناجحة؟ سيُقفل تعديل النتائج حتى إعادة فتح الجولة.':'إعادة فتح الجولة المكتملة للتصحيح؟'))return;
  ff47Busy=true;
  try{const runId=ff47Detail.run.id;await rpc('ff47_test_run_set_state',{p_run:runId,p_state:state});await ff47LoadRuns(runId);toast('تم تحديث حالة جولة الاختبار');}
