@@ -393,6 +393,8 @@ with sync_playwright() as pw:
   # Native local POS preview uses the existing picker and its independently refreshed source and RPC.
   p.evaluate("""()=>{const priorRpc=rpc,priorFetch=window.fetch;window.__qaPosReads=[];data.cashier_desk={code:'qa-desk',label:'QA desk',branch_id:'b1'};rpc=async(n,a={})=>{if(n==='ff49_catalog'){__qaPosReads.push(n);return [{id:'qa-pos-item',name:'QA local item',price:1000,ff360_sku:'FF-MN-001',ff360_options:['m1']}]};return priorRpc(n,a)};window.fetch=async(u,o)=>{if(String(u).includes('/rpc/ff_public_menu_live')){__qaPosReads.push('source');const options=Object.fromEntries(Array.from({length:30},(_,i)=>['m'+(i+1),{sku:i===0?'FF-MN-001':'QA-'+i,name:'QA local item',price:1000,available:true,requiresMeal:false}]));return {ok:true,json:async()=>({version:'V14',serverNow:new Date().toISOString(),options,rules:{m1:[]},addonSkus:{},onionOptions:[]})}};return priorFetch(u,o)};window.dispatchEvent(new Event('ff-assembly-snapshot-success'));}""")
   np=p.locator('#ff360NativePos');np.wait_for(state='visible');launch=np.locator('[data-ff360-official=ff360NativePosRows]');total=np.locator('#ff360NativePosTotal');dlg=p.locator('#ff360PickerDialog')
+  pos_toggle=np.locator(':scope > .ff-menu-toggle');pos_toggle.wait_for(state='visible');ck(f'{w} native preview is an independent folded cashier card',pos_toggle.get_attribute('aria-expanded')=='false' and not launch.is_visible());pos_toggle.click()
+
   ck(f'{w} assigned cashier sees native local preview only',np.is_visible() and total.inner_text()=='0 ر.ي' and 'دون إصدار فاتورة' in np.inner_text())
   launch.click();dlg.wait_for(state='visible');ck(f'{w} local preview replace-only and no invoice control',dlg.locator('select[aria-label="طريقة نقل الأصناف"]').is_hidden() and dlg.locator('#ff360PickerConfirm').inner_text()=='اعتماد معاينة البيع')
   p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'},'https://invalid.example')");ck(f'{w} wrong-origin ready ignored',dlg.locator('#ff360PickerConfirm').is_disabled())
@@ -406,7 +408,9 @@ with sync_playwright() as pw:
   dlg.locator('[role=status]').filter(has_text='الإجمالي لا يطابق').wait_for();ck(f'{w} invalid local total leaves valid preview unchanged',total.inner_text()=='2000 ر.ي')
   p.evaluate("()=>{data.cashier_desk={code:'other-desk',branch_id:'invalid'};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}")
   ck(f'{w} invalid desk clears local preview and closes picker',np.is_hidden() and dlg.is_hidden() and total.inner_text()=='0 ر.ي' and np.locator('#ff360NativePosItems .item').count()==0)
-  p.evaluate("()=>{data.cashier_desk={code:'qa-desk',branch_id:'b1'};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");np.wait_for(state='visible');launch.click();dlg.wait_for(state='visible')
+  p.evaluate("()=>{data.cashier_desk={code:'qa-desk',branch_id:'b1'};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");np.wait_for(state='visible');
+  if pos_toggle.get_attribute('aria-expanded')=='false':pos_toggle.click()
+  launch.click();dlg.wait_for(state='visible')
   p.evaluate("()=>{window.dispatchEvent(new Event('ff-luxe-session-reset'))}");ck(f'{w} session reset closes local picker and clears rows',dlg.is_hidden() and total.inner_text()=='0 ر.ي' and np.locator('#ff360NativePosItems .item').count()==0)
   p.evaluate("()=>{data.role='customer_service';window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}");ck(f'{w} noncashier cannot see local POS preview',np.is_hidden())
   ck(f'{w} local POS no unexpected JS errors',not errs)
