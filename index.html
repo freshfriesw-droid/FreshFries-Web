@@ -4790,6 +4790,11 @@ function appendManagerPosPreview(body){
  const saveControls=create('div','ff360-actions');saveControls.append(saveBtn,checkBtn);const reviewControls=create('div','ff360-actions');reviewControls.append(reviewDate,reviewBtn);
  let scopeKey='',scopeGeneration=0,requestGeneration=0,draft=null,busy=false,verifiedAt=0,verifiedProof=null,pendingSave=null,savedDraft=null,saveBusy=false,saveTicket=0,reviewTicket=0,reviewBusy=false;
  const draftUuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
+ function newDraftUuid(){
+  if(typeof globalThis.crypto?.randomUUID==='function')return globalThis.crypto.randomUUID();
+  if(typeof globalThis.crypto?.getRandomValues!=='function')throw Error('secure random unavailable');
+  const a=globalThis.crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const s=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return s.slice(0,8)+'-'+s.slice(8,12)+'-'+s.slice(12,16)+'-'+s.slice(16,20)+'-'+s.slice(20);
+ }
  const exactKeys=(x,a)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===a.length&&a.every(k=>Object.hasOwn(x,k));
  const noPosting=x=>['financial_posting','payment_confirmed','can_issue_invoice','commercial_activation'].every(k=>x[k]===false);
  function resetSavedState(){saveTicket++;reviewTicket++;saveBusy=false;reviewBusy=false;pendingSave=null;savedDraft=null;saveStatus.replaceChildren();delete saveStatus.dataset.status;reviewResult.replaceChildren();}
@@ -4876,7 +4881,7 @@ async function draftTransport(connection,p,current){
  function showSaved(r){savedDraft={id:r.id,request_id:r.request_id};pendingSave=null;clearResult();saveSay('تم حفظ المسودة التطويرية '+r.id+' — الأصناف والإجمالي فقط؛ لم تحفظ دفعة ولم تصدر فاتورة.','saved');}
  async function saveDraft(){
   syncScope();const ctx=currentContext(),d=draft;if(!ctx||!d||d.key!==JSON.stringify(ctx)||busy||saveBusy||savedDraft)return;
-  if(!pendingSave){if(!verifiedProof||verifiedProof.draft!==d||!verifiedAt||Date.now()-verifiedAt>60000||!crypto.randomUUID)return;pendingSave={body:Object.freeze({action:'pos_draft_save',request_id:crypto.randomUUID(),branch_id:ctx.branchId,business_day:ctx.day,catalog_hash:verifiedProof.catalogHash,rows:d.rows}),draft:d,canRetry:true};}
+  if(!pendingSave){if(!verifiedProof||verifiedProof.draft!==d||!verifiedAt||Date.now()-verifiedAt>60000)return;let id;try{id=newDraftUuid();if(!draftUuid(id))throw Error('uuid');}catch{saveSay('تعذر إنشاء معرف حفظ آمن؛ لم يُرسل الطلب.','unavailable');return;}pendingSave={body:Object.freeze({action:'pos_draft_save',request_id:id,branch_id:ctx.branchId,business_day:ctx.day,catalog_hash:verifiedProof.catalogHash,rows:d.rows}),draft:d,canRetry:true};}
   const item=pendingSave;if(item.draft!==d||!item.canRetry)return;item.canRetry=false;const ticket=++saveTicket,connection=client,current=()=>alive()&&client===connection&&saveTicket===ticket&&pendingSave===item&&draft===d&&JSON.stringify(currentContext())===d.key;
   saveBusy=true;syncControls();saveSay('جاري حفظ المسودة التطويرية…','saving');
   try{const r=await draftTransport(connection,item.body,current);if(!current()||!validSaved(r,item.body,ctx))throw Error('contract');showSaved(r);}
