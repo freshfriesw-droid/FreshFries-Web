@@ -522,6 +522,10 @@ with sync_playwright() as pw:
   mb.select_option('b1');ml.click();dlg.wait_for(state='visible');p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'})");p.wait_for_function("()=>!document.getElementById('ff360PickerConfirm').disabled")
   p.evaluate("""()=>__qaPosMessage({type:'ff360:selection',version:'V14',total:2000,lines:[{id:'m1',option_id:'m1',sku:'FF-MN-001',quantity:2,unit_price:1000,onion:null,addons:[]}]})""");p.wait_for_function("()=>document.getElementById('ff360ManagerPosTotal').textContent.includes('2000')");dlg.wait_for(state='hidden')
   ck(f'{w} manager selection is local until explicit verification',p.evaluate('__managerPosRequests.length')==0 and mv.is_enabled() and mr.is_hidden())
+  mp.locator('[data-ff360-sale-edit=plus]').click();ck(f'{w} manager fast quantity increment', '3000' in mp.locator('#ff360ManagerPosTotal').inner_text() and mr.is_hidden() and p.evaluate('__managerPosRequests.length')==0)
+  mp.locator('[data-ff360-sale-edit=minus]').click();ck(f'{w} manager fast quantity decrement','2000' in mp.locator('#ff360ManagerPosTotal').inner_text() and mv.is_enabled())
+  ck(f'{w} linked meal remove preserves addon identity',p.evaluate("""()=>{const a=Object.freeze({name:'QA',qty:1,price:100,ff360_option_id:'m1',ff360_sku:'FF-MN-001',ff360_ref:'FF360-abcdef12-1'}),b=Object.freeze({...a,ff360_addon_id:'extra',price:20}),c=Object.freeze({name:'other',qty:2,price:25,ff360_option_id:'m2',ff360_sku:'FF-MN-002'}),rows=Object.freeze([a,b,c]),r=window.ff360SaleEditRows(rows,1,'remove');return window.ff360SaleEditRows(rows,0,'plus')===null&&r.rows.length===1&&r.rows[0].name==='other'&&r.total===50&&rows.length===3&&Object.isFrozen(r.rows)&&Object.isFrozen(r.rows[0])}"""))
+
   mp.locator('[name=cash]').fill('١٠٠٠');mp.locator('[name=wallet]').fill('500.25');mp.locator('[name=bank]').fill('499.74');mv.click();mr.locator(':scope > p').first.wait_for()
   ck(f'{w} exact manager server preview and no posting',mr.get_attribute('data-status')=='verified_preview' and '0.01 ر.ي' in mr.inner_text() and 'لم يسجل تحصيل' in mr.inner_text())
   ck(f'{w} manager request is canonical, scoped and authenticated',p.evaluate("()=>{const x=__managerPosRequests.at(-1);return x.bearer==='Bearer fixture-token'&&x.body.branch_id==='b1'&&x.body.rows[0].ff360_sku==='FF-MN-001'&&x.body.rows[0].ff360_option_id==='m1'&&x.body.proposed.cash==='1000'&&Object.keys(x.body).sort().join(',')==='action,branch_id,proposed,rows'}"))
@@ -584,6 +588,9 @@ with sync_playwright() as pw:
   p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'})");p.wait_for_function("()=>!document.getElementById('ff360PickerConfirm').disabled")
   p.evaluate("""()=>__qaPosMessage({type:'ff360:selection',version:'V14',total:2000,lines:[{id:'m1',option_id:'m1',sku:'FF-MN-001',quantity:2,unit_price:1000,onion:null,addons:[]}]})""");p.wait_for_function("()=>document.getElementById('ff360NativePosTotal').textContent==='2000 ر.ي'");dlg.wait_for(state='hidden')
   ck(f'{w} native local preview exact canonical item and total',np.locator('#ff360NativePosItems .item').count()==1 and 'QA local item' in np.inner_text() and '2 × 1000 = 2000' in np.inner_text())
+  np.locator('[data-ff360-sale-edit=plus]').click();ck(f'{w} cashier fast quantity increment',total.inner_text()=='3000 ر.ي' and np.locator('#ff360NativePosVerifyStatus').inner_text()=='')
+  np.locator('[data-ff360-sale-edit=minus]').click();ck(f'{w} cashier fast quantity decrement',total.inner_text()=='2000 ر.ي')
+
   ck(f'{w} structured draft retains canonical identity and immutable total',p.evaluate("()=>{const d=__qaPosDraft();return d?.frozen&&d.total===2000&&d.rows.length===1&&d.rows[0].ff360_sku==='FF-MN-001'&&d.rows[0].ff360_option_id==='m1'&&d.rows[0].qty===2&&d.rows[0].price===1000&&!('id' in d.rows[0])}"))
   pay=np.locator('#ff360NativePosPayment');ps=np.locator('#ff360NativePosPaymentStatus');cash=np.locator('#ff360NativePosCash');wallet=np.locator('#ff360NativePosWallet');bank=np.locator('#ff360NativePosBank')
   ck(f'{w} payment plan is preview only',pay.is_visible() and 'لم يسجل تحصيل' in ps.inner_text() and 'المتبقي للتوزيع: 2000' in ps.inner_text())
