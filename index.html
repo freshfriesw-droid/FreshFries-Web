@@ -4422,13 +4422,15 @@ function appendMaterialBatchPreview(section,p,r,alive){
  form.append(create('h4','','معاينة مجموعة مواد قبل التسجيل'),create('p','ff360-muted','اختر التصنيف المقترح لكل مادة تريد معاينتها؛ اترك غير المطلوبة دون اختيار. الحد 100 مادة في الطلب. لا تسجيل أو تفعيل أو اعتماد أو ترحيل.'));
  const fields=p.cards.map(card=>{const wrap=create('label','',card.code+' · '+card.name),sel=create('select');sel.dataset.materialBatchCode=card.code;sel.style.cssText='display:block;width:100%;min-width:0';sel.add(new Option('غير مختارة',''));for(const [key,label] of [['raw','مادة خام'],['packaging','تغليف'],['semi_finished','نصف مصنعة']])sel.add(new Option(label,key));wrap.append(sel);form.append(wrap);return {card,sel};});
  const button=create('button','ff360-btn','معاينة المجموعة دون تفعيل');button.type='submit';
- const status=create('p','ff360-muted','بانتظار الاختيارات.');status.setAttribute('role','status');const result=create('div');result.dataset.ff360MaterialBatchResult='';result.hidden=true;form.append(button,status,result);section.append(form);
- let busy=false;
- const clear=()=>{result.replaceChildren();result.hidden=true;delete result.dataset.count;};
+ const csv=create('button','ff360-btn','تصدير كشف المواد CSV'),xlsx=create('button','ff360-btn','تصدير كشف المواد Excel (.xlsx)');for(const el of [csv,xlsx]){el.type='button';el.disabled=true;}
+ const status=create('p','ff360-muted','بانتظار الاختيارات.');status.setAttribute('role','status');const result=create('div');result.dataset.ff360MaterialBatchResult='';result.hidden=true;form.append(button,csv,xlsx,status,result);section.append(form);
+ let busy=false,verifiedPayload=null;
+ const clear=()=>{verifiedPayload=null;csv.disabled=true;xlsx.disabled=true;result.replaceChildren();result.hidden=true;delete result.dataset.count;};
  const selected=()=>fields.filter(x=>x.sel.value).map(x=>({card:x.card,kind:x.sel.value}));
  const fingerprint=xs=>JSON.stringify(xs.map(x=>({code:x.card.code,proposed_kind:x.kind})));
  form.oninput=()=>{clear();status.textContent='لم تتم معاينة الاختيارات الحالية.';};
- form.onsubmit=async e=>{e.preventDefault();if(busy||!alive())return;clear();const xs=selected();
+ async function requestPreview(format=null){
+  if(busy||!alive()||(format!==null&&(!['csv','xlsx'].includes(format)||verifiedPayload!==fingerprint(selected()))))return;clear();const xs=selected();
   if(!xs.length||xs.length>100||xs.some(x=>!['raw','packaging','semi_finished'].includes(x.kind))){status.textContent='اختر من مادة واحدة إلى 100 مادة بتصنيف مقترح.';return;}
   const payload=fingerprint(xs),current=()=>alive()&&fingerprint(selected())===payload;
   busy=true;button.disabled=true;for(const x of fields)x.sel.disabled=true;status.textContent='جاري معاينة المجموعة…';
@@ -4439,10 +4441,19 @@ function appendMaterialBatchPreview(section,p,r,alive){
    const rows=response.ok&&envelope?.ok===true?validateMaterialBatchPreview(envelope.result,r.source_hash,xs):null;if(!rows)throw Error('contract');
    const labels={not_registered:'غير مسجلة تشغيليًا',inactive:'موجودة وغير نشطة',base_unit_mismatch:'وحدة أساس مختلفة',name_mismatch:'اسم مختلف',conversion_review:'التحويلات تحتاج مطابقة',reference_match_only:'مطابقة مرجعية فقط',kind_review:'التصنيف يحتاج مطابقة'};
    for(const row of rows){const item=create('article','ff360-kpi');item.dataset.materialBatchResultCode=row.code;item.append(create('strong','',row.code+' · '+row.name),create('p','ff360-muted',labels[row.operating_status]));result.append(item);}
-   result.dataset.count=String(rows.length);result.hidden=false;status.textContent='تمت معاينة '+rows.length+' مادة؛ لا تغيير في السجلات.';
+   result.dataset.count=String(rows.length);result.hidden=false;verifiedPayload=payload;status.textContent='تمت معاينة '+rows.length+' مادة؛ لا تغيير في السجلات.';
+   if(format!==null&&current()){
+    const table=[['رمز المادة','المادة','وحدة الأساس','البعد','قرار المرجع','السجل','نسخة المرجع','التصنيف المقترح','حالة المطابقة','وحدة التحويل','طريقة القياس','المعامل الثابت','أساس الوزن','بصمة المصدر','توقيت لقطة المصدر','الاعتماد']];
+    const kinds={raw:'مادة خام',packaging:'تغليف',semi_finished:'نصف مصنعة'},modes={fixed:'معامل ثابت',measured_count:'عدد فعلي',measured_quantity:'كمية فعلية'};
+    for(const x of rows)for(const u of x.units)table.push([x.code,x.name,x.base_unit,x.dimension,String(x.reference_decision),String(x.source_record),String(x.source_version),kinds[x.proposed_kind],labels[x.operating_status],u.unit,modes[u.mode],u.factor===null?'':String(u.factor),u.weight_basis??'',r.source_hash,new Date(r.source_at).toISOString(),'معاينة فقط؛ لا تسجيل أو تفعيل أو ترحيل']);
+    const blob=format==='xlsx'?window.ff360ReportWorkbook?.(table):new Blob(['\uFEFF'+table.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+    if(!(blob instanceof Blob)||!blob.size||!current())throw Error('export');
+    const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='FreshFries_Material_Review_'+r.source_hash.slice(0,12)+'.'+format;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1800);
+   }
   }catch{if(current()){clear();status.textContent='تعذر التحقق من المجموعة؛ تحقق من الجلسة واللقطة المرجعية.';}}
-  finally{if(alive()){busy=false;button.disabled=false;for(const x of fields)x.sel.disabled=false;}}
- };
+  finally{if(alive()){busy=false;button.disabled=false;for(const x of fields)x.sel.disabled=false;csv.disabled=verifiedPayload===null;xlsx.disabled=verifiedPayload===null;}}
+ }
+ form.onsubmit=e=>{e.preventDefault();void requestPreview();};csv.onclick=()=>void requestPreview('csv');xlsx.onclick=()=>void requestPreview('xlsx');
 }
 function appendMaterialReferencePreview(root,v){
  const section=create('section','');section.dataset.ff360MaterialPreview='';section.append(create('h3','','المواد المرجعية المعتمدة — معاينة فقط'));
