@@ -363,6 +363,13 @@ with sync_playwright() as pw:
   # Opening previews use the existing authenticated edge transport, never a posting RPC.
   p.evaluate("""()=>{const old=window.fetch;window.__openingRequests=[];window.__openingMode='valid';window.fetch=async(u,o)=>{if(String(u).endsWith('/functions/v1/ff360-master-editor')){const a=JSON.parse(o.body);if(a.action==='opening_preview'){__openingRequests.push({body:a,bearer:o.headers.Authorization});const result={status:'ready_for_review',issues:[],posting_allowed:__openingMode==='unsafe',requires_approval:true,line_count:a.payload.lines.length};if(a.domain==='gl'){result.debit_total=12;result.credit_total=12;}return new Response(JSON.stringify({ok:true,result:{domain:a.domain,mode:'preview_only',result}}),{status:200});}}return old(u,o);};}""")
   setval(envelope());op=home.locator('[data-ff360-opening-preview=inventory]');ck(f'{w} inventory opening preview present',op.count()==1)
+  setval(envelope(),None,'stale');ck(f'{w} stale manifest disables opening preview',op.locator('[name=branch_code]').is_disabled() and op.locator('[name=branch_code] option').count()==1)
+  setval(envelope());ck(f'{w} restored manifest enables opening preview',not op.locator('[name=branch_code]').is_disabled())
+  extra=envelope();extra['branch_scope'].append(dict(branch_id='b4',branch_code='qa_future'));extra['branches'].append(dict(branch_code='qa_future',metrics=dict(zip(keys,[0,0,0,0]))));extra['branch_count']+=1
+  p.evaluate("()=>{data.branches.push({id:'b4',code:'qa_future',name:'QA future branch'})}")
+  setval(extra);ck(f'{w} approved manifest drives opening and warehouse choices',op.locator('[name=branch_code] option[value=qa_future]').count()==1 and home.locator('[data-ff360-structural-preview=warehouse] option[value=qa_future]').count()==1)
+  p.evaluate("()=>{data.branches=data.branches.filter(b=>b.id!=='b4')}")
+  setval(envelope());ck(f'{w} removed scope is cleared from internal choices',op.locator('[name=branch_code] option[value=qa_future]').count()==0 and home.locator('[data-ff360-structural-preview=warehouse] option[value=qa_future]').count()==0)
   def fill_opening(panel,scope,lines):
    panel.locator('[name=branch_code]').select_option(scope);panel.locator('[name=business_date]').fill('2026-12-04');panel.locator('[name=evidence_ref]').fill('synthetic QA only');panel.locator('[name=lines]').fill(json.dumps(lines))
   fill_opening(op,'central',[dict(warehouse_code='QA-W',material_code='QA-M',base_unit='kg',quantity=1,source_ref='QA-OPEN')])
