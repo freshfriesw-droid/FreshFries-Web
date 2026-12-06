@@ -23,7 +23,7 @@ function submitHarness(){
  h.c.TextEncoder=TextEncoder;
  h.c.crypto={subtle:{digest:async()=>new Uint8Array([1,2,3]).buffer},randomUUID:()=>('request-'+(++serial))};
  h.c.sessionStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
- h.c.rpc=async(n,args)=>{sent.push({n,args,actor:h.c.user?.id});return {order_number:123};};
+ h.c.rpc=async(n,args)=>{sent.push({n,args,actor:h.c.user?.id});return args.p_kind==='reservation'?{reservation_id:'00000000-0000-4000-8000-000000000001'}:{order_id:'00000000-0000-4000-8000-000000000001',order_number:123};};
  vm.runInContext(submitSource,h.c);
  return {...h,store,sent};
 }
@@ -38,7 +38,7 @@ async function submitChecks(){
  // Payload remains the captured draft even if the caller mutates its input during hashing.
  {const h=submitHarness(),d=defer(),input={name:'captured'};h.c.crypto.subtle.digest=()=>d.promise;const p=h.c.ff27Submit('delivery',input);input.name='changed';d.resolve(new Uint8Array([1]).buffer);await p;assert.equal(h.sent[0].args.p_input.name,'captured');n++;}
  // Network failure preserves the same retry token; success removes it.
- {const h=submitHarness();let first;h.c.rpc=async(n,args)=>{first=args.p_request;throw Error('offline')};await assert.rejects(h.c.ff27Submit('delivery',{name:'retry'}),/offline/);assert.equal(h.store.size,1);h.c.rpc=async(n,args)=>{assert.equal(args.p_request,first);return {order_number:321}};await h.c.ff27Submit('delivery',{name:'retry'});assert.equal(h.store.size,0);n++;}
+ {const h=submitHarness();let first;h.c.rpc=async(n,args)=>{first=args.p_request;throw Error('offline')};await assert.rejects(h.c.ff27Submit('delivery',{name:'retry'}),/offline/);assert.equal(h.store.size,1);h.c.rpc=async(n,args)=>{assert.equal(args.p_request,first);return args.p_kind==='delivery_status'?{state:'not_found'}:{order_id:'00000000-0000-4000-8000-000000000001',order_number:321}};await h.c.ff27Submit('delivery',{name:'retry'});assert.equal(h.store.size,0);n++;}
  // Old response cannot display success or delete a retry token after a new generation.
  {const h=submitHarness(),d=defer();h.c.rpc=()=>d.promise;const old=h.c.ff27Submit('delivery',{name:'old'});await tick();switchAccount(h,'A');const stored=JSON.stringify({digest:'new',request:'new-request'});h.store.set('ff27-request-A-delivery',stored);d.resolve({order_number:999});await assert.rejects(old,/تغيرت جلسة/);assert.equal(h.store.get('ff27-request-A-delivery'),stored);n++;}
  assert.equal(n,6);console.log('PASS STEP12 order submit generation: '+n+' cases; stale drafts blocked, retry idempotency retained');
@@ -82,4 +82,27 @@ async function connectionChecks(){
  {const h=harness();await h.c.reload(true);const d=defer();h.c.rpc=async()=>d.promise;const p=h.c.reload(true);h.c.resetUI();d.resolve({role:'cashier'});await p;assert.equal(h.$('connection').dataset.syncState,'locked');assert.equal(h.$('connection').dataset.lastConfirmedAt,'');n++;}
  assert.equal(n,5);console.log('PASS D129 staff snapshot recovery: '+n+' cases; offline no reads, no automatic mutation replay, fresh generation only');
 }
-main().then(submitChecks).then(connectionChecks).catch(e=>{console.error(e);process.exitCode=1});
+async function outcomeChecks(){
+ const result={order_id:'00000000-0000-4000-8000-000000000001',order_number:321};
+ const slot='ff27-request-A-delivery';
+ const seed=h=>h.store.set(slot,JSON.stringify({digest:'010203',request:'request-old'}));
+ let n=0;
+ // Confirmed previous receipt: no second submission.
+ {const h=submitHarness();seed(h);h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result}};const r=await h.c.ff27Submit('delivery',{name:'same'});assert.equal(r.order_number,321);assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'delivery_status');assert(!h.store.has(slot));n++;}
+ // Edited content after uncertain response uses the same request ID even when absent.
+ {const h=submitHarness();seed(h);h.c.crypto.subtle.digest=async()=>new Uint8Array([9]).buffer;h.c.rpc=async(n,args)=>{h.sent.push(args);return args.p_kind==='delivery_status'?{state:'not_found'}:result};await h.c.ff27Submit('delivery',{name:'edited'});assert.equal(h.sent.length,2);assert(h.sent.every(x=>x.p_request==='request-old'));assert.equal(h.sent[1].p_input.name,'edited');assert(!h.store.has(slot));n++;}
+ // A confirmed conflicting prior payload is not presented as success or resent.
+ {const h=submitHarness();seed(h);h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'conflict'}};await assert.rejects(h.c.ff27Submit('delivery',{name:'different'}),/محتوى مختلف/);assert.equal(h.sent.length,1);assert(!h.store.has(slot));n++;}
+ // Read failure or malformed response cannot trigger a mutation or clear the token.
+ for(const reply of [()=>{throw Error('status unavailable')},()=>({state:'confirmed',result:{order_number:321}}),()=>({state:'not_found',unexpected:true})]){const h=submitHarness();seed(h);const previous=h.store.get(slot);h.c.rpc=async(n,args)=>{h.sent.push(args);return reply()};await assert.rejects(h.c.ff27Submit('delivery',{name:'same'}));assert.equal(h.sent.length,1);assert.equal(h.store.get(slot),previous);n++;}
+ // Offline click never creates a token or submits.
+ {const h=submitHarness();h.c.navigator.onLine=false;await assert.rejects(h.c.ff27Submit('delivery',{name:'same'}),/انقطع الاتصال/);assert.equal(h.sent.length,0);assert.equal(h.store.size,0);n++;}
+ // A disconnect/reconnect during status check cannot turn an old click into a write.
+ {const h=submitHarness(),d=defer();seed(h);const previous=h.store.get(slot);h.c.rpc=async(n,args)=>{if(n==='ff27_submit'){h.sent.push(args);return d.promise}return n==='ff49_snapshot'?{role:'cashier'}:n==='ff38_my_permissions'?{}:[]};const work=h.c.ff27Submit('delivery',{name:'same'});await tick();h.c.navigator.onLine=false;await h.c.ffSnapshotNetworkChanged();h.c.navigator.onLine=true;await h.c.ffSnapshotNetworkChanged();d.resolve({state:'not_found'});await assert.rejects(work,/انقطع الاتصال/);assert.equal(h.sent.length,1);assert.equal(h.store.get(slot),previous);n++;}
+ // Bad direct submit result is uncertain and retains its token.
+ {const h=submitHarness();h.c.rpc=async()=>({order_number:321});await assert.rejects(h.c.ff27Submit('delivery',{name:'same'}),/لم يتم التحقق/);assert(h.store.has(slot));n++;}
+ // Reservation status uses its own kind and confirms without replay.
+ {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
+ assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
+}
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).catch(e=>{console.error(e);process.exitCode=1});

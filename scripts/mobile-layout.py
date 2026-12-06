@@ -233,7 +233,7 @@ def check_delivery_review(browser):
         if(name==='ff_luxe_dispatch_preview'){predictions.push(args);return {state:'waiting'}}
         if(name==='ff27_submit'){
           submissions.push(args.p_input);
-          return {order_id:'fixture-order',order_number:1};
+          return {order_id:'00000000-0000-4000-8000-000000000001',order_number:1};
         }
         throw Error('Unexpected RPC: '+name);
       };
