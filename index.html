@@ -1951,6 +1951,7 @@ function ff42LocalDate(){
  return `${p.year}-${p.month}-${p.day}`;
 }
 function ff42Nav(){
+ ff42Reconciliation.check();
  const enabled=data?.role==='manager';
  $('ff42SettlementsBtn').classList.toggle('hidden',!enabled);
  if(!enabled)return;
@@ -1961,13 +1962,85 @@ function ff42Nav(){
  if(!$('ff42Day').value)$('ff42Day').value=ff42LocalDate();
 }
 function ff42Reset(){
+ ff42Reconciliation.clear();
  ff42Rows=[];ff42Selected=null;ff42Loading=false;ff42DetailLoading=false;
  $('ff42SettlementsBtn').classList.add('hidden');$('ff42Panel').classList.add('hidden');
  $('ff42List').innerHTML='';$('ff42Detail').innerHTML='';$('ff42Form').classList.add('hidden');
  $('ff42Export').disabled=true;$('ff42Status').textContent='';
 }
+const ff42Reconciliation=(()=>{
+const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const nullableId=v=>v===null||uuid(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const count=v=>Number.isSafeInteger(v)&&v>=0;
+const minor=v=>{if(typeof v!=='string'||!/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/.test(v))return null;const neg=v.startsWith('-'),[a,b='']=v.replace('-','').split('.');return (BigInt(a)*100n+BigInt(b.padEnd(2,'0')))*(neg?-1n:1n);};
+const money=v=>minor(v)!==null&&minor(v)>=0n;
+const methods=v=>exact(v,['cash','wallet','bank'])&&Object.values(v).every(money);
+function validDriverReconcileRequest(b){return exact(b,['action','branch_id','driver_id','day'])&&b.action==='driver_settlement_reconcile'&&uuid(b.branch_id)&&uuid(b.driver_id)&&day(b.day);}
+function validDriverReconcileResult(r,b){
+ if(!validDriverReconcileRequest(b)||!exact(r,['mode','branch_id','driver_id','day','day_basis','posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed','summary','settlement','review_status','has_more','records'])||r.mode!=='driver_settlement_reconciliation_only'||r.branch_id!==b.branch_id||r.driver_id!==b.driver_id||r.day!==b.day||r.day_basis!=='delivery_calendar_day_asia_aden'||['posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed'].some(k=>r[k]!==false))return false;
+ const s=r.summary,counts=['orders','linked_drafts','linked_invoices','collection_overlap_orders','mismatched_orders'],amounts=['gross','delivery_fees','additions'];
+ if(!exact(s,[...counts,...amounts,'pos_collected','pos_refunded'])||counts.some(k=>!count(s[k]))||s.linked_drafts>s.orders||s.linked_invoices>s.linked_drafts||s.collection_overlap_orders>s.linked_invoices||s.mismatched_orders>s.orders||amounts.some(k=>!money(s[k]))||!methods(s.pos_collected)||!methods(s.pos_refunded))return false;
+ if(r.has_more!==(s.orders>100)||!Array.isArray(r.records)||r.records.length!==Math.min(s.orders,100))return false;
+ const seen=new Set();let gross=0n,fees=0n,adds=0n,overlap=0,mismatch=0,drafts=0,invoices=0;
+ for(const x of r.records){if(!exact(x,['order_id','delivered_at','gross','delivery_fee','additions','draft_id','invoice_id','source_mismatch','collection_overlap'])||!uuid(x.order_id)||seen.has(x.order_id)||typeof x.delivered_at!=='string'||!Number.isFinite(Date.parse(x.delivered_at))||!money(x.gross)||!money(x.delivery_fee)||!money(x.additions)||!nullableId(x.draft_id)||!nullableId(x.invoice_id)||x.invoice_id!==null&&x.draft_id===null||typeof x.source_mismatch!=='boolean'||typeof x.collection_overlap!=='boolean'||x.source_mismatch&&(x.draft_id!==null||x.invoice_id!==null)||x.collection_overlap&&!x.source_mismatch&&x.invoice_id===null)return false;seen.add(x.order_id);gross+=minor(x.gross);fees+=minor(x.delivery_fee);adds+=minor(x.additions);overlap+=Number(x.collection_overlap);mismatch+=Number(x.source_mismatch);drafts+=Number(x.draft_id!==null);invoices+=Number(x.invoice_id!==null);}
+ if(!r.has_more&&(gross!==minor(s.gross)||fees!==minor(s.delivery_fees)||adds!==minor(s.additions)||overlap!==s.collection_overlap_orders||mismatch!==s.mismatched_orders||(!mismatch&&(drafts!==s.linked_drafts||invoices!==s.linked_invoices))))return false;
+ const z=r.settlement;if(z!==null&&(!exact(z,['id','status','orders','gross','delivery_fees','additions','cash_due','cash_received','difference'])||!uuid(z.id)||!['draft','closed'].includes(z.status)||!count(z.orders)||['gross','delivery_fees','additions','cash_due','cash_received'].some(k=>!money(z[k]))||minor(z.difference)!==minor(z.cash_due)-minor(z.cash_received)))return false;
+ const status=s.mismatched_orders?'source_mismatch':z&&(z.orders!==s.orders||minor(z.gross)!==minor(s.gross)||minor(z.delivery_fees)!==minor(s.delivery_fees)||minor(z.additions)!==minor(s.additions))?'stale_settlement':s.collection_overlap_orders?'collection_overlap_review':z===null?'missing_settlement':'manual_evidence_required';
+ return r.review_status===status;
+}
+
+ let epoch=0,active=null;
+ const clear=()=>{epoch++;active=null;document.getElementById('ff360DriverReconcile')?.remove()};
+ const scope=()=>document.getElementById('ffx-branch')?.value||'';
+ function validContext(r,b){return !!user&&data?.role==='manager'&&ff42Rows[ff42Selected]===r&&$('ff42Day').value===b.day&&(!$('ff42Branch').value||$('ff42Branch').value===b.branch_id)&&(!scope()||scope()===b.branch_id)&&Array.isArray(data.branches)&&data.branches.some(x=>x.id===b.branch_id)&&!$('ff42Panel').classList.contains('hidden')&&!$('ff42Form').classList.contains('hidden')}
+ function check(){if(active&&!active())clear()}
+ function mount(r){
+  clear();const b={action:'driver_settlement_reconcile',branch_id:r.branch_id,driver_id:r.driver_id,day:$('ff42Day').value};
+  if(!validDriverReconcileRequest(b)||!validContext(r,b))return;
+  const owner=user.id,connection=client,ticket=epoch,initialScope=scope(),initialFilter=$('ff42Branch').value;
+  const box=document.createElement('section');box.id='ff360DriverReconcile';box.className='note';box.style.overflowWrap='anywhere';box.dir='rtl';
+  const add=(parent,tag,t)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e};
+  add(box,'h3','مطابقة أدلة التسوية والتحصيل');add(box,'p','مراجعة تطويرية للقراءة فقط بحسب تاريخ التسليم بتوقيت صنعاء. تحصيل نقطة البيع لا يثبت أن الموصل استلم النقد أو سلّمه؛ لا ترحيل ولا تعديل للتسوية.');
+  const button=add(box,'button','تحقق من مصادر الطلبات والفواتير');button.type='button';button.className='outline';button.id='ff360DriverReconcileLoad';
+  const status=add(box,'p','');status.setAttribute('role','status');status.id='ff360DriverReconcileStatus';
+  const out=add(box,'div','');out.id='ff360DriverReconcileResult';
+  $('ff42FormStatus').after(box);
+  const current=()=>epoch===ticket&&user?.id===owner&&client===connection&&scope()===initialScope&&$('ff42Branch').value===initialFilter&&box.isConnected&&validContext(r,b);
+  active=current;
+  const moneyText=v=>v+' ر.ي';
+  function render(result){
+   const s=result.summary,z=result.settlement,labels={source_mismatch:'تعارض في مصدر الطلب أو الفاتورة؛ يلزم التدقيق.',stale_settlement:'تغيرت مصادر التسوية المحفوظة؛ يلزم التدقيق.',collection_overlap_review:'يوجد تحصيل مرتبط بفواتير الطلبات؛ راجع الأدلة لمنع ازدواج التحصيل.',missing_settlement:'لا توجد تسوية محفوظة؛ يلزم إثبات مستقل.',manual_evidence_required:'يلزم إثبات مستقل لمستلم النقد والتسليم.'};
+   add(out,'p',labels[result.review_status]);add(out,'p','طلبات مسلمة: '+s.orders+' · مسودات مرتبطة: '+s.linked_drafts+' · فواتير مرتبطة: '+s.linked_invoices);
+   add(out,'p','قيمة الطلبات: '+moneyText(s.gross)+' · رسوم التوصيل ضمن القيمة: '+moneyText(s.delivery_fees)+' · الإضافات: '+moneyText(s.additions));
+   add(out,'p','طلبات ذات تحصيل مرتبط: '+s.collection_overlap_orders+' · تعارض مصادر: '+s.mismatched_orders);
+   for(const [key,label] of [['cash','نقدي'],['wallet','محفظة'],['bank','بنكي']])add(out,'p',label+' — تحصيل نقطة البيع: '+moneyText(s.pos_collected[key])+' · مرتجعات: '+moneyText(s.pos_refunded[key]));
+   add(out,'p',z?'سجل FF42 ('+(z.status==='closed'?'مقفل':'مسودة')+') — المطلوب يدويًا: '+moneyText(z.cash_due)+' · المستلم المسجل: '+moneyText(z.cash_received)+' · الفرق: '+moneyText(z.difference):'لا توجد مبالغ تسوية محفوظة؛ لا تُفترض أصفار.');
+   for(const item of result.records){const row=add(out,'p','طلب '+item.order_id.slice(0,8)+' · '+moneyText(item.gross)+' · '+(item.source_mismatch?'تعارض مصدر':item.invoice_id?'فاتورة مرتبطة':item.draft_id?'مسودة مرتبطة':'دون ربط')+(item.collection_overlap?' · تحصيل مرتبط':''));row.className='muted'}
+   if(result.has_more)add(out,'p','تم عرض أول 100 طلب؛ الإجماليات تشمل كامل النطاق.');
+  }
+  button.onclick=async()=>{
+   if(!current()||!box.getClientRects().length||button.disabled)return;button.disabled=true;out.replaceChildren();status.textContent='جارٍ التحقق…';status.dataset.status='loading';
+   try{
+    const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token)throw Error('session');
+    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+    const v=await response.json(),again=await connection.auth.getSession();if(!current()||!box.getClientRects().length||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validDriverReconcileResult(v.result,b))throw Error('unverified');
+    render(v.result);status.textContent='تم التحقق من الأدلة دون إثبات تسليم نقدي أو ترحيل.';status.dataset.status='verified';
+   }catch(e){if(current()){out.replaceChildren();status.textContent='تعذر التحقق: البوابة المالية مغلقة أو البيانات غير متاحة أو غير مطابقة للنطاق.';status.dataset.status='unavailable'}}
+   finally{if(current())button.disabled=false;else check()}
+  };
+ }
+ window.addEventListener('ff-luxe-session-reset',clear);
+ window.addEventListener('ff-assembly-snapshot-success',check);
+ window.addEventListener('ff360-a08-updated',check);
+ document.addEventListener('change',e=>{if(['ffx-branch','ff42Branch','ff42Day'].includes(e.target.id))clear()});
+ const observer=new MutationObserver(check);for(const id of ['ff42Panel','ff42Form'])observer.observe($(id),{attributes:true,attributeFilter:['class','hidden']});
+ return {clear,mount,check};
+})();
 function ff42Currency(x){return amount(Number(x||0))+' ريال';}
 function ff42Render(){
+ ff42Reconciliation.clear();
  let totalOrders=0,totalValue=0,totalDue=0,totalReceived=0,closed=0,saved=0;
  for(const r of ff42Rows){totalOrders+=Number(r.delivered_orders||0);totalValue+=Number(r.delivered_order_value||0);
   if(r.settlement_id){saved++;totalDue+=Number(r.cash_due||0);totalReceived+=Number(r.cash_received||0);if(r.settlement_status==='closed')closed++;}}
@@ -2018,6 +2091,7 @@ async function ff42Pick(i){
  $('ff42ShowDetail').classList.toggle('hidden',!r.settlement_id);
  $('ff42FormStatus').textContent=closed?'هذه التسوية مقفلة، ولا يمكن تعديلها.':'أدخل المبلغ النقدي الواجب توريده والمبلغ المستلم يدويًا، ووضح الاختلافات إن وجدت.';
  $('ff42Detail').innerHTML='';ff42Recalculate();
+ ff42Reconciliation.mount(r);
  $('ff42Form').scrollIntoView({behavior:'smooth',block:'start'});
  await ffA10FeeEvidence(r);
 }
