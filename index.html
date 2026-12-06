@@ -4211,6 +4211,30 @@ function appendHrMonthReview(root,v){
  appendHrCalendarPartition(section,r);
  root.append(section);
 }
+// F9/F11: scoped calendar worklist. Current verified roster, not historical attendance or payroll.
+function readHrDayWorklist(v){
+ const a=readInstitutionalDev(v),r=a?.hr_day_worklist;
+ if(!a||!r||r.source!=='ff360_hr_day_worklist'||r.schema_version!==1||r.mode!=='current_roster_review_worklist_only'||r.scope!=='operating_branches_only'||r.branch_id!==a.branch_id||Date.parse(r.as_of)!==Date.parse(a.as_of)||r.business_day!==v.business_day||!dayKey(r.business_day)||r.month!==r.business_day.slice(0,7)+'-01'||r.attendance_approved!==false||r.payroll_approved!==false||r.financial_posting!==false||!safeCount(r.eligible_staff)||!Array.isArray(r.days))return null;
+ const n=Number(r.business_day.slice(8)),start=Date.parse(r.month+'T00:00:00Z'),last=Date.parse(r.business_day+'T00:00:00Z');
+ if(n<1||n>31||last-start!==(n-1)*86400000||r.days.length!==n||!safeCount(r.eligible_staff*n))return null;
+ let reviewed=0,missing=0;
+ for(const [i,d] of r.days.entries()){
+  if(!d||!dayKey(d.day)||Date.parse(d.day+'T00:00:00Z')!==start+i*86400000||!['expected','reviewed','unreviewed'].every(k=>safeCount(d[k]))||d.expected!==r.eligible_staff||d.reviewed+d.unreviewed!==d.expected)return null;
+  reviewed+=d.reviewed;missing+=d.unreviewed;
+ }
+ if(r.branch_id===null){const month=readHrMonthReview(v),q=readHrCalendarPartition(month);if(!month||!q||r.eligible_staff!==month.eligible_staff||reviewed!==q.prior_reviewed+q.today_reviewed||missing!==q.prior_unreviewed+q.today_unreviewed)return null;}
+ return r;
+}
+function appendHrDayWorklist(root,v){
+ const section=create('section','');section.dataset.ff360HrDayWorklist='';section.append(create('h3','','كشف متابعة مراجعات الأيام حتى اليوم'));
+ const r=readHrDayWorklist(v);if(!r){const p=create('p','ff360-muted','كشف المتابعة غير متاح أو غير متسق؛ لا يعني ذلك اكتمال المراجعات.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
+ const due=r.days.reduce((n,d)=>n+d.unreviewed,0);
+ const heading=create('p','ff360-muted','الموظفون المؤهلون في النطاق الحالي: '+r.eligible_staff+' · المراجعات المتبقية حتى اليوم: '+due);heading.dataset.ff360HrWorklistSummary='';section.append(heading);
+ const wrap=create('div','');wrap.style.cssText='overflow-x:auto;max-width:100%;min-width:0';
+ const table=create('table','');table.dataset.ff360HrWorklistRows='';table.style.cssText='width:100%;min-width:340px;border-collapse:collapse;text-align:right';
+ const head=create('thead',''),tr=create('tr','');for(const label of ['اليوم التشغيلي','المطلوب','المسجل','المتبقي']){const th=create('th','',label);th.scope='col';tr.append(th);}head.append(tr);table.append(head);
+ const body=create('tbody','');for(const d of r.days){const row=create('tr','');row.dataset.ff360HrWorklistDay=d.day;for(const value of [d.day,String(d.expected),String(d.reviewed),String(d.unreviewed)])row.append(create('td','',value));body.append(row);}table.append(body);wrap.append(table);section.append(wrap,create('p','ff360-muted','المصدر: الهويات المتحققة للموظفين النشطين غير الموصلين في النطاق المحدد ومراجعاتهم الحالية. لا يشمل الأيام المستقبلية؛ العدد مبني على التوزيع الوظيفي الحالي وليس إثباتًا لتوزيع تاريخي أو غياب أو استحقاق راتب.'));root.append(section);
+}
 const STOCK_LIMIT_REVIEW_FIELDS=[['pairs','أزواج المادة والمخزن المسجلة'],['configured','أزواج لها حدود مسجلة'],['not_configured','دون حدود محددة'],['opening_required','تحتاج رصيدًا افتتاحيًا'],['below_minimum','أقل من الحد الأدنى'],['above_maximum','أعلى من الحد الأقصى'],['within_limits','ضمن الحدود'],['review_required','تحتاج مراجعة المرجع أو الرصيد']];
 function readStockLimitReview(v){
  const a=readInstitutionalDev(v),r=a?.inventory_limit_review;
@@ -4304,6 +4328,7 @@ function institutionalReadinessCsv(v){
  const lotReview=readPurchaseLotReview(v);if(lotReview){const period=lotReview.start+' — '+lotReview.end+' بتوقيت صنعاء',src='A08 / ff360_purchase_lot_review_recent',state='أدلة الاستلام فقط؛ لا استنتاج مخزون متبقٍ أو إجراء تلقائي';for(const [k,label] of PURCHASE_LOT_REVIEW_FIELDS)rows.push(['رقابة دفعات الاستلام',label,String(lotReview[k]),branch,src,stamp,period,state]);}
  const dayReview=readHrDayReview(v);if(dayReview){for(const [k,label] of HR_DAY_REVIEW_FIELDS)rows.push(['مراجعات الأيام',label,String(dayReview[k]),branch,'A08 / ff360_hr_day_review_rollup',stamp,'جميع مراجعات الأيام التطويرية المحفوظة','تطوير فقط؛ لا احتساب رواتب']);}
  const monthReview=readHrMonthReview(v);if(monthReview){const period=monthReview.month.slice(0,7)+' — كامل الشهر التقويمي بما فيه الأيام المستقبلية',src='A08 / ff360_hr_month_review_rollup',state='تطوير فقط؛ لا اعتماد حضور أو راتب أو صرف';for(const [k,label] of HR_MONTH_REVIEW_FIELDS)rows.push(['مراجعة الشهر',label,monthReview[k]===null?'غير متاح':String(monthReview[k]),branch,src,stamp,period,state]);rows.push(['مراجعة الشهر','مطابقة المرجع المحلي',REF_SYNC_CONTENT[monthReview.reference_integrity],branch,src,stamp,period,state]);const q=readHrCalendarPartition(monthReview);if(q)for(const [k,label] of HR_CALENDAR_PARTITION_FIELDS)rows.push(['مراجعة الأيام حسب الزمن',label,String(q[k]),branch,src,stamp,'اليوم التشغيلي '+q.business_day+'؛ المنقضي لا يشمل اليوم؛ المستقبل غير مطلوب الآن',state]);}
+ const worklist=readHrDayWorklist(v);if(worklist)for(const d of worklist.days){const src='A08 / ff360_hr_day_worklist',state='تطوير؛ التوزيع الحالي فقط؛ لا اعتماد حضور أو راتب';for(const [k,label] of [['expected','المطلوب'],['reviewed','المسجل'],['unreviewed','المتبقي']])rows.push(['كشف مراجعات الأيام',label,String(d[k]),branch,src,stamp,d.day,state]);}
  const countReview=readStockCountReview(v);if(countReview){for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS)rows.push(['رقابة الجرد',label,String(countReview[k]),branch,'A08 / ff360_inventory_count_review',stamp,'جميع سجلات الجرد التطويرية المحفوظة','تطوير فقط؛ لا تسوية تلقائية']);}
  const reconciliation=readPosJournalReview(v);if(reconciliation){for(const [k,label] of POS_JOURNAL_COUNTS)rows.push(['مطابقة القيود',label,String(reconciliation[k]),branch,'A08 / ff360_pos_journal_review',new Date(v.financial_development.as_of).toISOString(),'جميع الأحداث التطويرية المحفوظة','تطوير فقط؛ لا تشغيل تجاري']);}
  const sync=readReferenceSync(v);if(sync){const syncStamp=new Date(sync.as_of).toISOString(),src='A08 / ff360_reference_sync_health';for(const kind of ['supplier','employee']){const r=sync[kind],label=REF_SYNC_NAMES[kind],period='آخر لقطة مرجعية محفوظة';rows.push([label,'الحالة',REF_SYNC_STATUS[r.status],branch,src,syncStamp,period,'مراقبة داخلية فقط']);rows.push([label,'مطابقة المحتوى',REF_SYNC_CONTENT[r.content_integrity],branch,src,syncStamp,period,'مراقبة داخلية فقط']);for(const [k,title] of REF_SYNC_FIELDS)rows.push([label,title,String(r[k]),branch,src,syncStamp,period,'مراقبة داخلية فقط']);rows.push([label,'آخر نجاح UTC',r.last_success_at===null?'غير متاح':new Date(r.last_success_at).toISOString(),branch,src,syncStamp,period,'مراقبة داخلية فقط']);}for(const [k,label] of REF_SYNC_ATTEMPTS)rows.push(['محاولات المزامنة',label,String(sync.attempts[k]),branch,src,syncStamp,'آخر 24 ساعة من وقت القراءة','مراقبة داخلية فقط']);const q=readReferenceQueue(sync);if(q){const label='رقابة طابور المزامنة',period='المعلقات الحالية ونتائج آخر 24 ساعة';rows.push([label,'الحالة',REF_QUEUE_STATUS[q.status],branch,src,syncStamp,period,'مراقبة داخلية فقط']);for(const [k,title] of REF_QUEUE_FIELDS)rows.push([label,title,q[k]===null?'غير متاح':String(q[k]),branch,src,syncStamp,period,'مراقبة داخلية فقط']);}}
@@ -4405,7 +4430,7 @@ function paintInstitutionalDev(v,scopeText){
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
  for(const key of groups){const data=a[key];root.append(create('h3','',titles[key]));if(data===null){root.append(create('p','ff360-muted','هذا المؤشر متاح للنطاق العام فقط؛ لا يوجد توزيع موثق حسب الفرع.'));continue;}if(typeof data.gate_enabled==='boolean')root.append(create('p','ff360-muted',data.gate_enabled?'بوابة الاختبار التطويري مفعلة':'بوابة التنفيذ مغلقة'));
  const grid=create('div','ff360-kpis');for(const [k,label] of INSTITUTIONAL_FIELDS[key]){const item=create('article','ff360-kpi');const val=create('strong','ff360-value',data[k]===null?'—':String(data[k]));val.dataset.ff360InstitutionalCount=key+'.'+k;item.append(create('span','ff360-muted',label),val);grid.append(item);}root.append(grid);}
- if(module==='human_resources'||module==='reports'){appendHrDayReview(root,v);appendHrMonthReview(root,v);}
+ if(module==='human_resources'||module==='reports'){appendHrDayReview(root,v);appendHrMonthReview(root,v);appendHrDayWorklist(root,v);}
  if(module==='inventory'||module==='reports'){appendStockLimitReview(root,v);appendPurchaseLotReview(root,v);}
  if(module==='inventory'||module==='reports')appendStockCountReview(root,v);
  if(module==='inventory')appendMaterialReferencePreview(root,v);
