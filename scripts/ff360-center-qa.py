@@ -396,6 +396,15 @@ with sync_playwright() as pw:
   pos_toggle=np.locator(':scope > .ff-menu-toggle');pos_toggle.wait_for(state='visible');ck(f'{w} native preview is an independent folded cashier card',pos_toggle.get_attribute('aria-expanded')=='false' and not launch.is_visible());pos_toggle.click()
 
   ck(f'{w} assigned cashier sees native local preview only',np.is_visible() and total.inner_text()=='0 ر.ي' and 'دون إصدار فاتورة' in np.inner_text())
+  ready=np.locator('#ff360NativePosReadiness')
+  ck(f'{w} missing readiness distinct from closed shift','جاهزية الوردية غير متاحة' in ready.inner_text() and 'لا يعني ذلك عدم فتح وردية' in ready.inner_text())
+  p.evaluate("""()=>{window.__qaSetPosReadiness=(extra={})=>{data.native_pos_readiness={schema_version:1,scope:'assigned_cashier_desk_only',mode:'development_readiness_only',branch_id:'b1',desk_code:'qa-desk',business_day:'2026-12-06',as_of:new Date().toISOString(),shift_status:'not_open',financial_gate_enabled:false,can_issue_invoice:false,commercial_activation:false,...extra};window.dispatchEvent(new Event('ff-assembly-snapshot-success'))};__qaSetPosReadiness()}""")
+  ck(f'{w} verified own closed shift and gate','لا توجد وردية تطويرية مفتوحة' in ready.inner_text() and 'بوابة التنفيذ المالي مغلقة' in ready.inner_text())
+  p.evaluate("()=>__qaSetPosReadiness({shift_status:'open',financial_gate_enabled:true})");ck(f'{w} open development shift is not invoice authorization','الوردية التطويرية مفتوحة' in ready.inner_text() and 'إصدار الفواتير غير متاح' in ready.inner_text())
+  p.evaluate("()=>__qaSetPosReadiness({shift_status:'review_required'})");ck(f'{w} ambiguous shift remains review only','تعارض الوردية' in ready.inner_text())
+  for extra in [dict(branch_id='b2'),dict(desk_code='other-desk'),dict(can_issue_invoice=True),dict(commercial_activation=True),dict(as_of='2020-01-01T00:00:00Z'),dict(shift_status='unknown')]:
+   p.evaluate("x=>__qaSetPosReadiness(x)",extra);ck(f'{w} unsafe readiness rejected {extra}','جاهزية الوردية غير متاحة' in ready.inner_text())
+  p.evaluate("()=>__qaSetPosReadiness()")
   launch.click();dlg.wait_for(state='visible');ck(f'{w} local preview replace-only and no invoice control',dlg.locator('select[aria-label="طريقة نقل الأصناف"]').is_hidden() and dlg.locator('#ff360PickerConfirm').inner_text()=='اعتماد معاينة البيع')
   p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'},'https://invalid.example')");ck(f'{w} wrong-origin ready ignored',dlg.locator('#ff360PickerConfirm').is_disabled())
   p.evaluate("()=>__qaPosMessage({type:'ff360:ready',version:'V14'})");p.wait_for_function("()=>!document.getElementById('ff360PickerConfirm').disabled")
