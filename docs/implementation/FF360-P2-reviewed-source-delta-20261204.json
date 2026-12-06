@@ -1,9 +1,29 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "F7 manager-only native POS server preview using existing picker and authenticated transport; F7 linked source manager preview",
+  "reviewed_candidate": "F7 manager-only native POS server preview using existing picker and authenticated transport; F7 linked source manager preview; D126 server-authoritative branch scope contract for center, receipt read and exports",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
+    {
+      "id": "approved_branch_manifest_validation",
+      "before": "  const expected=branch?[branchCode(branch)]:['cairo','khamseen','sam_mall'];\n  if(expected.some(x=>!['cairo','khamseen','sam_mall'].includes(x))||v.branch_count!==expected.length||!Array.isArray(v.branches)||v.branches.length!==expected.length||new Set(v.branches.map(b=>b.branch_code)).size!==expected.length||v.branches.some(b=>!expected.includes(b.branch_code)))return null;",
+      "after": "  const manifest=v.branch_scope,known=data?.branches;\n  if(!Array.isArray(manifest)||!manifest.length||!Array.isArray(known)||!safeCount(v.branch_count)||v.branch_count!==manifest.length||!Array.isArray(v.branches)||v.branches.length!==manifest.length)return null;\n  const ids=new Set(),codes=new Set();\n  for(const b of manifest){\n   if(!b||Object.keys(b).length!==2||typeof b.branch_id!=='string'||!b.branch_id||typeof b.branch_code!=='string'||!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(b.branch_code)||ids.has(b.branch_id)||codes.has(b.branch_code)||known.filter(x=>x.id===b.branch_id&&x.code===b.branch_code).length!==1)return null;\n   ids.add(b.branch_id);codes.add(b.branch_code);\n  }\n  if(branch&&(manifest.length!==1||manifest[0].branch_id!==branch))return null;\n  if(new Set(v.branches.map(b=>b?.branch_code)).size!==manifest.length||v.branches.some(b=>!b||!codes.has(b.branch_code)))return null;"
+    },
+    {
+      "id": "approved_branch_manifest_receipt_scope",
+      "before": "branchCode(r.branch_id)!==r.branch_code||!['cairo','sam_mall','khamseen'].includes(r.branch_code)",
+      "after": "branchCode(r.branch_id)!==r.branch_code||!v.branch_scope.some(b=>b.branch_id===r.branch_id&&b.branch_code===r.branch_code)"
+    },
+    {
+      "id": "approved_branch_manifest_gl_export",
+      "before": "const branch=r.branch_id===null?'all':branchCode(r.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;",
+      "after": "const branch=r.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===r.branch_id)?.branch_code;if(!branch)return null;"
+    },
+    {
+      "id": "approved_branch_manifest_readiness_export",
+      "before": "const branch=a.branch_id===null?'all':branchCode(a.branch_id);if(!['all','cairo','sam_mall','khamseen'].includes(branch))return null;",
+      "after": "const branch=a.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===a.branch_id)?.branch_code;if(!branch)return null;"
+    },
     {
       "id": "linked_pos_expiry",
       "before": "$('ff360ManagerPos')?.ff360ManagerPosScopeReset?.()},15000);",
