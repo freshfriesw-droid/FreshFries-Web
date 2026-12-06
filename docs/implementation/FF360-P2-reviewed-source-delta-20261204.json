@@ -1,9 +1,34 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "F5/F11 manager offer review summary; exact additive reviewed delta",
+  "reviewed_candidate": "F5 offer draft activation boundary; exact reviewed source delta",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
+    {
+      "id": "offer_draft_gate_notice",
+      "before": "<h3>العروض</h3><div class=\"row\">",
+      "after": "<h3>العروض</h3><p class=\"muted\">حفظ العروض كمسودات غير نشطة متاح؛ التفعيل متوقف مؤقتًا حتى اكتمال الربط المركزي المعتمد والتحقق من صلاحية العرض.</p><div class=\"row\">"
+    },
+    {
+      "id": "offer_draft_gate_save",
+      "before": "id=\"ff51OfferSave\" class=\"primary\">حفظ العرض</button>",
+      "after": "id=\"ff51OfferSave\" class=\"primary\">حفظ مسودة العرض</button>"
+    },
+    {
+      "id": "offer_draft_gate_toggle",
+      "before": "data-ff51-offer-toggle=\"${esc(o.id)}\">${o.active?'إيقاف':'تفعيل'}</button>",
+      "after": "data-ff51-offer-toggle=\"${esc(o.id)}\" ${o.active?'':'disabled title=\"التفعيل متوقف حتى اكتمال الربط المعتمد\"'}>${o.active?'إيقاف':'التفعيل غير متاح'}</button>"
+    },
+    {
+      "id": "offer_draft_save_inactive",
+      "before": "p_active:$('ff51EditingOffer').value?(ff51CatalogInfo?.offers||[]).find(o=>o.id===$('ff51EditingOffer').value)?.active===true:true});$('ff51OfferReset').click();toast('تم حفظ العرض');",
+      "after": "p_active:$('ff51EditingOffer').value?(ff51CatalogInfo?.offers||[]).find(o=>o.id===$('ff51EditingOffer').value)?.active===true:false});$('ff51OfferReset').click();toast('تم حفظ مسودة العرض غير النشطة');"
+    },
+    {
+      "id": "offer_draft_gate_handler",
+      "before": " if(!confirm((offer.active?'إيقاف':'تفعيل')+' العرض '+offer.name+'؟'))return;\n try{await rpc('ff51_offer_save',{p_id:offer.id,p_name:offer.name,p_price:Number(offer.price),p_active:!offer.active});",
+      "after": " if(!offer.active){toast('التفعيل متوقف حتى اكتمال الربط المعتمد');return;}\n if(!confirm('إيقاف العرض '+offer.name+'؟'))return;\n try{await rpc('ff51_offer_save',{p_id:offer.id,p_name:offer.name,p_price:Number(offer.price),p_active:false});"
+    },
     {
       "id": "offer_review_manager_summary_validation",
       "before": "const INVOICE_REVIEW_COUNTS=",
@@ -230,5 +255,5 @@
       "after": " paintInstitutionalDev(v,scopeText);\n home.querySelector('[data-ff360-opening-preview]')?.ff360OpeningScopeReset?.();\n paintCenterSearch(v);"
     }
   ],
-  "visual_contract": "No CSS or external JS asset changes. Unprivileged mock cashier must have no branch manager panel. Focus and actual mounted component computed style and exact component pixels remain strict. New read-only KPI cards in existing manager panels use existing style classes; no legacy visual guard relaxed. Read-only material reference section uses existing manager card styles; no legacy visual guard relaxed. New count review cards use existing styles and scoped CSV; no visual guard relaxed. New read-only day review cards use existing style and CSV; no legacy visual guard relaxed. New read-only inventory limit cards use existing styles and scoped CSV; no legacy visual guard relaxed. Branch overview uses existing collapsible card controls; same-branch refresh preserves state and denial clears all content and control. Existing components and no external asset change; global reference health read-only and branch export excludes global counts. New scoped report table, no external JS/CSS delta, no financial amounts in existing readiness CSV. Read-only receipt projection, textContent-only render and isolated browser print frame; no commercial receipt or external assets. Read-only global manager progress panel in governance, existing classes, no visual guard relaxed. Read-only global offer review counts appended to existing synchronization health text; no CSS or external asset change; exact source reverse comparison and all visual checks retained."
+  "visual_contract": "No CSS or external JS asset changes. Unprivileged mock cashier must have no branch manager panel. Focus and actual mounted component computed style and exact component pixels remain strict. New read-only KPI cards in existing manager panels use existing style classes; no legacy visual guard relaxed. Read-only material reference section uses existing manager card styles; no legacy visual guard relaxed. New count review cards use existing styles and scoped CSV; no visual guard relaxed. New read-only day review cards use existing style and CSV; no legacy visual guard relaxed. New read-only inventory limit cards use existing styles and scoped CSV; no legacy visual guard relaxed. Branch overview uses existing collapsible card controls; same-branch refresh preserves state and denial clears all content and control. Existing components and no external asset change; global reference health read-only and branch export excludes global counts. New scoped report table, no external JS/CSS delta, no financial amounts in existing readiness CSV. Read-only receipt projection, textContent-only render and isolated browser print frame; no commercial receipt or external assets. Read-only global manager progress panel in governance, existing classes, no visual guard relaxed. Read-only global offer review counts appended to existing synchronization health text; no CSS or external asset change; exact source reverse comparison and all visual checks retained. Existing offer form uses existing classes; new inactive draft notice and disabled activation control; no CSS or asset changes; all historical and institutional parity checks retained."
 }
