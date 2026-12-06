@@ -307,8 +307,23 @@ with sync_playwright() as pw:
   wc=ins.locator('[data-ff360-hr-day-worklist]');wrows=wc.locator('[data-ff360-hr-worklist-day]')
   ck(f'{w} global daily worklist matches current-month totals',wrows.count()==3 and wrows.nth(0).locator('td').all_text_contents()==['2026-12-01','2','1','1'])
   setval(envelope('b1'),'b1');ck(f'{w} branch daily worklist scoped',wrows.count()==3 and wrows.nth(2).locator('td').all_text_contents()==['2026-12-03','1','1','0'])
+  # Export the standalone worklist in HR, not just the aggregate reports module.
+  reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  with p.expect_download() as hrcsv:wc.locator('[data-ff360-hr-worklist-export=csv]').click()
+  hrd=hrcsv.value;hrrows=list(csv.reader(io.StringIO(Path(hrd.path()).read_bytes().decode('utf-8-sig'))))
+  ck(f'{w} direct HR branch worklist CSV fresh and exact',hrd.suggested_filename=='FF360-hr-day-worklist-cairo-2026-12-03.csv' and len(hrrows)==4 and hrrows[-1][:5]==['2026-12-03','1','1','0','cairo'] and all(r[4]=='cairo' and r[5]=='A08 / ff360_hr_day_worklist' for r in hrrows[1:]) and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>reads)
+  with p.expect_download() as hrxlsx:wc.locator('[data-ff360-hr-worklist-export=xlsx]').click()
+  with zipfile.ZipFile(hrxlsx.value.path()) as z:
+   sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'));ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+   hrxrows=[[cell.find('x:is/x:t',ns).text or '' for cell in row.findall('x:c',ns)] for row in sheet.findall('.//x:row',ns)]
+  ck(f'{w} direct HR worklist workbook matches CSV',hrxlsx.value.suggested_filename=='FF360-hr-day-worklist-cairo-2026-12-03.xlsx' and hrxrows==hrrows)
+  p.evaluate("""()=>{window.__qaOriginalHRPdf=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid())throw Error('invalid scope');window.__qaHrPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  with p.expect_download() as hrpdf:wc.locator('[data-ff360-hr-worklist-export=pdf]').click()
+  ck(f'{w} direct HR PDF matches workbook with two server reads',hrpdf.value.suggested_filename=='FF360-hr-day-worklist-cairo-2026-12-03.pdf' and p.evaluate("()=>__qaHrPdfRows")==hrrows and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
+  p.evaluate("()=>{window.ff360ReportPDF=window.__qaOriginalHRPdf;delete window.__qaOriginalHRPdf}")
   setval(envelope('b2'),'b2');ck(f'{w} empty branch distinct from unavailable',wrows.count()==3 and wrows.nth(0).locator('td').all_text_contents()==['2026-12-01','0','0','0'])
-  bad=envelope('b1');bad['institutional_development']['hr_day_worklist']['branch_id']=None;setval(bad,'b1');ck(f'{w} cross-scope worklist denied',wrows.count()==0)
+  bad=envelope('b1');bad['institutional_development']['hr_day_worklist']['branch_id']=None;setval(bad,'b1');ck(f'{w} cross-scope worklist and exports denied',wrows.count()==0 and wc.locator('[data-ff360-hr-worklist-export]').count()==0)
   bad=envelope();bad['institutional_development']['hr_day_worklist']['days'][0]['unreviewed']=2;setval(bad);ck(f'{w} inconsistent daily coverage denied',wrows.count()==0)
   bad=envelope();bad['institutional_development']['hr_day_worklist']['days'][1]['day']='2026-12-04';setval(bad);ck(f'{w} future date in worklist denied',wrows.count()==0)
   setval(envelope());ck(f'{w} worklist restored and no horizontal overflow',wrows.count()==3 and p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
