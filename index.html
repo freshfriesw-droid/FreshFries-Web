@@ -4776,7 +4776,13 @@ function appendManagerPosPreview(body){
  area.ff360ManagerPosContext=currentContext;
  area.ff360AcceptRows=(ctx,rows,sum)=>{
   const now=currentContext();if(!now||JSON.stringify(now)!==JSON.stringify(ctx)||!Array.isArray(rows)||!rows.length||!safeCount(sum)||rows.reduce((s,x)=>s+x.qty*x.price,0)!==sum)return false;
-  invalidate(false);draft=Object.freeze({key:JSON.stringify(now),rows,total:sum});list.replaceChildren();for(const x of rows){list.append(create('p','',x.name+' · '+x.qty+' × '+x.price+' = '+String(x.qty*x.price)+' ر.ي'));if(x.item_notes)list.append(create('p','ff360-muted',x.item_notes));}total.textContent='إجمالي الاختيار المحلي: '+sum+' ر.ي';for(const x of Object.values(inputs))x.value='';say('تم اختيار الأصناف؛ التحقق الخادمي لم يُنفذ بعد.');syncControls();return true;
+  invalidate(false);draft=Object.freeze({key:JSON.stringify(now),rows,total:sum});const accepted=draft;
+  window.ff360PaintSaleRows(list,rows,(edited,previous)=>{
+   const ctx=currentContext();if(draft!==accepted||previous!==accepted.rows||!ctx||JSON.stringify(ctx)!==accepted.key)return;
+   if(!edited.rows.length){invalidate(true);syncControls();say('تم مسح الأصناف؛ لم تحفظ أي مسودة.');return;}
+   if(area.ff360AcceptRows(ctx,edited.rows,edited.total))say('تم تعديل الأصناف؛ أعد التحقق الخادمي من المعاينة.');
+  });
+  area.value=rows.map(x=>x.qty+' '+x.name+(x.item_notes?' '+x.item_notes:'')+' | '+x.price).join('\n');total.textContent='إجمالي الاختيار المحلي: '+sum+' ر.ي';for(const x of Object.values(inputs))x.value='';say('تم اختيار الأصناف؛ التحقق الخادمي لم يُنفذ بعد.');syncControls();return true;
  };
  choose.onchange=()=>{invalidate(true);syncControls();say('اختر الأصناف للفرع المحدد.');};
  for(const x of Object.values(inputs))x.oninput=()=>{invalidate(false);syncControls();say(proposed()?'تم تعديل التوزيع؛ أعد التحقق.':'راجع مبالغ الدفع المقترحة ودقتها وإجماليها.');};
@@ -7035,6 +7041,34 @@ function posPaymentMinor(value){
  const [w,f='']=t.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));return Number.isSafeInteger(n)?n:null;
 }
 function posAmount(n){return String(Math.trunc(n/100))+(n%100?'.'+String(n%100).padStart(2,'0'):'');}
+// Edit the verified picker projection in memory only. Linked meal/addon rows are removed as a group.
+window.ff360SaleEditRows=function(rows,index,action){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>100||!Number.isSafeInteger(index)||index<0||index>=rows.length||!['plus','minus','remove'].includes(action))return null;
+ const x=rows[index];if(!x||typeof x!=='object'||typeof x.ff360_option_id!=='string'||typeof x.ff360_sku!=='string')return null;
+ const linked=Boolean(x.ff360_ref||x.ff360_addon_id);
+ let next;
+ if(action==='remove'){if(linked&&typeof x.ff360_ref!=='string')return null;next=rows.filter((r,i)=>linked?r.ff360_ref!==x.ff360_ref:i!==index);}
+ else{if(linked)return null;const n=x.qty+(action==='plus'?1:-1);if(!Number.isSafeInteger(n)||n<1||n>100)return null;next=rows.map((r,i)=>i===index?{...r,qty:n}:r);}
+ if(next.some(r=>!r||!Number.isSafeInteger(r.qty)||r.qty<1||r.qty>100||!Number.isSafeInteger(r.price)||r.price<0||r.price>100000000||typeof r.name!=='string'||typeof r.ff360_option_id!=='string'||typeof r.ff360_sku!=='string'))return null;
+ const total=next.reduce((n,r)=>n+r.qty*r.price,0);if(!Number.isSafeInteger(total)||total<0||total>100000000)return null;
+ return Object.freeze({rows:Object.freeze(next.map(r=>Object.freeze({...r}))),total});
+};
+window.ff360PaintSaleRows=function(list,rows,onEdit){
+ const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
+ list.replaceChildren();
+ for(const [i,x] of rows.entries()){
+  const row=el('div');row.className='item';row.append(el('strong',x.name),el('p',x.qty+' × '+x.price+' = '+String(x.qty*x.price)+' ر.ي'));
+  if(x.item_notes){const n=el('p',x.item_notes);n.className='tiny';row.append(n);}
+  const linked=Boolean(x.ff360_ref||x.ff360_addon_id),controls=el('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0';
+  for(const [action,label] of [['minus','−'],['plus','+'],['remove',linked?'حذف الوجبة وإضافاتها':'حذف الصنف']]){
+   const b=el('button',label);b.type='button';b.className='outline';b.dataset.ff360SaleEdit=action;b.dataset.ff360SaleRow=String(i);b.style.cssText='min-height:40px;min-width:44px';
+   b.setAttribute('aria-label',(action==='plus'?'زيادة كمية ':action==='minus'?'تقليل كمية ':linked?'حذف مجموعة ':'حذف ')+x.name);
+   b.disabled=(linked&&action!=='remove')||(action==='minus'&&x.qty<=1)||(action==='plus'&&x.qty>=100);
+   b.onclick=()=>{if(!b.isConnected||!list.contains(b)||b.disabled)return;const result=window.ff360SaleEditRows(rows,i,action);if(result)onEdit(result,rows);};controls.append(b);
+  }
+  if(linked){const msg=el('small','عدّل كمية الوجبة المرتبطة وإضافاتها من المنيو الرسمي.');controls.append(msg);}row.append(controls);list.append(row);
+ }
+};
 // Thermal preview only: no invoice number, collection confirmation, storage or network access.
 let salePreviewPrintFrame=null;
 function clearSalePreviewPrint(){salePreviewPrintFrame?.remove();salePreviewPrintFrame=null;}
@@ -7141,7 +7175,19 @@ function applyNativePos(t,selected){
  const canonical=selected.items.map(x=>Object.freeze({name:x.name,qty:x.qty,price:x.price,item_notes:String(x.item_notes||''),ff360_option_id:x.ff360_option_id,ff360_sku:x.ff360_sku,...(x.ff360_ref?{ff360_ref:x.ff360_ref}:{}),...(x.ff360_addon_id?{ff360_addon_id:x.ff360_addon_id}:{})}));
  if(canonical.some(x=>typeof x.ff360_option_id!=='string'||typeof x.ff360_sku!=='string'||!x.ff360_option_id||!x.ff360_sku||!textSafe(x.item_notes)))fail('هوية مسودة البيع غير صالحة');
  nativePosDraft=Object.freeze({key:JSON.stringify(t.ctx),day:nativePosDay,total:selected.total,rows:Object.freeze(canonical)});
- t.area.value=linesFor(selected.items);list.replaceChildren(...rows);total.textContent=String(selected.total)+' ر.ي';resetNativePosPayment();
+ t.area.value=linesFor(canonical);renderNativeSaleRows();resetNativePosPayment();
+}
+function renderNativeSaleRows(){
+ const draft=nativePosDraft,ctx=nativePosContext(),readiness=nativePosReadiness(ctx),list=$('ff360NativePosItems'),total=$('ff360NativePosTotal'),area=$(POS_TARGET);
+ if(!draft||!ctx||!list||!total||!area||draft.key!==JSON.stringify(ctx)||draft.day!==nativePosDay)return;
+ area.value=linesFor(draft.rows);total.textContent=String(draft.total)+' ر.ي';
+ window.ff360PaintSaleRows(list,draft.rows,(edited,previous)=>{
+  const now=nativePosContext(),r=nativePosReadiness(now);
+  if(nativePosDraft!==draft||previous!==draft.rows||!now||draft.key!==JSON.stringify(now)||draft.day!==nativePosDay||Boolean(readiness)!==Boolean(r)||r&&draft.day!==r.business_day)return;
+  if(!edited.rows.length){clearNativePos();return;}
+  nativePosDraft=Object.freeze({...draft,rows:edited.rows,total:edited.total});renderNativeSaleRows();resetNativePosPayment();
+ });
+
 }
 function applyManagerPos(t,selected){
  if(!still(t)||t.ctx.target!==MANAGER_POS_TARGET||!Array.isArray(selected.items)||!selected.items.length||!money(selected.total)||selected.items.some(x=>!qty(x.qty)||!money(x.price)||!safeName(x.name))||selected.items.reduce((n,x)=>n+x.qty*x.price,0)!==selected.total)fail('تعذر التحقق من معاينة المدير');
