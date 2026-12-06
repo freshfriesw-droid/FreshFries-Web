@@ -1,9 +1,29 @@
 {
   "base_commit": "bcf4ca7260a6585e4f4e6e956086d348661d70b3",
   "base_index_blob": "f1120ac3e93d04f71e6936a3937ab4bfdf250638",
-  "reviewed_candidate": "F7 local cashier POS preview; exact reviewed source delta",
+  "reviewed_candidate": "F7 native cashier preview and scoped shift readiness; exact reviewed source deltas",
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
+    {
+      "id": "native_pos_readiness_label",
+      "before": "<p class=\"muted\" id=\"ff360NativePosScope\"></p><p class=\"muted\">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p>",
+      "after": "<p class=\"muted\" id=\"ff360NativePosScope\"></p><p class=\"muted\" id=\"ff360NativePosReadiness\" role=\"status\">جاهزية الوردية غير متاحة</p><p class=\"muted\">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p>"
+    },
+    {
+      "id": "native_pos_readiness_validation",
+      "before": "function syncNativePos(){\n const panel=$('ff360NativePos');if(!panel)return;",
+      "after": "function nativePosReadiness(ctx){\n const r=data?.native_pos_readiness,stamp=Date.parse(r?.as_of);\n if(!ctx||!r||r.schema_version!==1||r.scope!=='assigned_cashier_desk_only'||r.mode!=='development_readiness_only'||r.branch_id!==ctx.branchId||r.desk_code!==ctx.desk||typeof r.business_day!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(r.business_day)||!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>90000||!['not_open','open','review_required'].includes(r.shift_status)||typeof r.financial_gate_enabled!=='boolean'||r.can_issue_invoice!==false||r.commercial_activation!==false)return null;\n return r;\n}\nfunction syncNativePos(){\n const panel=$('ff360NativePos');if(!panel)return;"
+    },
+    {
+      "id": "native_pos_readiness_render",
+      "before": " if(scope&&scope.textContent!==label)scope.textContent=label;\n}\nfunction applyNativePos",
+      "after": " if(scope&&scope.textContent!==label)scope.textContent=label;\n const r=nativePosReadiness(ctx),readiness=$('ff360NativePosReadiness');\n const shift=r?({not_open:'لا توجد وردية تطويرية مفتوحة',open:'الوردية التطويرية مفتوحة',review_required:'تعارض الوردية يتطلب المراجعة'})[r.shift_status]+' — '+(r.financial_gate_enabled?'بوابة الاختبار مفعلة':'بوابة التنفيذ المالي مغلقة')+' — إصدار الفواتير غير متاح':'جاهزية الوردية غير متاحة — لا يعني ذلك عدم فتح وردية';\n if(readiness&&readiness.textContent!==shift)readiness.textContent=shift;\n}\nfunction applyNativePos"
+    },
+    {
+      "id": "native_pos_readiness_expiry",
+      "before": "window.addEventListener('ff-assembly-snapshot-success',syncNativePos);",
+      "after": "window.addEventListener('ff-assembly-snapshot-success',syncNativePos);setInterval(()=>{if(!$('ff360NativePos')?.hidden)syncNativePos()},15000);"
+    },
     {
       "id": "native_pos_local_preview_panel",
       "before": "<section id=\"cashierView\" class=\"hidden\"><div class=\"card\"><h2>🧾 شاشة الكاشير — طلبات التوصيل فقط</h2><p class=\"muted\">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا، ثم أدخل رقم فاتورة MicroPOS بعد قطعها خارجيًا. لا يصدر هذا النظام فاتورة.</p><div id=\"cashierOrders\"></div></div></section>",
