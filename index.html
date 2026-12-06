@@ -751,7 +751,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="card"><h2>📋 متابعة طلبات التوصيل</h2><div id="staffOrders"></div></div>
  <div class="card" id="auditCard"><div class="sectionbar"><h2>📚 سجل التحكم برفض الموصل</h2><button id="auditRefreshBtn" class="outline" type="button">تحديث السجل</button></div><p class="muted">آخر 100 تغيير في صلاحية رفض عروض التوصيل. متاح للمدير وخدمة العملاء.</p><div id="auditHistory" class="empty">اضغط تحديث السجل لعرض العمليات.</div></div>
 </section>
-<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق خادمي من المعاينة</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p></div></section></section>
+<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق خادمي من المعاينة</button><button type="button" class="outline" data-ff360-native-preview-print="58" disabled>طباعة معاينة 58 ملم</button><button type="button" class="outline" data-ff360-native-preview-print="80" disabled>طباعة معاينة 80 ملم</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p></div></section></section>
 
 <section id="ff51CatalogPanel" class="card hidden">
  <div class="sectionbar"><h2>🍟 إدارة المنيو والعروض</h2><div class="flex"><button id="ff51CatalogRefresh" class="outline">تحديث</button><button id="ff51CatalogClose" class="outline">إغلاق</button></div></div>
@@ -4723,19 +4723,20 @@ function appendManagerPosPreview(body){
  const status=create('p','ff360-muted','حدد الفرع بعد تحقق بيانات اليوم التشغيلي.');status.setAttribute('role','status');status.id='ff360ManagerPosStatus';
  const result=create('div');result.id='ff360ManagerPosResult';result.hidden=true;
  const verify=btn('تحقق خادمي من المعاينة',()=>void submit());verify.id='ff360ManagerPosVerify';verify.disabled=true;
- let scopeKey='',scopeGeneration=0,requestGeneration=0,draft=null,busy=false;
+ const printButtons=[58,80].map(width=>{const b=btn('طباعة معاينة '+width+' ملم',()=>void submit(width));b.dataset.ff360ManagerPreviewPrint=String(width);b.disabled=true;return b;});const printControls=create('div','ff360-actions');printControls.append(...printButtons);
+ let scopeKey='',scopeGeneration=0,requestGeneration=0,draft=null,busy=false,verifiedAt=0;
  const say=s=>{if(status.textContent!==s)status.textContent=s};
  function currentContext(){
   const v=centerRead(),b=(data?.branches||[]).find(x=>x.id===choose.value&&Object.hasOwn(labels,x.code)),scope=scopeValue();
   if(!alive()||!v||!b||!v.branch_scope.some(x=>x.branch_id===b.id&&x.branch_code===b.code)||(scope&&scope!==b.id))return null;
   return {actor:owner,role:'manager',orderId:'',branchId:b.id,branch:labels[b.code],scope:'order',target:area.id,day:v.business_day,epoch,generation:scopeGeneration};
  }
- function clearResult(){result.hidden=true;if(result.childNodes.length)result.replaceChildren();delete result.dataset.status}
+ function clearResult(){verifiedAt=0;window.ff360ClearSalePreviewPrint?.();result.hidden=true;if(result.childNodes.length)result.replaceChildren();delete result.dataset.status}
  function invalidate(all){requestGeneration++;busy=false;clearResult();if(all){scopeGeneration++;draft=null;area.value='';if(list.childNodes.length)list.replaceChildren();total.textContent='إجمالي الاختيار المحلي: 0 ر.ي';for(const x of Object.values(inputs))x.value='';}}
  function amount(s){const t=String(s).trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫','.');if(!t)return 0n;if(!/^\d{1,9}(?:\.\d{1,2})?$/.test(t))return null;const [w,f='']=t.split('.');return BigInt(w)*100n+BigInt(f.padEnd(2,'0'));}
  function decimal(n){return String(n/100n)+(n%100n?'.'+String(n%100n).padStart(2,'0'):'')}
  function proposed(){const entries=Object.entries(inputs).map(([k,x])=>[k,amount(x.value)]);if(entries.some(([,n])=>n===null)||!draft||entries.reduce((s,[,n])=>s+n,0n)>BigInt(draft.total)*100n)return null;return Object.fromEntries(entries.map(([k,n])=>[k,decimal(n)]))}
- function syncControls(){const ctx=currentContext(),valid=!!(ctx&&draft&&draft.key===JSON.stringify(ctx));pick.disabled=!ctx;clearBtn.disabled=!draft&&!busy;payments.hidden=!valid;payments.style.display=valid?'flex':'none';for(const x of Object.values(inputs))x.disabled=!valid;verify.disabled=!valid||busy||!proposed();}
+ function syncControls(){const ctx=currentContext(),valid=!!(ctx&&draft&&draft.key===JSON.stringify(ctx));if(verifiedAt&&(!valid||Date.now()-verifiedAt>60000)){clearResult();say('انتهت صلاحية المعاينة؛ أعد التحقق الخادمي.');}pick.disabled=!ctx;clearBtn.disabled=!draft&&!busy;payments.hidden=!valid;payments.style.display=valid?'flex':'none';for(const x of Object.values(inputs))x.disabled=!valid;verify.disabled=!valid||busy||!proposed();for(const b of printButtons)b.disabled=verify.disabled||!verifiedAt;}
  function syncScope(){
   const v=centerRead(),scope=scopeValue(),branches=v?(data?.branches||[]).filter(b=>Object.hasOwn(labels,b.code)&&v.branch_scope.some(x=>x.branch_id===b.id&&x.branch_code===b.code)&&(!scope||b.id===scope)):[];
   const key=JSON.stringify([scope,v?.business_day||null,branches.map(b=>[b.id,b.code])]);
@@ -4757,8 +4758,8 @@ function appendManagerPosPreview(body){
   for(const k of ['cash','wallet','bank']){const n=exactCents(r.proposed[k]);if(n===null||n!==exactCents(p.proposed[k]))return false;allocated+=n;}
   return Number.isSafeInteger(r.items_subtotal)&&BigInt(r.items_subtotal)*100n===sum&&exactCents(r.total)===sum&&exactCents(r.allocated)===allocated&&allocated<=sum&&exactCents(r.remaining)===sum-allocated;
  }
- async function submit(){
-  syncScope();const ctx=currentContext(),d=draft,plan=proposed();if(!ctx||!d||d.key!==JSON.stringify(ctx)||!plan||busy)return;
+ async function submit(width=null){
+  syncScope();const ctx=currentContext(),d=draft,plan=proposed();if(!ctx||!d||d.key!==JSON.stringify(ctx)||!plan||busy||width!==null&&(![58,80].includes(width)||!verifiedAt||Date.now()-verifiedAt>60000))return;
   clearResult();const p={action:'pos_preview',branch_id:ctx.branchId,rows:d.rows,proposed:plan},fingerprint=JSON.stringify(p),ticket=++requestGeneration,connection=client;
   const current=()=>alive()&&requestGeneration===ticket&&connection===client&&draft===d&&JSON.stringify(currentContext())===d.key&&JSON.stringify({action:'pos_preview',branch_id:ctx.branchId,rows:d.rows,proposed:proposed()})===fingerprint;
   busy=true;syncControls();say('جاري التحقق الخادمي…');
@@ -4766,11 +4767,11 @@ function appendManagerPosPreview(body){
    const {data:s,error}=await connection.auth.getSession(),token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:fingerprint,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validResult(v.result,p,ctx))throw Error('contract');
-   const r=v.result;result.append(create('p','','الفرع: '+ctx.branch+' · اليوم التشغيلي: '+r.business_day),create('p','','الإجمالي المتحقق: '+r.total+' ر.ي'),create('p','','الموزع المقترح: '+r.allocated+' ر.ي'),create('p','','المتبقي للتوزيع: '+r.remaining+' ر.ي'),create('p','ff360-muted','معاينة فقط — لم تحفظ مسودة، ولم تصدر فاتورة، ولم يسجل تحصيل.'));result.dataset.status='verified_preview';result.hidden=false;say('تم التحقق الخادمي من المعاينة.');
+   const r=v.result;result.append(create('p','','الفرع: '+ctx.branch+' · اليوم التشغيلي: '+r.business_day),create('p','','الإجمالي المتحقق: '+r.total+' ر.ي'),create('p','','الموزع المقترح: '+r.allocated+' ر.ي'),create('p','','المتبقي للتوزيع: '+r.remaining+' ر.ي'),create('p','ff360-muted','معاينة فقط — لم تحفظ مسودة، ولم تصدر فاتورة، ولم يسجل تحصيل.'));result.dataset.status='verified_preview';result.hidden=false;verifiedAt=Date.now();const printed=width!==null&&current()?window.ff360PrintSalePreview?.(r,ctx.branch,width):null;say('تم التحقق الخادمي من المعاينة.'+(printed===true?' طُلبت معاينة الطباعة من المتصفح؛ لا إثبات طباعة فعلية.':width!==null?' تعذر فتح معاينة الطباعة.':''));
   }catch{if(current()){clearResult();say('تعذر التحقق الخادمي؛ راجع المصدر والجلسة والاتصال.');}}
   finally{if(alive()&&requestGeneration===ticket){busy=false;syncScope();}}
  }
- panel.append(create('h2','','معاينة البيع المحلي — المدير العام'),create('p','ff360-muted','تحقق من الأصناف والأسعار والدفع المقترح خادميًا، دون حفظ مسودة أو إصدار أو تحصيل أو ترحيل.'),branchLabel,area,controls,list,total,payments,verify,status,result);body.append(panel);syncScope();
+ panel.append(create('h2','','معاينة البيع المحلي — المدير العام'),create('p','ff360-muted','تحقق من الأصناف والأسعار والدفع المقترح خادميًا، دون حفظ مسودة أو إصدار أو تحصيل أو ترحيل.'),branchLabel,area,controls,list,total,payments,verify,printControls,status,result);body.append(panel);syncScope();
 }
 function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const header=create('header','ff360-header');const brand=create('div','ff360-brand');const logo=create('img','ff360-logo');logo.src=FF_OFFICIAL_LOGO;logo.alt='الشعار الرسمي لفريش فرايز';brand.append(logo,create('strong','','FRESH FRIES 360'));const controls=create('div','ff360-actions');if(view!=='home')controls.append(btn('الرئيسية',showHome));controls.append(btn('المظهر',()=>{$x('ffx-theme-toggle')?.click();schedule()}),btn('الإعدادات',()=>showRoute('settings')),btn('تبديل الحساب',()=>legacyNavigate('logout')),btn('خروج',()=>legacyNavigate('logout')));header.append(brand,controls);home.append(header);const body=create('div','ff360-body');home.append(body);
  if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';body.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;body.append(orderResults);const grid=create('div','ff360-grid');body.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
@@ -7005,6 +7006,25 @@ function posPaymentMinor(value){
  const [w,f='']=t.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));return Number.isSafeInteger(n)?n:null;
 }
 function posAmount(n){return String(Math.trunc(n/100))+(n%100?'.'+String(n%100).padStart(2,'0'):'');}
+// Thermal preview only: no invoice number, collection confirmation, storage or network access.
+let salePreviewPrintFrame=null;
+function clearSalePreviewPrint(){salePreviewPrintFrame?.remove();salePreviewPrintFrame=null;}
+window.ff360ClearSalePreviewPrint=clearSalePreviewPrint;
+window.addEventListener('ff-luxe-session-reset',clearSalePreviewPrint);
+window.ff360PrintSalePreview=function(r,branch,width){
+ if(![58,80].includes(width)||!r||r.mode!=='pos_preview_only'||['financial_posting','draft_persisted','payment_confirmed','can_issue_invoice','commercial_activation'].some(k=>r[k]!==false)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||typeof branch!=='string')return false;
+ clearSalePreviewPrint();const frame=document.createElement('iframe');frame.dataset.ff360SalePreviewPrint=String(width);frame.title='معاينة بيع غير تجارية';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;frame.style.cssText='position:fixed;left:-10000px;top:0;width:1px;height:1px;border:0';document.body.append(frame);salePreviewPrintFrame=frame;
+ try{
+  const d=frame.contentDocument,w=frame.contentWindow;if(!d||!w)throw Error('print unavailable');
+  const el=(tag,value)=>{const x=d.createElement(tag);if(value!==undefined)x.textContent=String(value);return x;};
+  d.documentElement.lang='ar';d.documentElement.dir='rtl';d.title='Fresh Fries — معاينة بيع';
+  const style=el('style','@page{margin:2mm}html{color:#111;background:#fff}body{font-family:Arial,sans-serif;font-size:9pt;line-height:1.35;margin:0;width:'+String(width-4)+'mm;max-width:100%;overflow-wrap:anywhere}h3,p{margin:2mm 0}h3{text-align:center}table{width:100%;table-layout:fixed;border-collapse:collapse}th,td{border-bottom:1px solid #777;padding:1mm 0;text-align:right;vertical-align:top;overflow-wrap:anywhere}tr{break-inside:avoid}small{display:block;font-size:8pt}');d.head.append(style);
+  const table=el('table'),head=el('thead'),tr=el('tr');for(const label of ['المنتج','الكمية','الوحدة','الإجمالي']){const th=el('th',label);th.scope='col';tr.append(th);}head.append(tr);table.append(head);
+  const body=el('tbody');for(const x of r.lines){const row=el('tr'),name=el('td',x.name);if(x.notes)name.append(el('small',x.notes));row.append(name,el('td',x.quantity),el('td',x.unit_price),el('td',x.line_total));body.append(row);}table.append(body);
+  d.body.replaceChildren(el('h3','فريش فرايز | Fresh Fries'),el('h3','معاينة بيع تطويرية — ليست فاتورة'),el('p','الفرع: '+branch),el('p','اليوم التشغيلي: '+r.business_day),table,el('p','الإجمالي المتحقق: '+r.total+' ر.ي'),el('p','نقدي مقترح: '+r.proposed.cash+' ر.ي'),el('p','محفظة مقترحة: '+r.proposed.wallet+' ر.ي'),el('p','بنكي مقترح: '+r.proposed.bank+' ر.ي'),el('p','إجمالي التوزيع المقترح: '+r.allocated+' ر.ي'),el('p','المتبقي للتوزيع: '+r.remaining+' ر.ي'),el('h3','لم تحفظ مسودة، لم تصدر فاتورة، لم يسجل تحصيل'));
+  w.addEventListener('afterprint',()=>{if(salePreviewPrintFrame===frame)clearSalePreviewPrint();},{once:true});w.focus();w.print();setTimeout(()=>{if(salePreviewPrintFrame===frame)clearSalePreviewPrint();},120000);return true;
+ }catch{clearSalePreviewPrint();return false;}
+};
 let nativePosVerifyGeneration=0,nativePosVerified=null,nativePosVerifyBusy=false;
 function nativePosVerifyRequest(){
  const ctx=nativePosContext(),r=nativePosReadiness(ctx),draft=nativePosDraft;
@@ -7019,11 +7039,12 @@ function nativePosVerifyStatus(message,state=''){
  if(s.textContent!==message)s.textContent=message;
  if(state){if(s.dataset.status!==state)s.dataset.status=state;}else delete s.dataset.status;
 }
-function clearNativePosVerification(){nativePosVerifyGeneration++;nativePosVerified=null;nativePosVerifyBusy=false;nativePosVerifyStatus('');}
+function clearNativePosVerification(){nativePosVerifyGeneration++;nativePosVerified=null;nativePosVerifyBusy=false;clearSalePreviewPrint();nativePosVerifyStatus('');}
 function paintNativePosVerification(){
  const b=$('ff360NativePosVerify'),p=nativePosVerifyRequest();if(!b)return;
  b.disabled=!p||nativePosVerifyBusy;
  if(nativePosVerified&&(!p||p.draft!==nativePosVerified.draft||p.connection!==nativePosVerified.connection||p.key!==nativePosVerified.key||Date.now()-nativePosVerified.at>60000)){clearNativePosVerification();b.disabled=!p;}
+ for(const button of document.querySelectorAll('[data-ff360-native-preview-print]'))button.disabled=!p||nativePosVerifyBusy||!nativePosVerified;
 }
 function validNativePosPreview(r,b){
  const exact=(x,ks)=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
@@ -7034,8 +7055,8 @@ function validNativePosPreview(r,b){
  for(const k of ['cash','wallet','bank']){const n=minor(r.proposed[k]);if(n===null||n!==minor(b.proposed[k]))return false;allocated+=n;}
  return Number.isSafeInteger(r.items_subtotal)&&BigInt(r.items_subtotal)*100n===sum&&minor(r.total)===sum&&minor(r.allocated)===allocated&&allocated<=sum&&minor(r.remaining)===sum-allocated;
 }
-async function verifyNativePos(){
- const p=nativePosVerifyRequest();if(!p||nativePosVerifyBusy)return;
+async function verifyNativePos(width=null){
+ const p=nativePosVerifyRequest();if(!p||nativePosVerifyBusy||width!==null&&(![58,80].includes(width)||!nativePosVerified||nativePosVerified.key!==p.key||Date.now()-nativePosVerified.at>60000))return;
  clearNativePosVerification();const generation=nativePosVerifyGeneration;nativePosVerifyBusy=true;
  const current=()=>{const q=nativePosVerifyRequest();return generation===nativePosVerifyGeneration&&q&&q.draft===p.draft&&q.connection===p.connection&&q.key===p.key;};
  nativePosVerifyStatus('جاري التحقق الخادمي…');paintNativePosVerification();
@@ -7043,11 +7064,12 @@ async function verifyNativePos(){
   const {data:s,error}=await p.connection.auth.getSession(),token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
   const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:p.key,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
   const v=await response.json(),again=await p.connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validNativePosPreview(v.result,JSON.parse(p.key)))throw Error('contract');
-  nativePosVerified={...p,at:Date.now()};nativePosVerifyStatus('تم التحقق الخادمي — الإجمالي: '+v.result.total+' ر.ي — الموزع المقترح: '+v.result.allocated+' ر.ي — المتبقي: '+v.result.remaining+' ر.ي — معاينة فقط، لم تحفظ مسودة أو فاتورة ولم يسجل تحصيل.','verified_preview');
+  nativePosVerified={...p,at:Date.now()};const message='تم التحقق الخادمي — الإجمالي: '+v.result.total+' ر.ي — الموزع المقترح: '+v.result.allocated+' ر.ي — المتبقي: '+v.result.remaining+' ر.ي — معاينة فقط، لم تحفظ مسودة أو فاتورة ولم يسجل تحصيل.';const printed=width!==null&&current()?window.ff360PrintSalePreview(v.result,nativePosContext().branch,width):null;nativePosVerifyStatus(message+(printed===true?' طُلبت معاينة الطباعة من المتصفح؛ لا إثبات طباعة فعلية.':printed===false?' تعذر فتح معاينة الطباعة.':''),'verified_preview');
  }catch{if(current())nativePosVerifyStatus('تعذر التحقق الخادمي؛ راجع الأصناف والجلسة والاتصال.','unavailable');}
  finally{if(generation===nativePosVerifyGeneration){nativePosVerifyBusy=false;paintNativePosVerification();}}
 }
 $('ff360NativePosVerify')?.addEventListener('click',()=>void verifyNativePos());
+for(const button of document.querySelectorAll('[data-ff360-native-preview-print]'))button.addEventListener('click',()=>void verifyNativePos(Number(button.dataset.ff360NativePreviewPrint)));
 function paintNativePosPayment(){
  const panel=$('ff360NativePosPayment'),status=$('ff360NativePosPaymentStatus');if(!panel||!status)return;
  const ctx=nativePosContext(),draft=nativePosDraft;
