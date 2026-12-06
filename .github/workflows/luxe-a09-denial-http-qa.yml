@@ -29,6 +29,8 @@ jobs:
         run: python3 scripts/ff360-hr-day-worklist-qa.py
       - name: Verify fresh field evidence export and scope
         run: node scripts/ff360-field-evidence-export-qa.cjs
+      - name: Verify isolated FF47 write session rechecks
+        run: python3 scripts/ff360-ff47-write-session-qa.py
       - name: Verify live development Edge denial boundary without credentials
         run: python3 scripts/ff360-master-editor-live-denial-qa.py
   live-site:
