@@ -289,6 +289,72 @@ NOTIFY pgrst,'reload schema';
     finally:
         if holder.poll() is None:
             holder.kill();holder.wait(timeout=10)
+    # F7/F8 exact manager wrappers in a DISPOSABLE database. Source projections
+    # are stubs for authorization/lock timing only, not actual catalog acceptance.
+    import re
+    preview_defs=re.findall(r"CREATE OR REPLACE FUNCTION ff_private\.ff360_[\s\S]*?\$function\$\s*;",(ROOT/"supabase/ff360-f7-f8-manager-preview-session-recheck.sql").read_text())
+    assert len(preview_defs)==6
+    SESSION="10000000-0000-4000-8000-000000000007"
+    sql("""
+ALTER TABLE auth.users ADD COLUMN deleted_at timestamptz, ADD COLUMN banned_until timestamptz;
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid,created_at timestamptz,not_after timestamptz);
+CREATE TABLE ff_private.step12_staff_session_cutoffs(user_id uuid PRIMARY KEY,not_before timestamptz);
+CREATE FUNCTION ff_private.ff360_is_operating_branch(b uuid) RETURNS boolean LANGUAGE sql STABLE AS $qa_stub$SELECT EXISTS(SELECT FROM public.ff_branches WHERE id=b AND active)$qa_stub$;
+CREATE FUNCTION public.ff_business_date(t timestamptz) RETURNS date LANGUAGE sql STABLE AS $qa_stub$SELECT (t AT TIME ZONE 'Asia/Aden')::date$qa_stub$;
+CREATE FUNCTION ff_private.ff360_pos_preview_totals(jsonb,jsonb) RETURNS jsonb LANGUAGE plpgsql AS $qa_stub$BEGIN PERFORM pg_advisory_xact_lock(987654321); RETURN '{"mode":"pos_preview_only","financial_posting":false}'::jsonb;END$qa_stub$;
+CREATE FUNCTION ff_private.ff360_pos_linked_preview_projection(uuid,text,uuid) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"mode":"linked_pos_preview_only","financial_posting":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_gl_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"posting_allowed":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_inventory_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"posting_allowed":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_material_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"mode":"reference_intake_preview_only","registration_allowed":false,"activation_allowed":false,"posting_allowed":false,"requires_operating_approval":true}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_structural_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT jsonb_build_object('mode','structural_master_preview_only','domain',$1,'registration_allowed',false,'activation_allowed',false,'posting_allowed',false,'requires_operating_approval',true)$qa_stub$;
+""" + f"""
+INSERT INTO auth.sessions VALUES('{SESSION}','{MANAGER}',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour');
+""" + "\n".join(preview_defs))
+    prefix=f"'{MANAGER}'::uuid,'{SESSION}'::uuid,"
+    manager_calls=[
+        ("ff360_pos_preview_manager",f"'{BRANCH}'::uuid,'[]'::jsonb,'{{}}'::jsonb","pos_preview_only"),
+        ("ff360_pos_linked_preview_manager",f"'{BRANCH}'::uuid,'delivery','{BRANCH}'::uuid","linked_pos_preview_only"),
+        ("ff360_opening_preview_manager","'gl','{}'::jsonb","preview_only"),
+        ("ff360_material_master_intake_manager","'fixture','[]'::jsonb","reference_intake_preview_only"),
+        ("ff360_structural_master_intake_manager","'fixture','[]'::jsonb","structural_master_preview_only")]
+    for name,args,mode in manager_calls:
+        value=json.loads(sql("SELECT ff_private."+name+"("+prefix+args+")"))
+        assert value.get("mode")==mode,(name,"positive wrapper mismatch")
+        print("PASS F7/F8 isolated manager wrapper positive:",name,flush=True)
+    pos_expr="ff_private.ff360_pos_preview_manager("+prefix+manager_calls[0][1]+")"
+    def denied_expr(expr):
+        return "DO $qa$ BEGIN PERFORM "+expr+"; RAISE EXCEPTION 'invalid session allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END $qa$;"
+    for revoke in ("expiry","cutoff","branch"):
+        holder=subprocess.Popen(["docker","exec","-i",PG,"psql","-U","postgres","-d","postgres","-At","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            holder.stdin.write("SET application_name='ff360-preview-holder'; BEGIN; SELECT pg_advisory_xact_lock(987654321);\n")
+            holder.stdin.flush()
+            wait_for(lambda:sql("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='ff360-preview-holder' AND locktype='advisory' AND granted AND a.state='idle in transaction'")=="1","preview lock held")
+            sql(f"UPDATE auth.sessions SET not_after=clock_timestamp()+interval '1 hour' WHERE id='{SESSION}'; DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id='{MANAGER}'; UPDATE public.ff_branches SET active=true WHERE id='{BRANCH}'")
+            if revoke=="expiry":
+                sql(f"UPDATE auth.sessions SET not_after=clock_timestamp()+interval '3 seconds' WHERE id='{SESSION}'")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future=pool.submit(sql,"SET application_name='ff360-preview-waiter'; "+denied_expr(pos_expr))
+                try:
+                    wait_for(lambda:sql("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='ff360-preview-waiter' AND locktype='advisory' AND NOT granted")=="1","preview waiting after initial authorization")
+                    if revoke=="expiry":
+                        wait_for(lambda:sql(f"SELECT (not_after<=clock_timestamp())::text FROM auth.sessions WHERE id='{SESSION}'")=="true","session wall-clock expiry")
+                    elif revoke=="cutoff":
+                        sql(f"INSERT INTO ff_private.step12_staff_session_cutoffs VALUES('{MANAGER}',clock_timestamp())")
+                    else:
+                        sql(f"UPDATE public.ff_branches SET active=false WHERE id='{BRANCH}'")
+                finally:
+                    holder.stdin.write("COMMIT;\n\\q\n");holder.stdin.flush()
+                future.result(timeout=15)
+            assert holder.wait(timeout=10)==0,holder.stderr.read()
+            print("PASS F7/F8 isolated preview in-flight denial:",revoke,flush=True)
+        finally:
+            if holder.poll() is None:
+                holder.kill();holder.wait(timeout=10)
+    sql(f"UPDATE auth.sessions SET not_after=clock_timestamp()+interval '1 hour' WHERE id='{SESSION}'; DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id='{MANAGER}'; UPDATE public.ff_branches SET active=true WHERE id='{BRANCH}'")
+    assert json.loads(sql("SELECT "+pos_expr))["mode"]=="pos_preview_only"
+    print("PASS F7/F8 isolated recovery with valid session and scope; no actual manager account or data used",flush=True)
+
 except Exception:
     for name in (PG,REST):
         subprocess.run(["docker","logs",name],check=False)
