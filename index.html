@@ -5237,6 +5237,38 @@ function validRecipeResult(r,b){
 }
 
  return {validRecipeRequest,validRecipeResult};})();
+ const scenarioContract=(()=>{const validF8CostRequest=costContract.validF8CostRequest;
+const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const txt=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n&&v===v.trim()&&!/[\x00-\x1f\x7f]/.test(v);
+const id=v=>typeof v==='string'&&/^[1-9][0-9]{0,17}$/.test(v);
+const mat=v=>typeof v==='string'&&/^FF-MAT-[0-9]{1,12}$/.test(v);
+const qty=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$/.test(v)&&/[1-9]/.test(v);
+const decimal=(v,n)=>typeof v==='string'&&new RegExp('^(?:0|[1-9][0-9]{0,39})(?:\\.[0-9]{1,'+n+'})?$').test(v);
+const scale=(v,n)=>{const [a,b='']=v.split('.');return BigInt(a)*10n**BigInt(n)+BigInt(b.padEnd(n,'0')||'0')};
+const fmt=(v,n)=>{const s=v.toString().padStart(n+1,'0');return s.slice(0,-n)+'.'+s.slice(-n)};
+const flags=['recipe_approved','costing_approved','posting_allowed','public_visibility','valuation_allowed','commercial_activation'];
+const mapStates=['not_registered','inactive','base_unit_mismatch','name_mismatch','conversion_review','reference_match_only'];
+const mappingStates=['snapshot_missing','reference_stale',...mapStates];
+const costStates=['material_mapping_unavailable','cost_evidence_gate_closed','missing_receipt_selection','receipt_not_verified_or_out_of_window','explicit_receipt_scenario'];
+const requestCost=b=>({action:'f8_cost_evidence',branch_id:b.branch_id,start:b.start,end:b.end});
+function validRecipeScenarioRequest(b){
+ return exact(b,['action','sku','draft_id','branch_id','start','end','scenario_units','selections'])&&b.action==='recipe_scenario'&&txt(b.sku,100)&&uuid(b.draft_id)&&qty(b.scenario_units)&&validF8CostRequest(requestCost(b))&&Array.isArray(b.selections)&&b.selections.length<=100&&b.selections.every(x=>exact(x,['material_code','receipt_id'])&&mat(x.material_code)&&uuid(x.receipt_id))&&new Set(b.selections.map(x=>x.material_code)).size===b.selections.length&&new Set(b.selections.map(x=>x.receipt_id)).size===b.selections.length;
+}
+function validRecipeScenarioResult(r,b){
+ if(!validRecipeScenarioRequest(b)||!exact(r,['mode','sku','draft_id','revision','branch_id','start','end','scenario_units','cost_gate_enabled','evidence_has_more','complete_evidence','scenario_total','rounding',...flags,'rows'])||r.mode!=='recipe_draft_scenario_only'||['sku','draft_id','branch_id','start','end','scenario_units'].some(k=>r[k]!==b[k])||!Number.isSafeInteger(r.revision)||r.revision<1||r.rounding!=='half_up_6_quantity_2_line_cost'||flags.some(k=>r[k]!==false)||['cost_gate_enabled','evidence_has_more','complete_evidence'].some(k=>typeof r[k]!=='boolean')||!Array.isArray(r.rows)||r.rows.length<1||r.rows.length>100||new Set(r.rows.map(x=>x.material_code)).size!==r.rows.length)return false;
+ let total=0n,complete=true;
+ for(const l of r.rows){
+  if(!exact(l,['material_code','material_version','unit','theoretical_quantity','mapping_status','operating_material_id','receipt_id','cost_status','scenario_line_cost','candidates'])||!mat(l.material_code)||!id(l.material_version)||!txt(l.unit,50)||!decimal(l.theoretical_quantity,6)||!mappingStates.includes(l.mapping_status)||!costStates.includes(l.cost_status)||!(l.mapping_status==='reference_match_only'?uuid(l.operating_material_id):l.operating_material_id===null)||l.receipt_id!==(b.selections.find(x=>x.material_code===l.material_code)?.receipt_id??null)||!Array.isArray(l.candidates)||l.candidates.length>100||new Set(l.candidates.map(x=>x.receipt_id)).size!==l.candidates.length||!l.candidates.every(x=>exact(x,['receipt_id','reference','received_on','amount_per_base_unit'])&&uuid(x.receipt_id)&&txt(x.reference,300)&&/^\d{4}-\d{2}-\d{2}$/.test(x.received_on)&&x.received_on>=b.start&&x.received_on<=b.end&&decimal(x.amount_per_base_unit,6)))return false;
+  if((!l.operating_material_id||!r.cost_gate_enabled)&&l.candidates.length)return false;
+  const expected=!l.operating_material_id?'material_mapping_unavailable':!r.cost_gate_enabled?'cost_evidence_gate_closed':!l.receipt_id?'missing_receipt_selection':l.candidates.some(x=>x.receipt_id===l.receipt_id)?'explicit_receipt_scenario':'receipt_not_verified_or_out_of_window';
+  if(l.cost_status!==expected)return false;
+  if(expected==='explicit_receipt_scenario'){if(!decimal(l.scenario_line_cost,2))return false;total+=scale(l.scenario_line_cost,2)}else{if(l.scenario_line_cost!==null)return false;complete=false}
+ }
+ return b.selections.every(x=>r.rows.some(l=>l.material_code===x.material_code))&&r.complete_evidence===complete&&(complete?r.scenario_total===fmt(total,2):r.scenario_total===null);
+}
+
+return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  const recipeBox=create('section','ff360-module');recipeBox.id='ff360RecipeDraft';recipeBox.hidden=true;recipeBox.classList.add('hidden');
  const recipeStatus=create('p','ff360-muted');recipeStatus.id='ff360RecipeStatus';recipeStatus.setAttribute('role','status');recipeStatus.style.overflowWrap='anywhere';
  const product=select('ff360RecipeProduct','الصنف المرجعي'),yieldInput=input('ff360RecipeYield','عدد وحدات الناتج'),recipeRows=create('div'),recipeProof=create('p','ff360-muted');
@@ -5249,14 +5281,43 @@ function validRecipeResult(r,b){
  const recipeSave=btn('حفظ مسودة الوصفة / استرجاع الطلب نفسه',()=>void saveRecipe());recipeSave.id='ff360RecipeSave';
  recipeForm.append(recipeProof,labeled('عدد وحدات الناتج من دفعة الوصفة',yieldInput),recipeRows,recipeAdd,labeled('أؤكد أن الوصفة مسودة داخلية غير معتمدة.',recipeConfirm),recipeSave);
  recipeBox.append(create('h3','','إدارة إصدارات مسودات الوصفات'),create('p','ff360-muted','مرجع مؤسسي عام للمدير فقط. تُقرأ إصدارات الأصناف والمواد من Knowledge Hub؛ لا تُنشر المكونات ولا تُعتمد التكلفة ولا يُخصم المخزون.'),recipeRead,labeled('الصنف',product),recipeSelect,recipeStatus,recipeForm);
+ const scenarioBox=create('section','ff360-module');scenarioBox.id='ff360RecipeScenario';scenarioBox.hidden=true;scenarioBox.classList.add('hidden');
+ const scenarioBranch=select('ff360RecipeScenarioBranch','فرع دليل الشراء'),scenarioStart=input('ff360RecipeScenarioStart','من تاريخ الاستلام','date'),scenarioEnd=input('ff360RecipeScenarioEnd','إلى تاريخ الاستلام','date'),scenarioUnits=input('ff360RecipeScenarioUnits','عدد وحدات الناتج');scenarioUnits.inputMode='decimal';
+ const scenarioStatus=create('p','ff360-muted');scenarioStatus.id='ff360RecipeScenarioStatus';scenarioStatus.setAttribute('role','status');scenarioStatus.style.overflowWrap='anywhere';
+ const scenarioRows=create('div');scenarioRows.id='ff360RecipeScenarioRows';scenarioRows.style.overflowWrap='anywhere';
+ const scenarioButton=btn('احتساب السيناريو من المسودة المحفوظة',()=>void scenarioLoad());scenarioButton.id='ff360RecipeScenarioLoad';
+ scenarioBox.append(create('h3','','الاستهلاك النظري والتكلفة المشروطة بالدليل'),create('p','ff360-muted','مسودة محفوظة فقط؛ لا اعتماد أو خصم مخزون. اختر الفرع والفترة والعدد ثم دليل استلام متحققًا لكل مادة. غياب الدليل يعني تكلفة غير متاحة وليس صفرًا.'),labeled('فرع دليل الشراء',scenarioBranch),labeled('من تاريخ الاستلام',scenarioStart),labeled('إلى تاريخ الاستلام',scenarioEnd),labeled('عدد وحدات الناتج',scenarioUnits),scenarioButton,scenarioStatus,scenarioRows);recipeBox.append(scenarioBox);
+ let scenarioReaders=[],scenarioStamp=0;
  let recipeEpoch=0,recipeBusy=false,recipeWork=null,recipeStamp=0,recipeSeq=0;
+ function scenarioClear(message='',reset=false){scenarioReaders=[];scenarioStamp=0;scenarioRows.replaceChildren();scenarioStatus.textContent=message;delete scenarioStatus.dataset.status;if(reset){scenarioBox.hidden=true;scenarioBox.classList.add('hidden');scenarioBranch.replaceChildren();scenarioStart.value=scenarioEnd.value=scenarioUnits.value=''}}
+ function scenarioDraft(){const w=recipeWork,d=w?.latest_draft,p=w?.products.find(x=>x.sku===product.value);return recipeAllowed()&&w?.sku===product.value&&d&&p&&d.product_version===p.product_version&&d.lines.every(l=>w.materials.some(m=>m.material_code===l.material_code&&m.material_version===l.material_version&&m.unit===l.unit))?d:null}
+ function scenarioRequest(){const d=scenarioDraft(),v=centerRead();if(!d||!v||!v.branch_scope.some(x=>x.branch_id===scenarioBranch.value))return null;const b={action:'recipe_scenario',sku:product.value,draft_id:d.id,branch_id:scenarioBranch.value,start:scenarioStart.value,end:scenarioEnd.value,scenario_units:scenarioUnits.value,selections:scenarioReaders.map(f=>f()).filter(Boolean)};return scenarioContract.validRecipeScenarioRequest(b)?b:null}
+ function scenarioControls(){const ok=!!scenarioDraft();scenarioBox.hidden=!ok;scenarioBox.classList.toggle('hidden',!ok);scenarioButton.disabled=!ok||recipeBusy||!scenarioRequest();for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits,...scenarioRows.querySelectorAll('select')])x.disabled=!ok||recipeBusy}
+ function scenarioInit(){const d=scenarioDraft(),v=centerRead();if(!d||!v)return;scenarioBranch.replaceChildren(new Option('اختر الفرع',''),...v.branch_scope.filter(x=>uuid(x.branch_id)).map(x=>new Option(branchName(x.branch_id),x.branch_id)));scenarioStart.value=scenarioEnd.value='';scenarioUnits.value='';scenarioControls()}
+ for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits])x.oninput=x.onchange=()=>{scenarioClear();scenarioControls()};
+ const mapLabels={snapshot_missing:'لا توجد لقطة مرجعية',reference_stale:'مرجع المادة قديم أو مختلف',not_registered:'المادة غير مسجلة تشغيليًا',inactive:'المادة غير نشطة',base_unit_mismatch:'وحدة المخزون غير مطابقة',name_mismatch:'الاسم غير مطابق',conversion_review:'تحويلات الوحدات تحتاج مراجعة',reference_match_only:'مطابقة مرجعية فقط'};
+ const costLabels={material_mapping_unavailable:'مطابقة المادة غير متاحة',cost_evidence_gate_closed:'بوابة دليل التكلفة مغلقة',missing_receipt_selection:'اختر دليل الاستلام صراحة',receipt_not_verified_or_out_of_window:'الدليل غير متحقق أو خارج الفترة',explicit_receipt_scenario:'تقدير من دليل الاستلام المختار'};
+ async function scenarioLoad(){const b=scenarioRequest(),d=scenarioDraft();if(!b||!d||recipeBusy)return;const run=recipeRun();scenarioClear('جارٍ التحقق من المسودة والدليل…');scenarioStatus.dataset.status='loading';
+  try{const r=await recipeTransport(b,run);if(!run.current())return;
+   const scaled=v=>{const [a,f='']=v.split('.');return BigInt(a)*1000000n+BigInt(f.padEnd(6,'0'))};const y=scaled(d.batch_yield);
+   if(r.revision!==d.revision||r.rows.length!==d.lines.length||!r.rows.every(l=>{const m=d.lines.find(x=>x.material_code===l.material_code);if(!m||m.material_version!==l.material_version||m.unit!==l.unit)return false;const q=(scaled(m.quantity)*scaled(b.scenario_units)+y/2n)/y,s=q.toString().padStart(7,'0');return l.theoretical_quantity===s.slice(0,-6)+'.'+s.slice(-6)}))throw Error('scenario revision');
+   for(const l of r.rows){const row=create('div','ff360-module');row.dataset.recipeScenarioMaterial=l.material_code;const title=recipeWork.materials.find(x=>x.material_code===l.material_code)?.title||l.material_code;
+    row.append(create('h4','',title+' · '+l.material_code),create('p','','الاستهلاك النظري: '+l.theoretical_quantity+' '+l.unit),create('p','ff360-muted',mapLabels[l.mapping_status]));
+    const choice=select('ff360RecipeScenarioReceipt'+scenarioReaders.length,'دليل استلام '+title);choice.append(new Option('لا يوجد اختيار',''),...l.candidates.map(z=>new Option(z.reference+' · '+z.received_on+' · '+z.amount_per_base_unit+' ر.ي/وحدة',z.receipt_id)));if(l.receipt_id&&l.candidates.some(z=>z.receipt_id===l.receipt_id))choice.value=l.receipt_id;
+    const amount=create('p','ff360-muted',costLabels[l.cost_status]+' · '+(l.scenario_line_cost===null?'التكلفة غير متاحة':l.scenario_line_cost+' ر.ي'));amount.dataset.recipeScenarioCost='';
+    choice.onchange=()=>{scenarioStatus.textContent='تغير اختيار الدليل؛ أعد الاحتساب.';scenarioStatus.dataset.status='selection';for(const q of scenarioRows.querySelectorAll('[data-recipe-scenario-cost]'))q.textContent='التكلفة تحتاج إعادة احتساب';scenarioControls()};row.append(labeled('دليل الاستلام المتحقق',choice),amount);scenarioReaders.push(()=>choice.value?{material_code:l.material_code,receipt_id:choice.value}:null);scenarioRows.append(row);
+   }
+   scenarioStamp=Date.now();scenarioStatus.textContent=(r.scenario_total===null?'إجمالي التكلفة غير متاح؛ لا تُفترض قيمة صفرية.':'إجمالي تقدير السيناريو: '+r.scenario_total+' ر.ي')+(r.evidence_has_more?' · توجد نتائج أخرى خارج الصفحة؛ ضيق الفترة عند الحاجة.':'')+' · دون اعتماد أو ترحيل.';scenarioStatus.dataset.status='verified';
+  }catch{if(run.current()){scenarioClear('تعذر التحقق من الإصدار أو نطاق الدليل؛ أعد قراءة أحدث مسودة.');scenarioStatus.dataset.status='unavailable'}}finally{run.finish()}
+ }
+
  const recipeAllowed=()=>alive()&&data?.role==='manager'&&module==='inventory'&&!($x('ffx-branch')?.value||'');
  const recipeSay=(t,s)=>{recipeStatus.textContent=t;recipeStatus.dataset.status=s};
  const recipeMarkerKey=sku=>'ff360-recipe-draft-pending-v1:'+owner+':'+sku;
  function recipeMarker(sku){const raw=sessionStorage.getItem(recipeMarkerKey(sku));if(raw===null)return null;const p=JSON.parse(raw);if(!exact(p,['request_id','digest'])||!uuid(p.request_id)||typeof p.digest!=='string'||!/^[a-f0-9]{64}$/.test(p.digest))throw Error('marker');return p}
- function recipeClear(){recipeWork=null;recipeStamp=0;recipeRows.replaceChildren();recipeProof.textContent='';yieldInput.value='';recipeConfirm.checked=false;recipeForm.hidden=true}
- function recipeControls(){const ok=recipeAllowed();recipeRead.disabled=!ok||recipeBusy;product.disabled=!ok||recipeBusy;recipeSelect.disabled=!ok||recipeBusy||!product.value;recipeAdd.disabled=!ok||recipeBusy||!recipeWork||recipeRows.children.length>=100;recipeSave.disabled=!ok||recipeBusy||!recipeWork||!recipeConfirm.checked||Date.now()-recipeStamp>300000;yieldInput.disabled=recipeBusy;recipeConfirm.disabled=recipeBusy;for(const x of recipeRows.querySelectorAll('input,select,button'))x.disabled=recipeBusy}
- function recipeScopeReset(){const ok=recipeAllowed();if(!ok){if(!recipeBox.hidden||recipeWork||recipeBusy){recipeEpoch++;recipeBusy=false;recipeClear();product.replaceChildren(new Option('اختر الصنف',''));recipeSay('اختر النطاق العام للإدارة.','scope')}recipeBox.hidden=true;recipeBox.classList.add('hidden')}else{recipeBox.hidden=false;recipeBox.classList.remove('hidden')}recipeControls()}
+ function recipeClear(){scenarioClear('',true);recipeWork=null;recipeStamp=0;recipeRows.replaceChildren();recipeProof.textContent='';yieldInput.value='';recipeConfirm.checked=false;recipeForm.hidden=true}
+ function recipeControls(){const ok=recipeAllowed();recipeRead.disabled=!ok||recipeBusy;product.disabled=!ok||recipeBusy;recipeSelect.disabled=!ok||recipeBusy||!product.value;recipeAdd.disabled=!ok||recipeBusy||!recipeWork||recipeRows.children.length>=100;recipeSave.disabled=!ok||recipeBusy||!recipeWork||!recipeConfirm.checked||Date.now()-recipeStamp>300000;yieldInput.disabled=recipeBusy;recipeConfirm.disabled=recipeBusy;for(const x of recipeRows.querySelectorAll('input,select,button'))x.disabled=recipeBusy;scenarioControls()}
+ function recipeScopeReset(){if(scenarioStamp&&Date.now()-scenarioStamp>60000)scenarioClear('انتهت صلاحية المحاكاة؛ أعد الاحتساب.');const ok=recipeAllowed();if(!ok){if(!recipeBox.hidden||recipeWork||recipeBusy){recipeEpoch++;recipeBusy=false;recipeClear();product.replaceChildren(new Option('اختر الصنف',''));recipeSay('اختر النطاق العام للإدارة.','scope')}recipeBox.hidden=true;recipeBox.classList.add('hidden')}else{recipeBox.hidden=false;recipeBox.classList.remove('hidden')}recipeControls()}
  function recipeChanged(){recipeConfirm.checked=false;recipeControls()}
  yieldInput.oninput=recipeChanged;recipeConfirm.onchange=recipeControls;product.onchange=()=>{recipeEpoch++;recipeBusy=false;recipeClear();recipeSay('اقرأ أحدث إصدار للصنف المحدد.','select');recipeControls()};
  function recipeRow(existing=null){if(!recipeWork||recipeBusy||recipeRows.children.length>=100)return;const row=create('div','ff360-module');row.dataset.recipeLine=String(recipeSeq++);const mat=select('ff360RecipeMat'+recipeSeq,'المادة المرجعية'),qty=input('ff360RecipeQty'+recipeSeq,'الكمية بوحدة المخزون');qty.inputMode='decimal';mat.append(new Option('اختر المادة',''),...recipeWork.materials.map(x=>new Option(x.title+' · '+x.unit+' · '+x.material_code,x.material_code)));
@@ -5265,10 +5326,10 @@ function validRecipeResult(r,b){
  if(existing){mat.value=existing.material_code;qty.value=existing.quantity;update()}recipeControls();}
  function recipeRun(){const ticket=++recipeEpoch,connection=client,who=owner;recipeBusy=true;recipeControls();const current=()=>recipeAllowed()&&recipeEpoch===ticket&&client===connection&&identity()===who&&recipeBox.isConnected;return {current,connection,finish:()=>{if(current()){recipeBusy=false;recipeControls()}}}}
  async function recipeTransport(b,run){
-  if(!recipeContract.validRecipeRequest(b)||!run.current())throw Error('request');
+  if(!(b.action==='recipe_scenario'?scenarioContract.validRecipeScenarioRequest(b):recipeContract.validRecipeRequest(b))||!run.current())throw Error('request');
   const s=await run.connection.auth.getSession(),token=s.data?.session?.access_token;if(!run.current()||s.error||!token)throw Error('session');
   const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
-  const v=await response.json(),again=await run.connection.auth.getSession();if(!run.current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!recipeContract.validRecipeResult(v.result,b))throw Error('unverified');return v.result;
+  const v=await response.json(),again=await run.connection.auth.getSession();if(!run.current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!(b.action==='recipe_scenario'?scenarioContract.validRecipeScenarioResult(v.result,b):recipeContract.validRecipeResult(v.result,b)))throw Error('unverified');return v.result;
  }
  async function readRecipe(sku){if(!recipeAllowed()||recipeBusy||sku==='')return;recipeClear();const run=recipeRun();recipeSay('جارٍ قراءة المرجع…','loading');
   try{const w=await recipeTransport({action:'recipe_workspace',sku},run);if(!run.current())return;
@@ -5277,7 +5338,7 @@ function validRecipeResult(r,b){
    const p=w.products.find(x=>x.sku===sku),d=w.latest_draft,prior=recipeMarker(sku);recipeWork=w;recipeStamp=Date.now();recipeForm.hidden=false;
    recipeProof.textContent='بطاقة الصنف '+p.product_card_id+' · الإصدار '+p.product_version+(d?' · آخر مسودة '+d.revision+' / '+d.id:' · لا توجد مسودة سابقة');
    if(d){const current=d.product_version===p.product_version&&d.lines.every(x=>w.materials.some(y=>y.material_code===x.material_code&&y.material_version===x.material_version&&y.unit===x.unit));if(current){yieldInput.value=d.batch_yield;recipeBusy=false;for(const x of d.lines)recipeRow(x);recipeBusy=true}else recipeProof.textContent+=' · المراجع السابقة تغيرت؛ أعد إدخال المقادير بعد المراجعة.'}
-   if(!recipeRows.children.length){recipeBusy=false;recipeRow();recipeBusy=true}
+   if(!recipeRows.children.length){recipeBusy=false;recipeRow();recipeBusy=true}scenarioInit();
    if(prior&&d?.request_id===prior.request_id){sessionStorage.removeItem(recipeMarkerKey(sku));recipeSay('تم استرجاع المسودة السابقة من المرجع: '+d.id+' — غير معتمدة.','saved')}else recipeSay(prior?'طلب سابق غير مؤكد؛ أعد نفس المدخلات أو تحقق من آخر إصدار.':'أدخل كميات صريحة من المواصفة، ولا تفترض كميات أو تكاليف.','ready');
   }catch{if(run.current()){recipeClear();recipeSay('تعذر التحقق من المرجع أو صلاحية الجلسة؛ لم يُحفظ شيء.','unavailable')}}finally{run.finish()}
  }
