@@ -4184,12 +4184,30 @@ function readStockCountReview(v){
  if(!safeCount(r.matched+r.variance_observed)||!safeCount(r.same_book_revision+r.changed_book_revision)||r.observations!==r.matched+r.variance_observed||r.observations!==r.same_book_revision+r.changed_book_revision)return null;
  return r;
 }
+// Standalone read-only exports reuse the validated A08 snapshot and scoped exporter.
+function reviewSummaryCsv(v,r,fields,slug,title,period,state){
+ const a=readInstitutionalDev(v);if(!a||!r||r.branch_id!==a.branch_id||!dayKey(v.business_day))return null;
+ const scopedBranch=r.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===r.branch_id)?.branch_code;if(!scopedBranch)return null;
+ const stamp=new Date(a.as_of).toISOString(),source='A08 / '+r.source;
+ const rows=[['المؤشر','القيمة','النطاق','المصدر','وقت القراءة UTC','الفترة','حدود التقرير'],...fields.map(([k,label])=>[label,String(r[k]),scopedBranch,source,stamp,period,state])];
+ return {title,filename:'FF360-'+slug+'-'+scopedBranch+'-'+v.business_day+'.csv',rows,content:'\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')};
+}
+function appendReviewExportControls(section,root,build,modules){
+ for(const [format,label] of [['csv','CSV'],['xlsx','Excel (.xlsx)'],['pdf','PDF']]){
+  const button=create('button','ff360-btn','تصدير التقرير '+label);button.type='button';button.dataset.ff360ReviewExport=format;
+  button.onclick=()=>void ff360DownloadScopedReport(root,build,format,modules);section.append(button);
+ }
+}
+function stockCountSummaryCsv(v){
+ const r=readStockCountReview(v);if(!r)return null;
+ return reviewSummaryCsv(v,r,STOCK_COUNT_REVIEW_FIELDS,'stock-count-review','رقابة الجرد التطويرية','جميع سجلات الجرد التطويرية المحفوظة','فروق تاريخية عند التسجيل؛ لا تسوية أو تعديل أرصدة');
+}
 function appendStockCountReview(root,v){
  const section=create('section','');section.dataset.ff360StockCountReview='';section.append(create('h3','','رقابة الجرد الفعلي'));
  const r=readStockCountReview(v);if(!r){const p=create('p','ff360-muted','مؤشرات الجرد غير متاحة أو غير متسقة؛ لا تعني عدم وجود جرد.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
  const grid=create('div','ff360-kpis');for(const [k,label] of STOCK_COUNT_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360StockCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(grid,create('p','ff360-muted','المصدر: قاعدة التشغيل · جميع سجلات الجرد التطويرية المحفوظة في النطاق المحدد. الفروق تاريخية عند التسجيل، وتغير اللقطة لا يعني وجود عجز حالي. الجرد ليس تسوية ولا يغير الأرصدة.'));
- root.append(section);
+ appendReviewExportControls(section,root,stockCountSummaryCsv,['inventory','reports']);root.append(section);
 }
 const HR_DAY_REVIEW_FIELDS=[['review_records','سجلات مراجعة الأيام'],['current_days','الأيام ذات المراجعة الحالية'],['superseded_records','مراجعات استبدلت بتصحيح'],['present_review','حضور مسجل بالمراجعة'],['absence_review','غياب قيد المراجعة'],['leave_review','إجازة قيد المراجعة'],['rest_day_review','راحة قيد المراجعة']];
 function readHrDayReview(v){
@@ -4198,12 +4216,16 @@ function readHrDayReview(v){
  const classified=r.present_review+r.absence_review+r.leave_review+r.rest_day_review,total=r.current_days+r.superseded_records;
  return safeCount(classified)&&safeCount(total)&&classified===r.current_days&&total===r.review_records?r:null;
 }
+function hrDaySummaryCsv(v){
+ const r=readHrDayReview(v);if(!r)return null;
+ return reviewSummaryCsv(v,r,HR_DAY_REVIEW_FIELDS,'hr-day-review','رقابة مراجعات الحضور والأيام','جميع مراجعات الأيام التطويرية المحفوظة','لا إثبات حضور شامل أو اعتماد إجازة أو راتب أو خصم مالي');
+}
 function appendHrDayReview(root,v){
  const section=create('section','');section.dataset.ff360HrDayReview='';section.append(create('h3','','رقابة مراجعات الحضور والأيام'));
  const r=readHrDayReview(v);if(!r){const p=create('p','ff360-muted','مراجعات الأيام غير متاحة أو غير متسقة؛ لا تعني عدم وجود حضور أو غياب.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
  const grid=create('div','ff360-kpis');for(const [k,label] of HR_DAY_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360HrDayCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(grid,create('p','ff360-muted','المصدر: مراجعات الأيام التطويرية المحفوظة في النطاق المحدد. التصحيح يحل محل المراجعة السابقة في تصنيف اليوم. لا تعتبر الأعداد كشف حضور شاملًا أو اعتماد إجازة أو استحقاق راتب أو خصمًا ماليًا.'));
- root.append(section);
+ appendReviewExportControls(section,root,hrDaySummaryCsv,['human_resources','reports']);root.append(section);
 }
 const HR_MONTH_REVIEW_FIELDS=[['calendar_days','أيام الشهر التقويمي'],['eligible_staff','الموظفون المؤهلون للمراجعة'],['expected_day_reviews','مراجعات كامل الشهر المتوقعة'],['reviewed_days','أيام موظفين ذات مراجعة حالية'],['unreviewed_days','أيام موظفين لم تراجع (تشمل المستقبل)'],['complete_staff','موظفون مكتملة مراجعات شهرهم'],['incomplete_staff','موظفون غير مكتملة مراجعات شهرهم'],['cross_scope_staff','موظفون تحتاج مراجعاتهم مطابقة نطاق'],['salary_reference_present_staff','موظفون لهم مرجع راتب مطابق'],['salary_reference_missing_staff','موظفون دون مرجع راتب مطابق']];
 function readHrMonthReview(v){
@@ -4284,12 +4306,16 @@ function readStockLimitReview(v){
  const total=r.not_configured+r.opening_required+r.below_minimum+r.above_maximum+r.within_limits+r.review_required,classified=r.opening_required+r.below_minimum+r.above_maximum+r.within_limits;
  return safeCount(total)&&safeCount(classified)&&total===r.pairs&&r.configured<=r.pairs&&r.not_configured<=r.pairs-r.configured&&classified<=r.configured?r:null;
 }
+function stockLimitSummaryCsv(v){
+ const r=readStockLimitReview(v);if(!r)return null;
+ return reviewSummaryCsv(v,r,STOCK_LIMIT_REVIEW_FIELDS,'stock-limit-review','رقابة حدود المخزون','أزواج المادة والمخزن ذات رصيد افتتاحي أو حدود مسجلة','الصفر لا يعني اكتمال المرجع؛ لا إعادة طلب أو تسوية تلقائية');
+}
 function appendStockLimitReview(root,v){
  const section=create('section','');section.dataset.ff360StockLimitReview='';section.append(create('h3','','رقابة حدود المخزون'));
  const r=readStockLimitReview(v);if(!r){const p=create('p','ff360-muted','بيانات حدود المخزون غير متاحة أو غير متسقة؛ لا تعني عدم وجود نقص أو فائض.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
  const grid=create('div','ff360-kpis');for(const [k,label] of STOCK_LIMIT_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360StockLimitCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(grid,create('p','ff360-muted','المصدر: قاعدة التشغيل · أزواج المادة والمخزن ذات رصيد افتتاحي مسجل أو حدود مسجلة فقط. الصفر لا يعني اكتمال جميع المواد المرجعية. لا إعادة طلب أو تسوية تلقائية؛ لا قيم حدود افتراضية.'));
- root.append(section);
+ appendReviewExportControls(section,root,stockLimitSummaryCsv,['inventory','reports']);root.append(section);
 }
 const PURCHASE_LOT_REVIEW_FIELDS=[['receipts','استلامات الفترة'],['recorded','استلامات بدليل دفعات مطابق'],['missing','استلامات دون دليل دفعات'],['review_required','استلامات تحتاج مراجعة المطابقة'],['lot_records','دفعات ذات دليل مطابق'],['past_date_lots','دفعات بتاريخ صلاحية مسجل مضى'],['today_date_lots','دفعات بتاريخ صلاحية مسجل اليوم'],['future_date_lots','دفعات بتاريخ صلاحية مسجل لاحقًا'],['before_receipt_lots','دفعات بتاريخ صلاحية قبل الاستلام'],['same_receipt_day_lots','دفعات بتاريخ صلاحية يوم الاستلام'],['missing_production_date_lots','دفعات دون تاريخ إنتاج مسجل']];
 function readPurchaseLotReview(v){
@@ -4301,13 +4327,17 @@ function readPurchaseLotReview(v){
  if(!safeCount(rec)||!safeCount(dates)||!safeCount(receivedDates)||!safeCount(maxLots)||rec!==r.receipts||r.receipts>a.purchases.receipts||dates!==r.lot_records||r.recorded>r.lot_records||r.lot_records>maxLots||r.before_receipt_lots>r.past_date_lots||receivedDates>r.past_date_lots+r.today_date_lots||r.missing_production_date_lots>r.lot_records)return null;
  return r;
 }
+function purchaseLotSummaryCsv(v){
+ const r=readPurchaseLotReview(v);if(!r)return null;
+ return reviewSummaryCsv(v,r,PURCHASE_LOT_REVIEW_FIELDS,'purchase-lot-review','رقابة أدلة دفعات الاستلام',r.start+' — '+r.end+' بتوقيت صنعاء','أدلة استلام فقط؛ لا استنتاج مخزون متبقٍ أو صلاحية استخدام أو إجراء تلقائي');
+}
 function appendPurchaseLotReview(root,v){
  const section=create('section','');section.dataset.ff360PurchaseLotReview='';section.append(create('h3','','رقابة أدلة دفعات الاستلام وتواريخها'));
  const r=readPurchaseLotReview(v);if(!r){const p=create('p','ff360-muted','أدلة الدفعات غير متاحة أو غير متسقة؛ لا يعني ذلك عدم وجود استلامات أو مخزون.');p.setAttribute('role','status');section.append(p);root.append(section);return;}
  section.append(create('p','ff360-muted','من '+r.start+' إلى '+r.end+' · سبعة أيام تقويمية بتوقيت صنعاء'));
  const grid=create('div','ff360-kpis');for(const [k,label] of PURCHASE_LOT_REVIEW_FIELDS){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(r[k]));value.dataset.ff360PurchaseLotCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(grid,create('p','ff360-muted','المصدر: الاستلامات وحركاتها وأحدث أدلة الدفعات المطابقة في النطاق المحدد. الأعداد تصف أدلة استلام وتواريخ مسجلة، ولا تعني المخزون المتبقي أو صلاحيته للاستخدام. لا حجز أو إتلاف أو صرف أو إجراء تلقائي.'));
- root.append(section);
+ appendReviewExportControls(section,root,purchaseLotSummaryCsv,['inventory','reports']);root.append(section);
 }
 const GL_PERIOD_AMOUNTS=[['debit','إجمالي الحركة المدينة'],['credit','إجمالي الحركة الدائنة'],['net_debit','صافي الحركة المدينة حسب اللقطة'],['net_credit','صافي الحركة الدائنة حسب اللقطة']];
 function exactCents(s){
@@ -4392,7 +4422,7 @@ async function ff360DownloadScopedReport(root,build,format,modules){
   let blob,expectedRequest=request+1;
   const current=()=>alive()&&dailyKpi.request===expectedRequest&&!dailyKpi.pending&&!dailyKpi.error;
   if(format==='pdf'){
-   const title=build===glPeriodCsv?'تقرير حركة القيود التطويرية':build===hrDayWorklistCsv?'كشف مراجعات الأيام — الموارد البشرية':'تقرير مؤشرات الجاهزية المؤسسية';
+   const title=file.title||(build===glPeriodCsv?'تقرير حركة القيود التطويرية':build===hrDayWorklistCsv?'كشف مراجعات الأيام — الموارد البشرية':'تقرير مؤشرات الجاهزية المؤسسية');
    const signature=f=>JSON.stringify([f.filename,f.rows.map((row,i)=>row.filter((_,j)=>i===0||f.rows[0][j]!=='وقت القراءة UTC'))]);
    blob=await window.ff360ReportPDF?.(file.rows,title,current);
    if(!current()||!(blob instanceof Blob)||blob.type!=='application/pdf')return;
