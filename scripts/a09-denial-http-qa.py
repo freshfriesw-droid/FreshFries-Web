@@ -355,6 +355,74 @@ INSERT INTO auth.sessions VALUES('{SESSION}','{MANAGER}',clock_timestamp()-inter
     assert json.loads(sql("SELECT "+pos_expr))["mode"]=="pos_preview_only"
     print("PASS F7/F8 isolated recovery with valid session and scope; no actual manager account or data used",flush=True)
 
+    # F9: actual HR functions and trigger in the disposable database. This
+    # fixture tests the workflow, not live staff cards or payroll authorization.
+    hr_defs=re.findall(r"CREATE OR REPLACE FUNCTION ff_private\.ff360_hr_[\s\S]*?\$function\$\s*;",(ROOT/"supabase/ff360-f9-attendance-review-session-recheck.sql").read_text())
+    scope_defs=re.findall(r"CREATE FUNCTION ff_private\.ff360_pos_draft_scope_current\([\s\S]*?\$scope\$\s*;",(ROOT/"supabase/ff360-f7-pos-draft-session-recheck.sql").read_text())
+    assert len(hr_defs)==2 and len(scope_defs)==1
+    STAFF="10000000-0000-4000-8000-000000000009"
+    REQUEST1="10000000-0000-4000-8000-000000000010"
+    REQUEST2="10000000-0000-4000-8000-000000000011"
+    REQUEST3="10000000-0000-4000-8000-000000000012"
+    sql("""
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $qa_stub$SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$qa_stub$;
+CREATE FUNCTION ff_private.ff360_manager_context(b uuid) RETURNS boolean LANGUAGE sql STABLE AS $qa_stub$SELECT EXISTS(SELECT FROM public.ff_profiles WHERE user_id=auth.uid() AND active AND role='manager') AND (b IS NULL OR ff_private.ff360_is_operating_branch(b))$qa_stub$;
+CREATE TABLE public.ff_staff(id uuid PRIMARY KEY,active boolean,branch_id uuid,role text);
+CREATE TABLE ff_private.ff360_hr_identity_candidates(employee_code text PRIMARY KEY,state text,staff_id uuid);
+CREATE TABLE ff_private.ff360_hr_day_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),request_id uuid UNIQUE NOT NULL,request_hash text NOT NULL,employee_code text NOT NULL,staff_id uuid NOT NULL,branch_id uuid NOT NULL,work_day date NOT NULL,day_status text NOT NULL,evidence_ref text NOT NULL,approval_ref text NOT NULL,reviewed_by uuid NOT NULL,supersedes uuid UNIQUE REFERENCES ff_private.ff360_hr_day_reviews(id));
+""" + f"""
+INSERT INTO public.ff_staff VALUES('{STAFF}',true,'{BRANCH}','cashier');
+INSERT INTO ff_private.ff360_hr_identity_candidates VALUES('QA-HR-EMP','verified','{STAFF}');
+""" + "\n".join(scope_defs+hr_defs) + """
+CREATE TRIGGER qa_hr_guard BEFORE INSERT ON ff_private.ff360_hr_day_reviews FOR EACH ROW EXECUTE FUNCTION ff_private.ff360_hr_day_review_guard();
+""")
+    hr_claims=json.dumps({"sub":MANAGER,"session_id":SESSION,"role":"authenticated"},separators=(",",":"))
+    hr_prefix="SET request.jwt.claims='"+hr_claims+"'; "
+    day="public.ff_business_date(clock_timestamp())"
+    def hr_expr(req,status="present",prior="NULL"):
+        return f"ff_private.ff360_hr_review_day_dev('{req}','{BRANCH}','QA-HR-EMP',{day},'{status}','QA evidence','QA approval',{prior})"
+    first=sql(hr_prefix+"SELECT "+hr_expr(REQUEST1)).splitlines()[-1]
+    assert sql(hr_prefix+"SELECT "+hr_expr(REQUEST1)).splitlines()[-1]==first
+    assert sql("SELECT count(*) FROM ff_private.ff360_hr_day_reviews")=="1"
+    second=sql(hr_prefix+"SELECT "+hr_expr(REQUEST2,"rest_day_review","'"+first+"'")).splitlines()[-1]
+    assert second!=first
+    assert sql("SELECT count(*) FROM ff_private.ff360_hr_day_reviews")=="2"
+    assert sql(f"SELECT day_status FROM ff_private.ff360_hr_day_reviews WHERE id='{second}' AND supersedes='{first}'")=="rest_day_review"
+    # A changed payload for an existing request and a second correction of the
+    # original evidence must not create an additional row.
+    for expr,condition in [(hr_expr(REQUEST1,"absence_review"),"unique_violation"),(hr_expr(REQUEST3,"leave_review","'"+first+"'"),"invalid_parameter_value")]:
+        sql(hr_prefix+"DO $qa$ BEGIN PERFORM "+expr+"; RAISE EXCEPTION 'invalid review accepted'; EXCEPTION WHEN "+condition+" THEN NULL; END $qa$;")
+    assert sql("SELECT count(*) FROM ff_private.ff360_hr_day_reviews")=="2"
+    print("PASS F9 isolated attendance review, exact replay, correction, changed payload and stale revision denial",flush=True)
+    # Hold the request lock, revoke the session only after the authorized
+    # caller has reached the lock, then confirm denial and no extra row.
+    holder=subprocess.Popen(["docker","exec","-i",PG,"psql","-U","postgres","-d","postgres","-At","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    try:
+        holder.stdin.write(f"SET application_name='ff360-hr-holder'; BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('ff360-hr-review:{REQUEST3}',0));\n")
+        holder.stdin.flush()
+        wait_for(lambda:sql("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='ff360-hr-holder' AND locktype='advisory' AND granted AND a.state='idle in transaction'")=="1","HR request lock")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(sql,"SET application_name='ff360-hr-waiter'; "+hr_prefix+denied_expr(hr_expr(REQUEST3,"leave_review","'"+second+"'")))
+            try:
+                wait_for(lambda:sql("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='ff360-hr-waiter' AND locktype='advisory' AND NOT granted")=="1","HR authorized caller waiting")
+                sql(f"INSERT INTO ff_private.step12_staff_session_cutoffs VALUES('{MANAGER}',clock_timestamp())")
+            finally:
+                holder.stdin.write("COMMIT;\n\\q\n");holder.stdin.flush()
+            future.result(timeout=15)
+        assert holder.wait(timeout=10)==0,holder.stderr.read()
+        assert sql("SELECT count(*) FROM ff_private.ff360_hr_day_reviews")=="2"
+        print("PASS F9 isolated in-flight revocation leaves historical reviews unchanged",flush=True)
+    finally:
+        if holder.poll() is None:
+            holder.kill();holder.wait(timeout=10)
+    sql(f"DELETE FROM ff_private.step12_staff_session_cutoffs WHERE user_id='{MANAGER}'")
+    third=sql(hr_prefix+"SELECT "+hr_expr(REQUEST3,"leave_review","'"+second+"'")).splitlines()[-1]
+    assert third not in (first,second)
+    assert sql("SELECT count(*) FROM ff_private.ff360_hr_day_reviews")=="3"
+    print("PASS F9 isolated authorized recovery; no actual attendance or payroll data used",flush=True)
+
 except Exception:
     for name in (PG,REST):
         subprocess.run(["docker","logs",name],check=False)
