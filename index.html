@@ -573,6 +573,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="ff47-tools">
   <label>الجولات المحفوظة<select id="ff47Runs"><option value="">اختر جولة</option></select></label>
   <button id="ff47Export" type="button" class="outline" disabled>تصدير النتائج CSV</button>
+  <button id="ff47Excel" type="button" class="outline" disabled>تصدير النتائج Excel (.xlsx)</button>
   <button id="ff47Finish" type="button" class="outline" disabled>اعتماد اكتمال الجولة</button>
   <button id="ff47Reopen" type="button" class="outline hidden">إعادة فتح الجولة</button>
  </div>
@@ -582,6 +583,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="ff47-progress" aria-label="نسبة السيناريوهات الناجحة"><div id="ff47Progress" style="width:0%"></div></div>
  <div class="ff47-tools">
   <label>القسم<select id="ff47Category"><option value="">كل الأقسام</option></select></label>
+  <label>الأولوية<select id="ff47Priority"><option value="">كل الأولويات</option></select></label>
   <label>النتيجة<select id="ff47Filter"><option value="">كل الحالات</option><option value="not_tested">لم يُختبر</option><option value="passed">نجح</option><option value="failed">فشل</option><option value="blocked">متعطل</option></select></label>
  </div>
  <div id="ff47Cases"></div>
@@ -2371,7 +2373,7 @@ const ff46PrevReset=resetUI;resetUI=function(){ff46PrevReset();ff46Reset();};
 
 
 // v38.17 — manager-only integrated QA runs. Testing is deferred until the final stage.
-let ff47Runs=[],ff47Detail=null,ff47Busy=false,ff47Epoch=0,ff47DetailRequest=0;
+let ff47Runs=[],ff47Detail=null,ff47Busy=false,ff47Epoch=0,ff47DetailRequest=0,ff47ExportToken=null;
 const ff47Labels={not_tested:'لم يُختبر',passed:'نجح',failed:'فشل',blocked:'متعطل'};
 const ff47RunLabels={draft:'مسودة',in_progress:'قيد الاختبار',completed:'مكتملة'};
 function ff47Nav(){
@@ -2380,17 +2382,18 @@ function ff47Nav(){
  if(!ok)$('ff47QAPanel').classList.add('hidden');
 }
 function ff47Reset(){
- ff47Epoch++;ff47DetailRequest++;ff47Runs=[];ff47Detail=null;ff47Busy=false;
+ ff47Epoch++;ff47DetailRequest++;ff47Runs=[];ff47Detail=null;ff47Busy=false;ff47ExportToken=null;
+ $('ff47Priority').innerHTML='<option value="">كل الأولويات</option>';$('ff47Filter').value='';
  $('ff47CatalogCoverage').textContent='';$('ff47Version').value='';
  $('ff47QABtn').classList.add('hidden');$('ff47QAPanel').classList.add('hidden');
  $('ff47Runs').innerHTML='<option value="">اختر جولة</option>';
  $('ff47Status').textContent='ابدأ بإنشاء جولة أو اختيار جولة محفوظة عندما يحين موعد التجربة الشاملة.';
  $('ff47Cases').innerHTML='';$('ff47History').innerHTML='';$('ff47Stats').innerHTML='';
- $('ff47Progress').style.width='0%';$('ff47Finish').disabled=true;$('ff47Export').disabled=true;
+ $('ff47Progress').style.width='0%';$('ff47Finish').disabled=true;$('ff47Export').disabled=true;$('ff47Excel').disabled=true;
  $('ff47Reopen').classList.add('hidden');
 }
 function ff47CsvCell(x){
- let s=String(x??'');if(/^\s*[=+\-@]/.test(s))s="'"+s;
+ let s=String(x??'');if(/^[\t\r\n]|^[\s\u0000-\u001f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f]*[=+@\-＝＋＠－]/u.test(s))s="'"+s;
  return '"'+s.replace(/"/g,'""')+'"';
 }
 async function ff47LoadRuns(preferred){
@@ -2421,7 +2424,7 @@ function ff47Render(){
   $('ff47CatalogCoverage').textContent='';
   $('ff47Status').textContent='لم تبدأ جولة اختبار بعد. أنشئ جولة عندما نصل للتجربة النهائية.';
   $('ff47Cases').innerHTML='';$('ff47History').innerHTML='';$('ff47Stats').innerHTML='';$('ff47Category').innerHTML='<option value="">كل الأقسام</option>';
-  $('ff47Progress').style.width='0%';$('ff47Export').disabled=true;$('ff47Finish').disabled=true;$('ff47Reopen').classList.add('hidden');return;
+  $('ff47Progress').style.width='0%';$('ff47Export').disabled=true;$('ff47Excel').disabled=true;$('ff47Finish').disabled=true;$('ff47Reopen').classList.add('hidden');return;
  }
  const sum=d.summary,run=d.run;
  const done=run.state==='completed',total=Number(sum.total)||0,passed=Number(sum.passed)||0;
@@ -2429,7 +2432,7 @@ function ff47Render(){
  const stats=[['الإجمالي',total],['نجح',passed],['فشل',sum.failed||0],['متعطل',sum.blocked||0],['لم يُختبر',sum.not_tested||0]];
  $('ff47Stats').innerHTML=stats.map(([l,v])=>`<div class="ff47-stat"><span class="muted">${esc(l)}</span><b>${esc(v)}</b></div>`).join('');
  $('ff47Progress').style.width=(total?Math.min(100,100*passed/total):0)+'%';
- $('ff47Export').disabled=false;
+ $('ff47Export').disabled=!!ff47ExportToken;$('ff47Excel').disabled=!!ff47ExportToken;
  const cov=d.catalog_coverage;
  const known=!!cov&&['active','missing','changed','retired'].every(k=>Number.isSafeInteger(cov[k])&&cov[k]>=0);
  const current=known&&cov.active>0&&cov.missing===0&&cov.changed===0&&cov.retired===0&&total===cov.active;
@@ -2440,13 +2443,16 @@ function ff47Render(){
  const cats=[...new Set(d.cases.map(x=>x.category))];
  $('ff47Category').innerHTML='<option value="">كل الأقسام</option>'+cats.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
  $('ff47Category').value=cats.includes(oldCat)?oldCat:'';
+ const priority=$('ff47Priority').value,priorities=[...new Set(d.cases.map(x=>x.priority))].sort();
+ $('ff47Priority').innerHTML='<option value="">كل الأولويات</option>'+priorities.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+ $('ff47Priority').value=priorities.includes(priority)?priority:'';
  ff47RenderCases();
  $('ff47History').innerHTML=(d.audit||[]).length?(d.audit||[]).map(x=>`<div><b>${esc(x.key||'الجولة')}</b> · ${esc(x.action)} · ${esc(ff47Labels[x.old_state]||ff47RunLabels[x.old_state]||x.old_state||'—')} ← ${esc(ff47Labels[x.new_state]||ff47RunLabels[x.new_state]||x.new_state||'—')}<div class="ff47-meta">${time(x.at)}</div></div>`).join(''):'<p class="muted">لا تعديلات مسجلة بعد.</p>';
 }
 function ff47RenderCases(){
  const d=ff47Detail;if(!d)return;
- const selectedCat=$('ff47Category').value,selectedState=$('ff47Filter').value;
- const matches=d.cases.filter(x=>(!selectedCat||x.category===selectedCat)&&(!selectedState||x.state===selectedState));
+ const selectedCat=$('ff47Category').value,selectedState=$('ff47Filter').value,priority=$('ff47Priority').value;
+ const matches=d.cases.filter(x=>(!selectedCat||x.category===selectedCat)&&(!selectedState||x.state===selectedState)&&(!priority||x.priority===priority));
  const readonly=d.run.state==='completed';
  $('ff47Cases').innerHTML=matches.length?matches.map((x,i)=>`<article class="ff47-case ${esc(x.state)}">
  <h3>${esc(x.title)} <span class="ff47-meta">· ${esc(x.category)} · ${esc(x.priority)}</span></h3>
@@ -2496,13 +2502,35 @@ async function ff47ChangeRunState(state){
  try{const runId=ff47Detail.run.id;await rpc('ff47_test_run_set_state',{p_run:runId,p_state:state});await ff47LoadRuns(runId);toast('تم تحديث حالة جولة الاختبار');}
  catch(e){toast('تعذر تغيير حالة الجولة: '+e.message)}finally{ff47Busy=false}
 }
-function ff47ExportCSV(){
- const d=ff47Detail;if(!d)return;
- const rows=[['الإصدار','الجولة','القسم','السيناريو','الأولوية','النتيجة','المتوقع','الملاحظات','تاريخ آخر اختبار']];
- for(const x of d.cases)rows.push([d.run.release_version,d.run.title,x.category,x.title,x.priority,ff47Labels[x.state]||x.state,x.expected,x.notes,x.tested_at||'']);
- const content='\uFEFF'+rows.map(x=>x.map(ff47CsvCell).join(',')).join('\r\n');
- const blob=new Blob([content],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(blob);
- const a=document.createElement('a');a.href=u;a.download='FreshFries_QA_'+d.run.release_version.replace(/[^\w.\-]/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1800);
+function ff47EvidenceRows(d,id){
+ if(!d||d.production_certified!==false||d.run?.id!==id||typeof d.run.release_version!=='string'||!d.run.release_version.trim()||typeof d.run.title!=='string'||!Object.hasOwn(ff47RunLabels,d.run.state)||!Array.isArray(d.cases)||!d.cases.length||d.cases.length>2000||!d.summary)return null;
+ const counts={not_tested:0,passed:0,failed:0,blocked:0},keys=new Set(),cov=d.catalog_coverage;
+ if(!cov||!['active','missing','changed','retired'].every(k=>Number.isSafeInteger(cov[k])&&cov[k]>=0)||cov.active!==d.cases.length-cov.retired+cov.missing||cov.changed>d.cases.length-cov.retired)return null;
+ for(const c of d.cases){
+  if(!c||!['key','category','title','priority','expected','notes'].every(k=>typeof c[k]==='string')||!c.key||keys.has(c.key)||!Object.hasOwn(counts,c.state)||!(c.tested_at===null||typeof c.tested_at==='string'&&Number.isFinite(Date.parse(c.tested_at))))return null;
+  if((c.state==='not_tested')!==(c.tested_at===null))return null;
+  keys.add(c.key);counts[c.state]++;
+ }
+ if(d.summary.total!==d.cases.length||Object.keys(counts).some(k=>d.summary[k]!==counts[k]))return null;
+ const rows=[['الإصدار','الجولة','معرف الجولة','حالة الجولة','رمز السيناريو','القسم','السيناريو','الأولوية','النتيجة','المتوقع','الملاحظات','تاريخ آخر اختبار','الكتالوج النشط','ناقص','تعريف متغير','مؤرشف','حالة الاعتماد']];
+ for(const x of d.cases)rows.push([d.run.release_version,d.run.title,id,ff47RunLabels[d.run.state],x.key,x.category,x.title,x.priority,ff47Labels[x.state],x.expected,x.notes,x.tested_at||'',String(cov.active),String(cov.missing),String(cov.changed),String(cov.retired),'تطوير فقط؛ لا اعتماد إطلاق']);
+ return rows;
+}
+async function ff47ExportEvidence(format){
+ if(!['csv','xlsx'].includes(format)||ff47Busy||ff47ExportToken||data?.role!=='manager'||!user?.id||!ff47Detail?.run?.id||$('ff47QAPanel').classList.contains('hidden'))return;
+ const owner=user.id,epoch=ff47Epoch,request=ff47DetailRequest,id=ff47Detail.run.id,token={};
+ const alive=()=>ff47ExportToken===token&&ff47Epoch===epoch&&ff47DetailRequest===request&&user?.id===owner&&data?.role==='manager'&&ff47Detail?.run?.id===id&&$('ff47Runs').value===id&&!$('ff47QAPanel').classList.contains('hidden');
+ if($('ff47Runs').value!==id)return;
+ ff47ExportToken=token;$('ff47Export').disabled=true;$('ff47Excel').disabled=true;
+ try{
+  const fresh=await rpc('ff47_test_run_detail',{p_run:id});
+  if(!alive())return;
+  const rows=ff47EvidenceRows(fresh,id);if(!rows)throw Error('invalid evidence');
+  const blob=format==='xlsx'?window.ff360ReportWorkbook?.(rows):new Blob(['\uFEFF'+rows.map(x=>x.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  if(!(blob instanceof Blob)||!blob.size||!alive())return;
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FreshFries_QA_'+fresh.run.release_version.replace(/[^\w.\-]/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+format;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1800);
+ }catch{if(alive()){ff47Detail=null;ff47Render();toast('تعذر التحقق من الجولة والصلاحيات؛ أعد تحميل النتائج قبل التصدير.');}}
+ finally{if(ff47ExportToken===token){ff47ExportToken=null;$('ff47Export').disabled=!ff47Detail;$('ff47Excel').disabled=!ff47Detail;}}
 }
 $('ff47QABtn').addEventListener('click',ff47Open);
 $('ff47Close').addEventListener('click',()=>$('ff47QAPanel').classList.add('hidden'));
@@ -2512,7 +2540,9 @@ $('ff47Runs').addEventListener('change',async e=>{try{await ff47LoadDetail(e.tar
 $('ff47Category').addEventListener('change',ff47RenderCases);
 $('ff47Filter').addEventListener('change',ff47RenderCases);
 $('ff47Cases').addEventListener('click',e=>{const btn=e.target.closest('button[data-ff47-save]');if(btn)ff47Save(btn.dataset.ff47Save,btn)});
-$('ff47Export').addEventListener('click',ff47ExportCSV);
+$('ff47Priority').addEventListener('change',ff47RenderCases);
+$('ff47Export').addEventListener('click',()=>void ff47ExportEvidence('csv'));
+$('ff47Excel').addEventListener('click',()=>void ff47ExportEvidence('xlsx'));
 $('ff47Finish').addEventListener('click',()=>ff47ChangeRunState('completed'));
 $('ff47Reopen').addEventListener('click',()=>ff47ChangeRunState('in_progress'));
 const ff47PreviousDraw=draw;draw=function(){ff47PreviousDraw();ff47Nav()};
