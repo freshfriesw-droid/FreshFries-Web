@@ -299,14 +299,14 @@ NOTIFY pgrst,'reload schema';
 ALTER TABLE auth.users ADD COLUMN deleted_at timestamptz, ADD COLUMN banned_until timestamptz;
 CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid,created_at timestamptz,not_after timestamptz);
 CREATE TABLE ff_private.step12_staff_session_cutoffs(user_id uuid PRIMARY KEY,not_before timestamptz);
-CREATE FUNCTION ff_private.ff360_is_operating_branch(b uuid) RETURNS boolean LANGUAGE sql STABLE AS $SELECT EXISTS(SELECT FROM public.ff_branches WHERE id=b AND active)$;
-CREATE FUNCTION public.ff_business_date(t timestamptz) RETURNS date LANGUAGE sql STABLE AS $SELECT (t AT TIME ZONE 'Asia/Aden')::date$;
-CREATE FUNCTION ff_private.ff360_pos_preview_totals(jsonb,jsonb) RETURNS jsonb LANGUAGE plpgsql AS $BEGIN PERFORM pg_advisory_xact_lock(987654321); RETURN '{"mode":"pos_preview_only","financial_posting":false}'::jsonb;END$;
-CREATE FUNCTION ff_private.ff360_pos_linked_preview_projection(uuid,text,uuid) RETURNS jsonb LANGUAGE sql AS $SELECT '{"mode":"linked_pos_preview_only","financial_posting":false}'::jsonb$;
-CREATE FUNCTION ff_private.ff360_gl_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $SELECT '{"posting_allowed":false}'::jsonb$;
-CREATE FUNCTION ff_private.ff360_inventory_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $SELECT '{"posting_allowed":false}'::jsonb$;
-CREATE FUNCTION ff_private.ff360_material_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $SELECT '{"mode":"reference_intake_preview_only","registration_allowed":false,"activation_allowed":false,"posting_allowed":false,"requires_operating_approval":true}'::jsonb$;
-CREATE FUNCTION ff_private.ff360_structural_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $SELECT jsonb_build_object('mode','structural_master_preview_only','domain',$1,'registration_allowed',false,'activation_allowed',false,'posting_allowed',false,'requires_operating_approval',true)$;
+CREATE FUNCTION ff_private.ff360_is_operating_branch(b uuid) RETURNS boolean LANGUAGE sql STABLE AS $qa_stub$SELECT EXISTS(SELECT FROM public.ff_branches WHERE id=b AND active)$qa_stub$;
+CREATE FUNCTION public.ff_business_date(t timestamptz) RETURNS date LANGUAGE sql STABLE AS $qa_stub$SELECT (t AT TIME ZONE 'Asia/Aden')::date$qa_stub$;
+CREATE FUNCTION ff_private.ff360_pos_preview_totals(jsonb,jsonb) RETURNS jsonb LANGUAGE plpgsql AS $qa_stub$BEGIN PERFORM pg_advisory_xact_lock(987654321); RETURN '{"mode":"pos_preview_only","financial_posting":false}'::jsonb;END$qa_stub$;
+CREATE FUNCTION ff_private.ff360_pos_linked_preview_projection(uuid,text,uuid) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"mode":"linked_pos_preview_only","financial_posting":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_gl_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"posting_allowed":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_inventory_opening_import_preview(jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"posting_allowed":false}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_material_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT '{"mode":"reference_intake_preview_only","registration_allowed":false,"activation_allowed":false,"posting_allowed":false,"requires_operating_approval":true}'::jsonb$qa_stub$;
+CREATE FUNCTION ff_private.ff360_structural_master_intake_preview(text,jsonb) RETURNS jsonb LANGUAGE sql AS $qa_stub$SELECT jsonb_build_object('mode','structural_master_preview_only','domain',$1,'registration_allowed',false,'activation_allowed',false,'posting_allowed',false,'requires_operating_approval',true)$qa_stub$;
 """ + f"""
 INSERT INTO auth.sessions VALUES('{SESSION}','{MANAGER}',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour');
 """ + "\n".join(preview_defs))
