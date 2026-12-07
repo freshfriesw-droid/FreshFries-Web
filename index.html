@@ -4829,12 +4829,27 @@ function paintInstitutionalDev(v,scopeText){
  if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);appendCustomReadiness(root,v);}
  root.append(create('p','ff360-muted','مؤشرات تطوير ومراجعة فقط، لا تمثل أرصدة مالية أو كميات مواد أو رواتب مستحقة. لا تشغيل تجاري.'));
 }
-const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
+const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u0640\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-1776)).replace(/\s+/g,' ').trim().toLowerCase();
+function centerSearchQuery(raw){return typeof raw==='string'&&raw.length<=80&&!/[\u0000-\u001f\u007f-\u009f]/.test(raw)?centerNorm(raw):null;}
 function centerOrders(q,v){
- if(!v||!roleAllowed('orders')||q.length<2||q.length>80)return [];
- return visibleOrders().filter(o=>o&&['cairo','khamseen','sam_mall'].includes(branchCode(o.branch_id))&&!['delivered','cancelled','canceled','closed'].includes(String(o.status))&&o.phase!=='delivered'&&[o.number,o.area].some(z=>centerNorm(z).includes(q))).slice(0,8);
+ if(!v||!roleAllowed('orders')||typeof q!=='string'||q.length<2||q.length>80||!Array.isArray(v.branch_scope))return [];
+ const allowed=new Set(v.branch_scope.map(b=>b.branch_id)),rows=new Map(),conflicts=new Set();
+ for(const o of visibleOrders()){
+  if(!o||!allowed.has(o.branch_id)||typeof o.id!=='string'||!o.id||o.number==null||!String(o.number).trim()||['delivered','cancelled','canceled','closed'].includes(String(o.status))||o.phase==='delivered')continue;
+  if(conflicts.has(o.id))continue;
+  const old=rows.get(o.id);
+  if(old&&(String(old.number)!==String(o.number)||old.branch_id!==o.branch_id||String(old.area??'')!==String(o.area??''))){rows.delete(o.id);conflicts.add(o.id);continue;}
+  if(!old)rows.set(o.id,o);
+ }
+ const ranked=[];
+ for(const o of rows.values()){
+  const number=centerNorm(o.number),area=centerNorm(o.area),words=q.split(' ');
+  const rank=number===q||centerNorm(o.id)===q?0:area===q?1:number.startsWith(q)||area.startsWith(q)?2:words.every(word=>number.includes(word)||area.includes(word))?3:-1;
+  if(rank>=0)ranked.push({o,rank});
+ }
+ return ranked.sort((a,b)=>a.rank-b.rank).slice(0,8).map(x=>x.o);
 }
-function paintCenterSearch(v){const search=home.querySelector('[data-ff360-search]'),out=home.querySelector('[data-ff360-order-results]');if(!search||!out)return;const q=centerNorm(search.value),rows=centerOrders(q,v);const sig=JSON.stringify([actor,$x('ffx-branch')?.value,q,rows.map(o=>[o.id,o.number,o.branch_id,o.area])]);if(out.dataset.renderKey===sig)return;out.dataset.renderKey=sig;out.replaceChildren();out.hidden=!rows.length;if(!rows.length)return;out.append(create('h3','','نتائج الطلبات الظاهرة للحساب الحالي'));for(const o of rows){const id=String(o.id),number=String(o.number);const b=btn('طلب #'+number+' · '+String(o.area||''),()=>{if(!guard()||!centerOrders(centerNorm(search.value),centerRead()).some(x=>String(x.id)===id&&String(x.number)===number))return;focusOrder(number);});b.dataset.ff360OrderResult=number;out.append(b);}}
+function paintCenterSearch(v){const search=home.querySelector('[data-ff360-search]'),out=home.querySelector('[data-ff360-order-results]');if(!search||!out)return;const q=centerSearchQuery(search.value),rows=centerOrders(q,v),scope=kpiScope(),epoch=navEpoch;const sig=JSON.stringify([actor,scope,epoch,q,!!v,rows.map(o=>[o.id,o.number,o.branch_id,o.area])]);if(out.dataset.renderKey===sig)return;out.dataset.renderKey=sig;out.replaceChildren();out.hidden=q==='';if(out.hidden)return;if(q===null||q.length<2||q.length>80||!v||!rows.length){const msg=q===null||q.length>80?'استعلام غير صالح (حتى 80 محرفًا دون محارف التحكم).':q.length<2?'أدخل محرفين على الأقل للبحث في الطلبات.':!v?'مصدر الطلبات غير متاح أو بانتظار قراءة حديثة مصرح بها.':'لا توجد طلبات نشطة مطابقة ضمن اللقطة والنطاق الحاليين.';const p=create('p','ff360-muted',msg);p.setAttribute('role','status');out.append(p);return;}out.append(create('h3','','نتائج الطلبات الظاهرة للحساب الحالي'));for(const o of rows){const id=String(o.id),number=String(o.number),branch=o.branch_id;const b=btn('طلب #'+number+' · '+String(o.area||''),()=>{if(!guard()||!out.isConnected||navEpoch!==epoch||kpiScope()!==scope||view!=='home'||!centerOrders(centerSearchQuery(search.value),centerRead()).some(x=>String(x.id)===id&&String(x.number)===number&&x.branch_id===branch))return;focusOrder(number);});b.dataset.ff360OrderResult=number;out.append(b);}}
 const D132_CATEGORIES={core:'البنية التقنية الأساسية',digital:'الإدارة الرقمية وخدمة العملاء',future:'المستقبلية والمساندة'};
 const D132_REFERENCE_STATES={recorded_existing:'قائم ومستخدم بحسب الاعتماد',partial:'تحقق جزئي عند المراجعة',pending:'قيد الاستكمال عند المراجعة',roadmap:'ضمن الخارطة',unverified:'المواصفات معتمدة؛ الربط غير مثبت',planned:'ضمن الخطة',future:'خارطة مستقبلية؛ التفعيل غير معتمد'};
 function readIntegrationServiceReference(v){
