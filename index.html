@@ -4896,9 +4896,20 @@ function validOfferMappingResult(r,b,ref){
  if(!Array.isArray(r.reasons)||new Set(r.reasons).size!==r.reasons.length||!r.reasons.every(x=>reasons.includes(x))||(['registered_inactive','reference_changed'].includes(r.draft_state)?!uuid(r.draft_id):r.draft_id!==null))return false;
  const codes={'شارع القاهرة':'cairo','سام مول':'sam_mall','شارع الخمسين':'khamseen'};
  if(!Array.isArray(r.branches)||r.branches.length!==ref.campaign.branches.length||r.branches.some((x,i)=>!exact(x,['name','code','branch_id','open_now'])||x.name!==ref.campaign.branches[i]||x.code!==codes[x.name]||!(x.branch_id===null||uuid(x.branch_id))||typeof x.open_now!=='boolean'))return false;
- if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||!(x.item_id===null&&x.option_id===null&&!x.available&&!x.simple||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
+ if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||!(x.item_id===null&&x.option_id===null&&x.available===false&&x.simple===false||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
  const blocked=r.reasons.length>0||['reference_changed','manual_name_conflict'].includes(r.draft_state);
- return (r.status==='blocked')===blocked&&(!r.branches.some(x=>x.branch_id===null)||r.reasons.includes('branch_unmapped'))&&(!r.components.some(x=>!x.item_id)||r.reasons.includes('component_unmapped_or_ambiguous'))&&(!r.components.some(x=>x.item_id&&!x.available)||r.reasons.includes('component_unavailable'))&&(!r.components.some(x=>x.item_id&&x.available&&!x.simple)||r.reasons.includes('component_option_requires_review'));
+ const branchIds=r.branches.filter(x=>x.branch_id!==null).map(x=>x.branch_id);
+ if(new Set(branchIds).size!==branchIds.length)return false;
+ const optionIds=r.components.filter(x=>x.option_id!==null).map(x=>x.option_id);
+ if(new Set(optionIds).size!==optionIds.length)return false;
+ if((r.campaign_state==='open_window')!==r.branches.some(x=>x.open_now))return false;
+ const expectedReasons=[
+  ['branch_unmapped',r.branches.some(x=>x.branch_id===null)],
+  ['component_unmapped_or_ambiguous',r.components.some(x=>x.item_id===null)],
+  ['component_unavailable',r.components.some(x=>x.item_id!==null&&!x.available)],
+  ['component_option_requires_review',r.components.some(x=>x.item_id!==null&&x.available&&!x.simple)]
+ ];
+ return (r.status==='blocked')===blocked&&expectedReasons.every(([reason,present])=>r.reasons.includes(reason)===present);
 }
 
 return {validOfferReferenceRequest,validOfferReferenceResult,validOfferMappingRequest,validOfferMappingResult};})();
