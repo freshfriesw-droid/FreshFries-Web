@@ -63,7 +63,7 @@ def ck(label,v):
 # Existing A08 cache lives inside a closure. Inject test-only hooks into the in-memory document, never production source.
 host=inline_host();anchor="let dailyKpi={key:'',request:0,last:0,pending:false,values:null,error:false};"
 assert host.count(anchor)==1
-host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{window.__qaCenterReply={value:v,branch:branch||null,mode};document.getElementById('ffx-branch').value=branch||'';ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
+host=host.replace(anchor,anchor+"""window.__qaCenterSet=(v,branch,mode='valid')=>{window.__qaCenterReply={value:v,branch:branch||null,mode};setBranchOptions();const scopeSelect=document.getElementById('ffx-branch');scopeSelect.value=branch||'';if(scopeSelect.value!==(branch||''))throw Error('QA scope not in current branch options');ensureDailyKpi();dailyKpi.request++;dailyKpi.pending=false;dailyKpi.last=Date.now()-(mode==='stale'?100000:0);dailyKpi.error=mode==='error';dailyKpi.values={role:'manager',business_day:'2026-12-03',ff360_center:v};if(mode==='wrongkey')dailyKpi.key='previous-actor';window.dispatchEvent(new Event('ff360-a08-updated'));};""")
 # Test-only hooks drive the actual picker message handler in the offline document.
 pos_anchor="let active=null, serial=0;const imported=new Map();"
 assert host.count(pos_anchor)==1
