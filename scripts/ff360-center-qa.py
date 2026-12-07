@@ -791,6 +791,29 @@ with sync_playwright() as pw:
   product_load('staleunit','verified');ck(f'{w} F11 product stale source unavailable, gross still exact','تعذر التحقق من مرجع الوحدات الحالي' in rp.inner_text() and '4000' in rp.inner_text())
   product_load('bad','unavailable');product_load('unmapped','verified');ck(f'{w} F11 product all unmapped not falsely empty',rp.locator('[data-ff360-product-evidence]').count()==0 and rx.is_enabled())
   rp.locator('#ff360FinReportType').select_option('financial_report');report_load('valid','verified');rp.locator('#ff360FinReportShift').select_option(uid(300));rp.locator('#ff360FinReportType').select_option('product_sales_evidence');product_load('valid','verified');ck(f'{w} F11 product exact selected shift',p.evaluate("()=>__productReportCalls.at(-1).shift_id")==uid(300))
+  # Custom report uses both verified sources under one request scope; never sends invented server action.
+  rp.locator('#ff360FinReportType').select_option('combined_evidence');p.evaluate("()=>{__financialReportMode='valid';__productReportMode='valid'}");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+  ck(f'{w} F11 custom evidence two separately labeled sources',rp.locator('[data-ff360-combined]').count()==2 and rp.locator('[data-ff360-product-evidence]').count()==1 and rp.locator('[data-ff360-report-shift]').count()==1 and 'لا تُجمع' in rp.inner_text() and p.evaluate("()=>__financialReportCalls.at(-1).shift_id===__productReportCalls.at(-1).shift_id"))
+  rp.locator('#ff360FinReportMethod').select_option('wallet');ck(f'{w} F11 custom method filter isolated to payment evidence',rp.locator('[data-ff360-report-method]').count()==1 and rp.locator('[data-ff360-product-evidence]').count()==1)
+  with p.expect_download() as info:rx.click()
+  custom=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+  ck(f'{w} F11 custom CSV separated source rows',len(custom)==6 and all(len(r)==16 for r in custom) and [r[4] for r in custom[1:]]==['الورديات','طرق الدفع','الأصناف','الأصناف','الأصناف'] and [r[9] for r in custom[1:]]==['7800.5','500','7500.5','4000','3500.5'])
+  with p.expect_download() as info:rp.locator('#ff360FinReportExport-xlsx').click()
+  with zipfile.ZipFile(info.value.path()) as z:ck(f'{w} F11 custom XLSX both sources',b'7800.5' in z.read('xl/worksheets/sheet1.xml') and b'3500.5' in z.read('xl/worksheets/sheet1.xml'))
+  p.evaluate("""()=>{window.__customPdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==16||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__customPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  try:
+   with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+   ck(f'{w} F11 custom PDF preserves source sections',Path(info.value.path()).read_bytes().startswith(b'%PDF-') and p.evaluate("()=>__customPdfRows.length===6&&__customPdfRows[1][9]==='7800.5'&&__customPdfRows[2][9]==='500'&&__customPdfRows[5][9]==='3500.5'"))
+  finally:p.evaluate("()=>{window.ff360ReportPDF=window.__customPdfBefore;delete window.__customPdfBefore}")
+  p.evaluate("()=>__productReportMode='unitdrift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 custom source change denies export',rx.is_disabled())
+  p.evaluate("()=>{__financialReportMode='closed';__productReportMode='valid'}");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 custom mismatched gates deny result',rx.is_disabled() and rp.locator('[data-ff360-combined]').count()==0)
+  # A refund-only shift has zero issued invoices, not an unavailable product source.
+  p.evaluate("""()=>{const old=window.fetch;window.__customEmptyRestore=()=>window.fetch=old;window.fetch=async(u,o)=>{const res=await old(u,o);if(!String(u).endsWith('/functions/v1/ff360-master-editor')||!o?.body)return res;const q=JSON.parse(o.body);if(!['financial_report','product_sales_evidence'].includes(q.action))return res;const x=await res.json();if(q.action==='financial_report'){x.result.rows[0].invoice_count=0;x.result.rows[0].invoice_total='0'}else{Object.assign(x.result,{invoice_count:0,source_line_count:0,items_subtotal:'0',unmapped_line_count:0,unmapped_amount:'0',rows:[]})}return new Response(JSON.stringify(x),{status:200})}}""")
+  try:
+   p.evaluate("()=>{__financialReportMode='valid';__productReportMode='valid'}");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+   ck(f'{w} F11 custom verified zero-invoice evidence retains payment rows',rx.is_enabled() and 'لا توجد فواتير صادرة في النطاق' in rp.inner_text() and rp.locator('[data-ff360-report-method]').count()==1)
+  finally:p.evaluate("()=>{__customEmptyRestore();delete window.__customEmptyRestore}")
+  rp.locator('#ff360FinReportType').select_option('product_sales_evidence');p.evaluate("()=>__financialReportMode='valid'")
   p.evaluate("()=>{__productReportMode='hold';window.__productReportRelease=null}");rl.click();p.wait_for_function("()=>typeof __productReportRelease==='function'");setval(finmap(envelope('b2')),finids['b2']);p.evaluate("()=>__productReportRelease()");p.wait_for_timeout(150);ck(f'{w} F11 product scope change discards stale result',rx.is_disabled() and rp.locator('[data-ff360-product-evidence]').count()==0 and p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
   # F8 UI: actual existing manager page, strict synthetic HTTP results, 15 commands and exact recovery.
   p.evaluate("""()=>{const old=window.fetch;window.__f8Restore=()=>window.fetch=old;window.__f8Mode='closed';window.__f8Writes=[];window.__f8Saved={};const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
