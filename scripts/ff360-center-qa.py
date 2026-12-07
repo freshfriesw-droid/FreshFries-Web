@@ -696,8 +696,11 @@ with sync_playwright() as pw:
   ck(f'{w} F11 CSV separate shift summary and selected payment evidence',len(dr)==3 and dr[1][13]=='4' and dr[1][14]=='7800.5' and dr[2][10:13]==['600','100','500'] and dr[2][13]=='')
   with p.expect_download() as info:rp.locator('#ff360FinReportExport-xlsx').click()
   with zipfile.ZipFile(info.value.path()) as z:ck(f'{w} F11 XLSX actual workbook',b'7800.5' in z.read('xl/worksheets/sheet1.xml'))
-  with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
-  ck(f'{w} F11 PDF actual file',Path(info.value.path()).read_bytes().startswith(b'%PDF-'))
+  p.evaluate("""()=>{window.__f11PdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows[0].length>16||rows.some(r=>r.length!==rows[0].length||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__f11PdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  try:
+   with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+   ck(f'{w} F11 PDF bounded renderer contract and exact selected evidence',Path(info.value.path()).read_bytes().startswith(b'%PDF-') and p.evaluate("()=>__f11PdfRows.length===2&&__f11PdfRows[0].length===11&&__f11PdfRows[1][7].includes('7800.5')&&__f11PdfRows[1][8].includes('1350')&&__f11PdfRows[1][9].includes('600')&&__f11PdfRows[1][9].includes('500')&&!__f11PdfRows[1][9].includes('نقدي')"))
+  finally:p.evaluate("()=>{window.ff360ReportPDF=window.__f11PdfBefore;delete window.__f11PdfBefore}")
   rp.locator('#ff360FinReportShift').select_option(uid(300));ck(f'{w} F11 changed shift clears prior result and export',rx.is_disabled() and rp.locator('[data-ff360-report-shift]').count()==0)
   report_load('valid','verified');ck(f'{w} F11 selected shift sent to server',p.evaluate("()=>__financialReportCalls.at(-1).shift_id") == uid(300))
   p.evaluate("()=>__financialReportMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 changed source denies export',rx.is_disabled())
