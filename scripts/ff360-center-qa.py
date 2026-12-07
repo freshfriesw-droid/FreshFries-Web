@@ -135,7 +135,8 @@ with sync_playwright() as pw:
   old=weighted_fixture();old['development_progress']['metrics']['functional_v2']['at']='2026-12-03T19:00:00Z';setval(old);ck(f'{w} stale V2 does not invalidate fresh V1',weighted.count()==0 and overall.count()==1 and 'V2 متقادمة' in progress.inner_text())
   fresh=weighted_fixture();fresh['development_progress'].update(observed_at='2026-12-03T19:00:00Z',mirrored_at='2026-12-03T22:31:00Z',stale=True);setval(fresh);ck(f'{w} independent fresh V2 survives stale V1 without enabling V1 export',weighted.count()==1 and overall.count()==0 and progress.locator('[data-ff360-progress-export]').count()==0 and weighted.locator('[data-ff360-functional-observed-at]').count()==1)
   # A later envelope with the same evidence crosses the V2 expiry boundary; the stale V1 flag is unchanged.
-  later=copy.deepcopy(fresh);later['as_of']='2026-12-04T01:00:00Z';later['development_progress']['as_of']=later['as_of'];setval(later);ck(f'{w} elapsed V2 expiry invalidates rendering',weighted.count()==0 and overall.count()==0)
+  near=copy.deepcopy(fresh);near['development_progress']['metrics']['functional_v2']['at']='2026-12-03T21:01:00Z';setval(near);ck(f'{w} V2 remains fresh immediately before expiry',weighted.count()==1)
+  later=json.loads(json.dumps(near).replace('2026-12-03T23:00:00Z','2026-12-03T23:02:00Z'));setval(later);ck(f'{w} elapsed V2 expiry invalidates rendering',weighted.count()==0 and overall.count()==0 and 'V2 متقادمة' in progress.inner_text())
   setval(progress_envelope());ck(f'{w} V1 remains compatible without V2',weighted.count()==0 and overall.count()==1)
 
   bad=progress_envelope();bad['development_progress']['metrics']['latest_pr']['pending']=2;setval(bad);ck(f'{w} inconsistent CI breakdown rejected',overall.count()==0)
