@@ -2074,7 +2074,7 @@ function validDriverCustodyReviewResult(r,b){
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(payload),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const v=await response.json(),again=await connection.auth.getSession();if(!alive()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true)throw Error('unverified');return v.result;
   }
-  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];reviewReady=false;shift.replaceChildren(new Option('اختر الوردية',''));controls();
+  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];reviewReady=false;shift.replaceChildren(new Option('اختر الوردية',''));controls();message('جارٍ التحقق من المسودة والورديات…','loading');
    try{const pending=marker(),q={action:'driver_custody_draft_review',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,settlement_id:z.id,request_id:null};
     const latest=await call(q);if(!custodyContract.validDriverCustodyReviewResult(latest,q))throw Error('review');
     let recovered=null;
