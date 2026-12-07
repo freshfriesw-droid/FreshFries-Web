@@ -5758,15 +5758,29 @@ function money(v){return typeof v==="string"&&/^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]
 function cents(v){const [a,b=""]=v.split(".");return BigInt(a)*100n+BigInt(b.padEnd(2,"0"))}
 function count(v){return Number.isSafeInteger(v)&&v>=0}
 function code(v){return typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)}
-function validProductSalesRequest(b){return exact(b,["action","branch_id","start","end","shift_id"])&&b.action==="product_sales_evidence"&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&(Date.parse(b.end)-Date.parse(b.start))/86400000<=30&&(b.shift_id===null||uuid(b.shift_id))}
-function validProductSalesResult(r,b){
- if(!validProductSalesRequest(b)||!exact(r,["mode","branch_id","start","end","shift_id","timezone","date_basis","gate_enabled","commercial_activation","ledger_posting","inventory_posting","unit_basis","reference_unit_verified","refund_basis","amount_basis","mapping_basis","invoice_count","source_line_count","items_subtotal","unmapped_line_count","unmapped_amount","rows"]))return false;
+function validLegacyProductSalesRequest(b){return exact(b,["action","branch_id","start","end","shift_id"])&&b.action==="product_sales_evidence"&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&(Date.parse(b.end)-Date.parse(b.start))/86400000<=30&&(b.shift_id===null||uuid(b.shift_id))}
+function validLegacyProductSalesResult(r,b){
+ if(!validLegacyProductSalesRequest(b)||!exact(r,["mode","branch_id","start","end","shift_id","timezone","date_basis","gate_enabled","commercial_activation","ledger_posting","inventory_posting","unit_basis","reference_unit_verified","refund_basis","amount_basis","mapping_basis","invoice_count","source_line_count","items_subtotal","unmapped_line_count","unmapped_amount","rows"]))return false;
  if(r.mode!=="product_sales_evidence_only"||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.shift_id!==b.shift_id||r.timezone!=="Asia/Aden"||r.date_basis!=="shift_business_date"||typeof r.gate_enabled!=="boolean"||["commercial_activation","ledger_posting","inventory_posting","reference_unit_verified"].some(k=>r[k]!==false)||r.unit_basis!=="invoice_snapshot_quantity"||r.refund_basis!=="not_allocated_to_items"||r.amount_basis!=="gross_invoice_items_excluding_delivery"||r.mapping_basis!=="exact_current_sku_option_pair")return false;
  if(!count(r.invoice_count)||r.invoice_count>1000||!count(r.source_line_count)||r.source_line_count<r.invoice_count||r.source_line_count>100*r.invoice_count||!money(r.items_subtotal)||!count(r.unmapped_line_count)||r.unmapped_line_count>r.source_line_count||!money(r.unmapped_amount)||(!r.unmapped_line_count&&cents(r.unmapped_amount)!==0n)||!Array.isArray(r.rows)||r.rows.length>100)return false;
  const seen=new Set();let total=cents(r.unmapped_amount),lines=r.unmapped_line_count;
  for(const x of r.rows){if(!exact(x,["sku","option_id","quantity","line_count","gross_amount"])||!code(x.sku)||!code(x.option_id)||!count(x.line_count)||x.line_count<1||x.line_count>r.source_line_count||!count(x.quantity)||x.quantity<x.line_count||x.quantity>100*x.line_count||!money(x.gross_amount))return false;
  const key=x.sku+"\t"+x.option_id;if(seen.has(key))return false;seen.add(key);total+=cents(x.gross_amount);lines+=x.line_count;}
  return lines===r.source_line_count&&total===cents(r.items_subtotal)&&(r.gate_enabled||(r.invoice_count===0&&r.rows.length===0&&total===0n));
+}
+function validProductSalesRequest(b){if(validLegacyProductSalesRequest(b))return true;if(!exact(b,["action","branch_id","start","end","shift_id","include_reference_units"])||b.include_reference_units!==true)return false;const {include_reference_units,...legacy}=b;return validLegacyProductSalesRequest(legacy)}
+function validReferenceUnit(v){return typeof v==="string"&&v.length>=1&&v.length<=60&&v.trim()===v&&!/[\x00-\x1f\x7f-\x9f]/.test(v)}
+function validProductSalesResult(r,b){
+ if(!validProductSalesRequest(b))return false;
+ if(b.include_reference_units!==true)return validLegacyProductSalesResult(r,b);
+ if(!r||typeof r!=="object"||Array.isArray(r)||!Array.isArray(r.rows))return false;
+ const {reference_units,...legacy}=r;const {include_reference_units,...req}=b;
+ if(!exact(reference_units,["status","source_at","source_hash"]))return false;
+ const ready=reference_units.status==="current_catalog";
+ if(ready){if(r.gate_enabled!==true||typeof reference_units.source_at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(reference_units.source_at)||!Number.isFinite(Date.parse(reference_units.source_at))||typeof reference_units.source_hash!=="string"||!/^[a-f0-9]{64}$/.test(reference_units.source_hash))return false}
+ else if(reference_units.status!=="unavailable"||reference_units.source_at!==null||reference_units.source_hash!==null)return false;
+ const rows=[];for(const x of r.rows){if(!exact(x,["sku","option_id","quantity","line_count","gross_amount","reference_unit","reference_unit_status"]))return false;const {reference_unit,reference_unit_status,...prior}=x;if(ready?!(reference_unit_status==="known"&&validReferenceUnit(reference_unit)||reference_unit_status==="missing"&&reference_unit===null):!(reference_unit_status==="unavailable"&&reference_unit===null))return false;rows.push(prior)}
+ return validLegacyProductSalesResult({...legacy,rows},req);
 }
 
 return {validProductSalesRequest,validProductSalesResult};})();
@@ -5784,7 +5798,7 @@ return {validProductSalesRequest,validProductSalesResult};})();
  const exports=['csv','xlsx','pdf'].map(format=>{const b=btn('تصدير '+format.toUpperCase(),()=>void exportReport(format));b.id='ff360FinReportExport-'+format;return b});
  let generation=0,busy=false,snapshot=null,stamp=0,scopeKey='';
  const ctx=()=>{const v=centerRead(),scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(branch.value)&&v.branch_scope.some(x=>x.branch_id===branch.value)&&(!scope||scope===branch.value)?{branch_id:branch.value,business_date:v.business_day}:null};
- const request=()=>{const c=ctx();if(!c)return null;const b={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value,shift_id:shift.value||null};return (b.action==='product_sales_evidence'?productContract.validProductSalesRequest(b):validFinancialReportRequest(b))&&b.end<=c.business_date?b:null};
+ const request=()=>{const c=ctx();if(!c)return null;const b={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value,shift_id:shift.value||null};if(b.action==='product_sales_evidence')b.include_reference_units=true;return (b.action==='product_sales_evidence'?productContract.validProductSalesRequest(b):validFinancialReportRequest(b))&&b.end<=c.business_date?b:null};
  const say=(t,state='')=>{status.textContent=t;status.dataset.status=state};
  const labels={cash:'نقدي',wallet:'محفظة',bank:'بنك'};
  const complete=v=>v?.gate_enabled===true&&(isProduct(v)?v.invoice_count>0:!v.has_more&&v.rows.length>0&&v.rows.every(x=>x.closing_reconciled!==false));
@@ -5807,13 +5821,14 @@ return {validProductSalesRequest,validProductSalesResult};})();
  const showMoney=n=>n===null?'—':n+' ر.ي';
  const selectedMethods=x=>x.methods.filter(m=>!method.value||m.method===method.value);
  const reconciliation=x=>x.closing_reconciled===true?'مطابق':x.closing_reconciled===false?'يستلزم التدقيق':'وردية مفتوحة';
+ const unitStatus=x=>({known:'موثقة حاليًا',missing:'غير محددة في المرجع',unavailable:'تعذر التحقق من المرجع'})[x.reference_unit_status];
  function drawProduct(v){result.replaceChildren();if(!v.gate_enabled){say('بوابة التطوير المالي مغلقة؛ لا توجد قراءة مخولة.','closed');return}
   if(!v.invoice_count){say('لا توجد فواتير صادرة في النطاق المحدد.','empty');return}
   say('تمت قراءة أدلة إصدار الأصناف؛ ليست صافي مبيعات أو ربحًا.','verified');
-  result.append(create('p','','الفواتير الصادرة: '+v.invoice_count+' · أسطر الأصناف: '+v.source_line_count+' · إجمالي الأصناف قبل تخصيص المرتجعات: '+showMoney(v.items_subtotal)),create('p','ff360-muted','أسطر غير مطابقة للرموز: '+v.unmapped_line_count+' · قيمتها '+showMoney(v.unmapped_amount)+'؛ لا تُنسب إلى صنف بالتخمين.'),create('p','ff360-muted','الكميات من لقطة الفاتورة؛ وحدة البيع المرجعية غير متحققة. لا تشمل القيم أجور التوصيل، ولا تخصص المرتجعات المالية للأصناف.'));
-  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360ProductEvidence=x.sku;card.append(create('h3','',x.sku+' · '+x.option_id),create('p','','كمية اللقطة '+x.quantity+' · عدد الأسطر '+x.line_count+' · إجمالي الإصدار '+showMoney(x.gross_amount)));result.append(card)}
+  result.append(create('p','','الفواتير الصادرة: '+v.invoice_count+' · أسطر الأصناف: '+v.source_line_count+' · إجمالي الأصناف قبل تخصيص المرتجعات: '+showMoney(v.items_subtotal)),create('p','ff360-muted','أسطر غير مطابقة للرموز: '+v.unmapped_line_count+' · قيمتها '+showMoney(v.unmapped_amount)+'؛ لا تُنسب إلى صنف بالتخمين.'),create('p','ff360-muted','الكميات من لقطة الفاتورة؛ الوحدة المعروضة مرجع حالي وليست وحدة تاريخية متحققة للفاتورة. لا تشمل القيم أجور التوصيل، ولا تخصص المرتجعات المالية للأصناف.'));result.append(create('p','ff360-muted',v.reference_units.status==='current_catalog'?'مرجع الوحدات الحالي V14 · '+v.reference_units.source_at+' · بصمة '+v.reference_units.source_hash:'تعذر التحقق من مرجع الوحدات الحالي؛ لا تُستنتج وحدة من الكمية أو الاسم.'));
+  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360ProductEvidence=x.sku;card.append(create('h3','',x.sku+' · '+x.option_id),create('p','','كمية اللقطة '+x.quantity+' · عدد الأسطر '+x.line_count+' · إجمالي الإصدار '+showMoney(x.gross_amount)),create('p','ff360-muted','وحدة البيع المرجعية الحالية: '+(x.reference_unit??'—')+' · '+unitStatus(x)));result.append(card)}
  }
- function productExportRows(v){const limits='إجمالي أصناف الفواتير الصادرة؛ لا توصيل ولا تخصيص مرتجعات ولا وحدة بيع مرجعية متحققة؛ تطوير فقط';const scope=[v.branch_id,v.start,v.end,v.shift_id||'كل الورديات'];const rows=[['معرف الفرع','من','إلى','الوردية','نوع السطر','رمز الصنف','رمز الخيار','كمية اللقطة','عدد الأسطر','إجمالي الإصدار (ر.ي)','عدد الفواتير','حدود التقرير'],[...scope,'إجمالي النطاق','','','',String(v.source_line_count),v.items_subtotal,String(v.invoice_count),limits]];for(const x of v.rows)rows.push([...scope,'صنف مطابق',x.sku,x.option_id,String(x.quantity),String(x.line_count),x.gross_amount,'',limits]);if(v.unmapped_line_count)rows.push([...scope,'غير مطابق للرموز','','','',String(v.unmapped_line_count),v.unmapped_amount,'',limits]);return rows}
+ function productExportRows(v){const limits='إجمالي إصدار؛ لا توصيل ولا تخصيص مرتجعات؛ الوحدة مرجع حالي لا تاريخي؛ تطوير فقط';const scope=[v.branch_id,v.start,v.end,v.shift_id||'كل الورديات'];const source=[v.reference_units.source_at||'',v.reference_units.source_hash||''];const rows=[['معرف الفرع','من','إلى','الوردية','نوع السطر','رمز الصنف','رمز الخيار','كمية اللقطة','عدد الأسطر','إجمالي الإصدار (ر.ي)','عدد الفواتير','حدود التقرير','وحدة البيع المرجعية الحالية','حالة الوحدة','وقت المرجع UTC','بصمة المرجع'],[...scope,'إجمالي النطاق','','','',String(v.source_line_count),v.items_subtotal,String(v.invoice_count),limits,'','غير منطبق',...source]];for(const x of v.rows)rows.push([...scope,'صنف مطابق',x.sku,x.option_id,String(x.quantity),String(x.line_count),x.gross_amount,'',limits,x.reference_unit||'',unitStatus(x),...source]);if(v.unmapped_line_count)rows.push([...scope,'غير مطابق للرموز','','','',String(v.unmapped_line_count),v.unmapped_amount,'',limits,'','غير منطبق',...source]);return rows}
  function draw(v){if(isProduct(v)){drawProduct(v);return}result.replaceChildren();if(!v.gate_enabled){say('بوابة التطوير المالي مغلقة؛ لا توجد قراءة مخولة.','closed');return}
   if(!v.rows.length){say('لا توجد ورديات محفوظة في النطاق المحدد.','empty');return}
   if(v.has_more)say('النتيجة غير مكتملة (حد 100 وردية)؛ ضيق الفترة. التصدير والإجماليات محجوبة.','truncated');
