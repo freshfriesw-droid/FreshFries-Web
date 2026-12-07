@@ -4662,6 +4662,37 @@ async function ff360DownloadScopedReport(root,build,format,modules,scopeCheck=()
  finally{ff360ReportExportPending=false;}
 }
 function downloadInstitutionalReadiness(root,format='csv'){return ff360DownloadScopedReport(root,institutionalReadinessCsv,format,['reports']);}
+const customReadinessState=new WeakMap();
+function customReadinessCsv(v,groups){
+ const full=institutionalReadinessCsv(v);
+ if(!full||!Array.isArray(groups)||!groups.length||new Set(groups).size!==groups.length)return null;
+ const available=new Set(full.rows.slice(1).map(r=>r[0]));
+ if(groups.some(g=>typeof g!=='string'||!available.has(g)))return null;
+ const wanted=new Set(groups),rows=[full.rows[0],...full.rows.slice(1).filter(r=>wanted.has(r[0]))];
+ if(rows.length<2)return null;
+ return {title:'تقرير مخصص لمؤشرات الجاهزية التطويرية',filename:full.filename.replace('development-readiness-','development-custom-'),rows,content:'\uFEFF'+rows.map(r=>r.map(ff47CsvCell).join(',')).join('\r\n')};
+}
+function appendCustomReadiness(root,v){
+ const full=institutionalReadinessCsv(v);if(!full){customReadinessState.delete(root);return;}
+ const key=JSON.stringify([kpiScope(),navEpoch]),groups=[...new Set(full.rows.slice(1).map(r=>r[0]))];
+ let state=customReadinessState.get(root);
+ if(!state||state.key!==key){state={key,selected:[],version:0};customReadinessState.set(root,state);}
+ if(state.selected.some(g=>!groups.includes(g))){state.selected=[];state.version++;}
+ const panel=create('section','ff360-module');panel.dataset.ff360CustomReadiness='';
+ panel.append(create('h3','','تقرير مخصص لمؤشرات الجاهزية'),create('p','ff360-muted','اختر مجموعات المؤشرات المتاحة في النطاق الحالي. يحتفظ كل مؤشر بمصدره وفترته؛ لا جمع بين وحدات قياس مختلفة ولا أرصدة أو تشغيل تجاري.'));
+ const choices=create('div','ff360-grid'),status=create('p','ff360-muted');status.setAttribute('role','status');status.dataset.ff360CustomStatus='';
+ const details=create('details','ff360-module'),summary=create('summary','','معاينة المؤشرات المحددة');details.append(summary);const preview=create('div','');preview.dataset.ff360CustomPreview='';details.append(preview);
+ const controls=create('div','ff360-actions'),buttons=[];
+ function render(){
+  const file=customReadinessCsv(v,state.selected);status.textContent=file?('مجموعات مختارة: '+state.selected.length+' · مؤشرات: '+(file.rows.length-1)):'لم تحدد مجموعات قابلة للتصدير.';
+  preview.replaceChildren();details.hidden=!file;for(const b of buttons)b.disabled=!file;
+  if(file)for(const row of file.rows.slice(1)){const item=create('p','ff360-muted',row[0]+' · '+row[1]+': '+row[2]+' · '+row[3]+' · '+row[4]+' · '+row[6]);item.dataset.ff360CustomRow='';preview.append(item);}
+ }
+ for(const group of groups){const label=create('label','ff360-module'),check=create('input','');check.type='checkbox';check.dataset.ff360CustomGroup=group;check.checked=state.selected.includes(group);label.append(check,document.createTextNode(' '+group));check.addEventListener('change',()=>{if(!panel.isConnected||customReadinessState.get(root)!==state)return;state.selected=groups.filter(g=>g===group?check.checked:state.selected.includes(g));state.version++;render();});choices.append(label);}
+ for(const [format,label] of [['csv','CSV'],['xlsx','Excel (.xlsx)'],['pdf','PDF']]){const button=create('button','ff360-module','تصدير المخصص '+label);button.type='button';button.dataset.ff360CustomExport=format;button.addEventListener('click',()=>{if(!panel.isConnected||customReadinessState.get(root)!==state||!state.selected.length)return;const selected=[...state.selected],version=state.version;void ff360DownloadScopedReport(root,data=>customReadinessCsv(data,selected),format,['reports'],()=>customReadinessState.get(root)===state&&state.version===version&&!!root.querySelector('[data-ff360-custom-readiness]'));});buttons.push(button);controls.append(button);}
+ panel.append(choices,status,details,controls);root.append(panel);render();
+}
+
 function readMaterialReferencePreview(v){
  const a=readInstitutionalDev(v),r=a?.material_reference_preview,p=r?.snapshot;
  if(!a||a.branch_id!==null||!r||typeof r.source_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.source_hash)||!Number.isFinite(Date.parse(r.source_at))||!p||p.schema_version!==1||p.source!=='Fresh Fries Knowledge Hub'||p.mode!=='reference_preview_only'||!['total','approved','pending','excluded'].every(k=>safeCount(p[k]))||p.total<1||p.total>1000||p.total!==p.approved+p.pending+p.excluded||!Array.isArray(p.cards)||p.cards.length!==p.approved)return null;
@@ -4782,7 +4813,7 @@ function appendMaterialReferencePreview(root,v){
 function paintInstitutionalDev(v,scopeText){
  const root=home.querySelector('[data-ff360-institutional-dev]');if(!root)return;
  const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v),readReferenceSync(v),readGlPeriod(v)]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
- if(!a){const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
+ if(!a){customReadinessState.delete(root);const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
  root.append(create('p','ff360-muted',scopeText+' · السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
  const groups=module==='accounting'?['accounting']:module==='inventory'?['inventory','purchases']:module==='human_resources'?['hr']:['accounting','inventory','purchases','hr'];
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
@@ -4795,7 +4826,7 @@ function paintInstitutionalDev(v,scopeText){
  if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);
  if(module==='accounting'||module==='reports')appendGlPeriod(root,v);
  if(module==='reports')appendReferenceSync(root,v);
- if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);}
+ if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);appendCustomReadiness(root,v);}
  root.append(create('p','ff360-muted','مؤشرات تطوير ومراجعة فقط، لا تمثل أرصدة مالية أو كميات مواد أو رواتب مستحقة. لا تشغيل تجاري.'));
 }
 const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
