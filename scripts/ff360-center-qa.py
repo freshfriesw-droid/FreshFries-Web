@@ -784,7 +784,7 @@ with sync_playwright() as pw:
   custody.locator('#ff360CustodyShift').select_option('00000000-0000-4000-8000-000000000032')
   custody.locator('#ff360CustodyDeclared').fill('50.25');custody.locator('#ff360CustodyCounted').fill('49');custody.locator('#ff360CustodyEvidence').fill('QA explicit evidence');custody.locator('#ff360CustodyConfirm').check()
   custody.locator('#ff360CustodySave').click();custody.locator('#ff360DriverCustodyStatus[data-status=uncertain]').wait_for()
-  pending_custody=p.evaluate("()=>{const key=Object.keys(sessionStorage).find(k=>k.startsWith('ff360-custody-pending-v1:'));return {key,value:sessionStorage.getItem(key)}}")
+  pending_custody=p.evaluate("()=>{const key=[...Array(sessionStorage.length)].map((_,i)=>sessionStorage.key(i)).find(k=>k.startsWith('ff360-custody-pending-v1:'));return {key,value:sessionStorage.getItem(key)}}")
   assert pending_custody['key'] and pending_custody['value']
   custody.locator('#ff360CustodyCounted').fill('48');custody.locator('#ff360CustodySave').click();custody.locator('#ff360DriverCustodyStatus').filter(has_text='الطلب السابق معلق').wait_for()
   ck(f'{w} custody rejects changed uncertain request',p.evaluate('__custodyRequests.length')==1)
