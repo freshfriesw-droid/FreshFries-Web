@@ -115,6 +115,21 @@ with sync_playwright() as pw:
   setval(envelope(),None,'error');ck(f'{w} failed refresh hides cached values',vals.all_text_contents()==['—']*4)
   setval(envelope(),None,'wrongkey');ck(f'{w} previous account scope rejected',vals.all_text_contents()==['—']*4)
   setval(envelope());search=home.locator('input[type=search]');search.fill('التقارير');p.wait_for_timeout(100);ck(f'{w} search retains text across refresh',search.input_value()=='التقارير' and home.locator('[data-module=reports]').is_visible());search.fill('١٢٣');p.wait_for_timeout(100);ck(f'{w} scoped order search in Arabic digits',home.locator('[data-ff360-order-result="123"]').count()==1);setval(envelope('b2'),'b2');ck(f'{w} other branch order hidden',home.locator('[data-ff360-order-result]').count()==0);setval(envelope());ck(f'{w} order returns for authorized scope',home.locator('[data-ff360-order-result="123"]').count()==1);setval(envelope(),None,'stale');ck(f'{w} stale session removes order search results',home.locator('[data-ff360-order-result]').count()==0);setval(envelope());search.fill('123');home.locator('[data-ff360-order-result="123"]').click();p.wait_for_timeout(150);ck(f'{w} existing authorized order route',p.locator('#orderSearch').input_value()=='123' and p.locator('#staffOrders').is_visible());p.locator('#ff360-home-button').click();p.wait_for_timeout(100);setval(envelope());
+  # Decision 157: source-scoped quick search, exact identifier precedence and Arabic normalization.
+  p.evaluate("""()=>{window.__qaD157Orders=data.orders.slice();const o=data.orders[0];data.orders=[...Array.from({length:10},(_,i)=>({...o,id:'d157-part-'+i,number:1230+i})),o,{...o},{...o,id:'d157-closed',number:12399,status:'closed'},{...o,id:'d157-other',number:12398,branch_id:'b4'},{...o,id:'d157-area',number:987,area:'إدارة فـريش تجريبية'}];data.branches.push({id:'b4',code:'qa_future',name:'QA future branch'})}""")
+  setval(envelope());search=home.locator('input[type=search]');search.fill('۱۲۳')
+  results=home.locator('[data-ff360-order-result]')
+  ck(f'{w} D157 exact number precedes capped partials and duplicate is removed',results.count()==8 and results.first.get_attribute('data-ff360-order-result')=='123' and home.locator('[data-ff360-order-result="123"]').count()==1)
+  search.fill('12398');ck(f'{w} D157 snapshot order outside approved manifest hidden',results.count()==0)
+  setval(extra);ck(f'{w} D157 fourth approved branch searchable without hardcoded branch list',home.locator('[data-ff360-order-result="12398"]').count()==1)
+  search.fill('12399');ck(f'{w} D157 closed order excluded',results.count()==0)
+  search.fill('ادارة فريش');ck(f'{w} D157 Arabic spelling and tatweel normalized',home.locator('[data-ff360-order-result="987"]').count()==1)
+  search.fill('تجريبية ادارة');ck(f'{w} D157 multiword matching independent of word order',home.locator('[data-ff360-order-result="987"]').count()==1)
+  search.fill('qa-order');ck(f'{w} D157 exact snapshot identifier',results.count()==1 and results.first.get_attribute('data-ff360-order-result')=='123')
+  search.fill('x'*81);ck(f'{w} D157 oversized query rejected',results.count()==0 and 'غير صالح' in home.locator('[data-ff360-order-results]').inner_text())
+  search.fill('123');setval(envelope(),None,'stale');ck(f'{w} D157 source unavailable distinct from no matches',results.count()==0 and 'غير متاح' in home.locator('[data-ff360-order-results]').inner_text())
+  p.evaluate("()=>{data.orders=window.__qaD157Orders;delete window.__qaD157Orders;data.branches=data.branches.filter(b=>b.id!=='b4')}")
+  setval(envelope());search.fill('')
   # Development progress: synthetic evidence only, no operational writes.
   def progress_envelope(branch=None):
    v=envelope(branch);rows=[];dims=['development','integration','knowledge','testing','readiness']
