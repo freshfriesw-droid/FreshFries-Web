@@ -4890,7 +4890,7 @@ function validOfferReferenceResult(r,b){
 
 return {validOfferReferenceRequest,validOfferReferenceResult};})();
 function appendOfferReference(body){
- const panel=create('section','ff360-module');panel.dataset.ff360OfferReference='';
+ const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
  const code=create('input');code.type='text';code.maxLength=19;code.placeholder='FF-OFR-001';code.setAttribute('aria-label','رمز العرض المرجعي');
  const status=create('p','ff360-muted','اختر النطاق العام واقرأ رمز العرض المعتمد.');status.setAttribute('role','status');
  const result=create('div');result.dataset.ff360OfferResult='';
@@ -4899,7 +4899,7 @@ function appendOfferReference(body){
  const allowed=()=>!!actor&&identity()===actor&&view==='module'&&currentModule==='integration'&&panel.isConnected&&centerRead()?.branch_id===null&&!( $x('ffx-branch')?.value);
  const controls=()=>{code.disabled=!allowed()||busy;read.disabled=!allowed()||busy||!offerReferenceContract.validOfferReferenceRequest({action:'offer_reference_review',sku:code.value.trim()});};
  const clear=msg=>{seq++;busy=false;stamp=0;clearTimeout(expiry);result.replaceChildren();status.textContent=msg;controls()};
- const reset=()=>{if(!allowed()){clear('متاح للنطاق العام للمدير بعد قراءة A08 حديثة.');panel.hidden=true;}else{panel.hidden=false;if(stamp&&Date.now()-stamp>60000)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.');controls()}};
+ const reset=()=>{if(!allowed()){clear('متاح للنطاق العام للمدير بعد قراءة A08 حديثة.');panel.hidden=true;panel.classList.add('hidden');}else{panel.hidden=false;panel.classList.remove('hidden');if(stamp&&Date.now()-stamp>60000)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.');controls()}};
  code.oninput=()=>clear('اقرأ أحدث مرجع للرمز المحدد.');
  async function load(){
   if(!allowed()||busy)return;
