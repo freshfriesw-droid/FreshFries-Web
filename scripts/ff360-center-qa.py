@@ -78,6 +78,17 @@ with sync_playwright() as pw:
   def setval(v,branch=None,mode='valid'):
    p.evaluate('([v,b,m])=>__qaCenterSet(v,b,m)',[v,branch,mode]);p.wait_for_timeout(100)
   setval(envelope());ck(f'{w} global totals rendered',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} real source labels and date','A08' in home.locator('[data-ff360-live-status]').inner_text() and '2026-12-03' in home.locator('[data-ff360-live-status]').inner_text());ck(f'{w} definition tooltip',home.locator('[data-ff360-live-metric=late_today]').get_attribute('title')=='تعريف late_today')
+  comparison=home.locator('[data-ff360-branch-comparison]');branches=comparison.locator('[data-ff360-compare-branch]')
+  ck(f'{w} DB06 authorized branch comparison and exception',branches.count()==3 and comparison.locator('[data-ff360-compare-branch=b1] [data-ff360-compare-metric]').all_text_contents()==['3','1','2','1'] and comparison.locator('[data-ff360-compare-late]').count()==1)
+  ck(f'{w} comparison exact scoped zero and explicit operational limits',comparison.locator('[data-ff360-compare-branch=b2] [data-ff360-compare-metric]').all_text_contents()==['0']*4 and 'لا مبيعات أو أرباح' in comparison.inner_text())
+  setval(envelope('b2'),'b2');ck(f'{w} comparison single selected branch only',branches.count()==1 and branches.first.get_attribute('data-ff360-compare-branch')=='b2' and comparison.locator('[data-ff360-compare-late]').count()==0)
+  setval(envelope(),'b2');ck(f'{w} comparison clears rejected scope',branches.count()==0 and 'غير متاحة' in comparison.inner_text())
+  setval(envelope(),None,'stale');ck(f'{w} comparison clears stale snapshot',branches.count()==0)
+  setval(envelope());comparison.locator('[data-ff360-compare-branch=b1]').get_by_role('button',name='عرض نطاق الفرع').click()
+  ck(f'{w} comparison drilldown selects existing branch filter',p.locator('#ffx-branch').input_value()=='b1')
+  setval(envelope('b1'),'b1');comparison.get_by_role('button',name='العودة إلى كل الفروع المتاحة').click();ck(f'{w} comparison return uses existing all-branch filter',p.locator('#ffx-branch').input_value()=='')
+  setval(envelope());ck(f'{w} comparison responsive without horizontal overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+
   before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
   home.get_by_role('button',name='تحديث المؤشرات',exact=True).click()
   p.wait_for_function("n=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length>n",arg=before)
@@ -97,7 +108,7 @@ with sync_playwright() as pw:
   extra=envelope();extra['branch_scope'].append(dict(branch_id='b4',branch_code='qa_future'));extra['branches'].append(dict(branch_code='qa_future',metrics=dict(zip(keys,[0,0,0,0]))));extra['branch_count']+=1
   setval(extra);ck(f'{w} manifest branch absent from operational snapshot rejected',vals.all_text_contents()==['—']*4)
   p.evaluate("()=>{data.branches.push({id:'b4',code:'qa_future',name:'QA future branch'})}")
-  setval(extra);ck(f'{w} dynamic approved scope accepts four matching branch identities',vals.all_text_contents()==['3','1','2','1'])
+  setval(extra);ck(f'{w} dynamic approved scope accepts four matching branch identities',vals.all_text_contents()==['3','1','2','1']);ck(f'{w} DB06 dynamically follows four approved branches',comparison.locator('[data-ff360-compare-branch]').count()==4 and '(4)' in comparison.inner_text())
   p.evaluate("()=>{data.branches=data.branches.filter(b=>b.id!=='b4')}")
   setval(envelope());
   setval(envelope(),None,'stale');ck(f'{w} stale cache rejected',vals.all_text_contents()==['—']*4)
