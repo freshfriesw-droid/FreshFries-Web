@@ -5228,7 +5228,8 @@ function validFinancialResult(r,b){return b.action==='f8_cost_evidence'?costCont
  const costStatus=create('p','ff360-muted');costStatus.id='ff360F8CostStatus';costStatus.setAttribute('role','status');
  const costRows=create('div');costRows.id='ff360F8CostRows';costRows.style.overflowWrap='anywhere';
  const costButton=btn('قراءة أدلة تكلفة الشراء',()=>void readCosts());costButton.id='ff360F8CostLoad';
- costBox.append(create('h3','','أدلة تكلفة الشراء — قراءة فقط'),create('p','ff360-muted','السعر لكل وحدة أساس مبني على مطابقة الاستلام والقيد المرحّل غير المعكوس. ليس تقييم مخزون أو اعتماد تكلفة أو ربحية. الفترة حسب يوم الاستلام في صنعاء (31 يومًا كحد أقصى).'),labeled('من تاريخ الاستلام',costStart),labeled('إلى تاريخ الاستلام',costEnd),costButton,costStatus,costRows);
+ const costExports=['csv','xlsx','pdf'].map(format=>{const x=btn('تصدير أدلة الاستلام '+format.toUpperCase(),()=>void exportCosts(format));x.id='ff360F8CostExport-'+format;return x});
+ costBox.append(create('h3','','أدلة تكلفة الشراء — قراءة فقط'),create('p','ff360-muted','السعر لكل وحدة أساس مبني على مطابقة الاستلام والقيد المرحّل غير المعكوس. ليس تقييم مخزون أو اعتماد تكلفة أو ربحية. الفترة حسب يوم الاستلام في صنعاء (31 يومًا كحد أقصى).'),labeled('من تاريخ الاستلام',costStart),labeled('إلى تاريخ الاستلام',costEnd),costButton,...costExports,costStatus,costRows);
 
  const recipeContract=(()=>{const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -5302,13 +5303,14 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  const scenarioStatus=create('p','ff360-muted');scenarioStatus.id='ff360RecipeScenarioStatus';scenarioStatus.setAttribute('role','status');scenarioStatus.style.overflowWrap='anywhere';
  const scenarioRows=create('div');scenarioRows.id='ff360RecipeScenarioRows';scenarioRows.style.overflowWrap='anywhere';
  const scenarioButton=btn('احتساب السيناريو من المسودة المحفوظة',()=>void scenarioLoad());scenarioButton.id='ff360RecipeScenarioLoad';
- scenarioBox.append(create('h3','','الاستهلاك النظري والتكلفة المشروطة بالدليل'),create('p','ff360-muted','مسودة محفوظة فقط؛ لا اعتماد أو خصم مخزون. اختر الفرع والفترة والعدد ثم دليل استلام متحققًا لكل مادة. غياب الدليل يعني تكلفة غير متاحة وليس صفرًا.'),labeled('فرع دليل الشراء',scenarioBranch),labeled('من تاريخ الاستلام',scenarioStart),labeled('إلى تاريخ الاستلام',scenarioEnd),labeled('عدد وحدات الناتج',scenarioUnits),scenarioButton,scenarioStatus,scenarioRows);recipeBox.append(scenarioBox);
- let scenarioReaders=[],scenarioStamp=0;
+ const scenarioExports=['csv','xlsx','pdf'].map(format=>{const x=btn('تصدير السيناريو '+format.toUpperCase(),()=>void exportScenario(format));x.id='ff360RecipeScenarioExport-'+format;return x});
+ scenarioBox.append(create('h3','','الاستهلاك النظري والتكلفة المشروطة بالدليل'),create('p','ff360-muted','مسودة محفوظة فقط؛ لا اعتماد أو خصم مخزون. اختر الفرع والفترة والعدد ثم دليل استلام متحققًا لكل مادة. غياب الدليل يعني تكلفة غير متاحة وليس صفرًا.'),labeled('فرع دليل الشراء',scenarioBranch),labeled('من تاريخ الاستلام',scenarioStart),labeled('إلى تاريخ الاستلام',scenarioEnd),labeled('عدد وحدات الناتج',scenarioUnits),scenarioButton,...scenarioExports,scenarioStatus,scenarioRows);recipeBox.append(scenarioBox);
+ let scenarioReaders=[],scenarioStamp=0,scenarioSnapshot=null;
  let recipeEpoch=0,recipeBusy=false,recipeWork=null,recipeStamp=0,recipeSeq=0;
- function scenarioClear(message='',reset=false){scenarioReaders=[];scenarioStamp=0;scenarioRows.replaceChildren();scenarioStatus.textContent=message;delete scenarioStatus.dataset.status;if(reset){scenarioBox.hidden=true;scenarioBox.classList.add('hidden');scenarioBranch.replaceChildren();scenarioStart.value=scenarioEnd.value=scenarioUnits.value=''}}
+ function scenarioClear(message='',reset=false){scenarioReaders=[];scenarioStamp=0;scenarioSnapshot=null;scenarioRows.replaceChildren();scenarioStatus.textContent=message;delete scenarioStatus.dataset.status;if(reset){scenarioBox.hidden=true;scenarioBox.classList.add('hidden');scenarioBranch.replaceChildren();scenarioStart.value=scenarioEnd.value=scenarioUnits.value=''}}
  function scenarioDraft(){const w=recipeWork,d=w?.latest_draft,p=w?.products.find(x=>x.sku===product.value);return recipeAllowed()&&w?.sku===product.value&&d&&p&&d.product_version===p.product_version&&d.lines.every(l=>w.materials.some(m=>m.material_code===l.material_code&&m.material_version===l.material_version&&m.unit===l.unit))?d:null}
  function scenarioRequest(){const d=scenarioDraft(),v=centerRead();if(!d||!v||!v.branch_scope.some(x=>x.branch_id===scenarioBranch.value))return null;const b={action:'recipe_scenario',sku:product.value,draft_id:d.id,branch_id:scenarioBranch.value,start:scenarioStart.value,end:scenarioEnd.value,scenario_units:scenarioUnits.value,selections:scenarioReaders.map(f=>f()).filter(Boolean)};return scenarioContract.validRecipeScenarioRequest(b)?b:null}
- function scenarioControls(){const ok=!!scenarioDraft();scenarioBox.hidden=!ok;scenarioBox.classList.toggle('hidden',!ok);scenarioButton.disabled=!ok||recipeBusy||!scenarioRequest();for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits,...scenarioRows.querySelectorAll('select')])x.disabled=!ok||recipeBusy}
+ function scenarioControls(){const ok=!!scenarioDraft();scenarioBox.hidden=!ok;scenarioBox.classList.toggle('hidden',!ok);scenarioButton.disabled=!ok||recipeBusy||!scenarioRequest();for(const x of scenarioExports)x.disabled=!ok||recipeBusy||!scenarioSnapshot||Date.now()-scenarioStamp>60000||scenarioSnapshot.result.evidence_has_more||JSON.stringify(scenarioRequest())!==JSON.stringify(scenarioSnapshot.request);for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits,...scenarioRows.querySelectorAll('select')])x.disabled=!ok||recipeBusy}
  function scenarioInit(){const d=scenarioDraft(),v=centerRead();if(!d||!v)return;scenarioBranch.replaceChildren(new Option('اختر الفرع',''),...v.branch_scope.filter(x=>uuid(x.branch_id)).map(x=>new Option(branchName(x.branch_id),x.branch_id)));scenarioStart.value=scenarioEnd.value='';scenarioUnits.value='';scenarioControls()}
  for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits])x.oninput=x.onchange=()=>{scenarioClear();scenarioControls()};
  const mapLabels={snapshot_missing:'لا توجد لقطة مرجعية',reference_stale:'مرجع المادة قديم أو مختلف',not_registered:'المادة غير مسجلة تشغيليًا',inactive:'المادة غير نشطة',base_unit_mismatch:'وحدة المخزون غير مطابقة',name_mismatch:'الاسم غير مطابق',conversion_review:'تحويلات الوحدات تحتاج مراجعة',reference_match_only:'مطابقة مرجعية فقط'};
@@ -5321,10 +5323,23 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
     row.append(create('h4','',title+' · '+l.material_code),create('p','','الاستهلاك النظري: '+l.theoretical_quantity+' '+l.unit),create('p','ff360-muted',mapLabels[l.mapping_status]));
     const choice=select('ff360RecipeScenarioReceipt'+scenarioReaders.length,'دليل استلام '+title);choice.append(new Option('لا يوجد اختيار',''),...l.candidates.map(z=>new Option(z.reference+' · '+z.received_on+' · '+z.amount_per_base_unit+' ر.ي/وحدة',z.receipt_id)));if(l.receipt_id&&l.candidates.some(z=>z.receipt_id===l.receipt_id))choice.value=l.receipt_id;
     const amount=create('p','ff360-muted',costLabels[l.cost_status]+' · '+(l.scenario_line_cost===null?'التكلفة غير متاحة':l.scenario_line_cost+' ر.ي'));amount.dataset.recipeScenarioCost='';
-    choice.onchange=()=>{scenarioStatus.textContent='تغير اختيار الدليل؛ أعد الاحتساب.';scenarioStatus.dataset.status='selection';for(const q of scenarioRows.querySelectorAll('[data-recipe-scenario-cost]'))q.textContent='التكلفة تحتاج إعادة احتساب';scenarioControls()};row.append(labeled('دليل الاستلام المتحقق',choice),amount);scenarioReaders.push(()=>choice.value?{material_code:l.material_code,receipt_id:choice.value}:null);scenarioRows.append(row);
+    choice.onchange=()=>{scenarioSnapshot=null;scenarioStamp=0;scenarioStatus.textContent='تغير اختيار الدليل؛ أعد الاحتساب.';scenarioStatus.dataset.status='selection';for(const q of scenarioRows.querySelectorAll('[data-recipe-scenario-cost]'))q.textContent='التكلفة تحتاج إعادة احتساب';scenarioControls()};row.append(labeled('دليل الاستلام المتحقق',choice),amount);scenarioReaders.push(()=>choice.value?{material_code:l.material_code,receipt_id:choice.value}:null);scenarioRows.append(row);
    }
-   scenarioStamp=Date.now();scenarioStatus.textContent=(r.scenario_total===null?'إجمالي التكلفة غير متاح؛ لا تُفترض قيمة صفرية.':'إجمالي تقدير السيناريو: '+r.scenario_total+' ر.ي')+(r.evidence_has_more?' · توجد نتائج أخرى خارج الصفحة؛ ضيق الفترة عند الحاجة.':'')+' · دون اعتماد أو ترحيل.';scenarioStatus.dataset.status='verified';
+   scenarioSnapshot={request:b,result:r};scenarioStamp=Date.now();scenarioStatus.textContent=(r.scenario_total===null?'إجمالي التكلفة غير متاح؛ لا تُفترض قيمة صفرية.':'إجمالي تقدير السيناريو: '+r.scenario_total+' ر.ي')+(r.evidence_has_more?' · توجد نتائج أخرى خارج الصفحة؛ ضيق الفترة عند الحاجة.':'')+' · دون اعتماد أو ترحيل.';scenarioStatus.dataset.status='verified';
   }catch{if(run.current()){scenarioClear('تعذر التحقق من الإصدار أو نطاق الدليل؛ أعد قراءة أحدث مسودة.');scenarioStatus.dataset.status='unavailable'}}finally{run.finish()}
+ }
+
+ async function exportScenario(format){
+  const snap=scenarioSnapshot,b=scenarioRequest();
+  if(!snap||!b||recipeBusy||Date.now()-scenarioStamp>60000||snap.result.evidence_has_more||JSON.stringify(b)!==JSON.stringify(snap.request))return;
+  const run=recipeRun(),valid=()=>run.current()&&scenarioSnapshot===snap&&Date.now()-scenarioStamp<=60000&&JSON.stringify(scenarioRequest())===JSON.stringify(b);
+  const unavailable=()=>{if(run.current()){scenarioClear('تغير مرجع السيناريو أو نطاقه؛ أعد الاحتساب قبل التصدير.');scenarioStatus.dataset.status='unavailable'}};
+  try{
+   const again=async()=>{const r=await recipeTransport(b,run);return valid()&&JSON.stringify(r)===JSON.stringify(snap.result)};
+   if(!await again()){unavailable();return}
+   const r=snap.result,rows=[['الصنف المرجعي','مسودة وإصدار','الفرع','فترة دليل الشراء','وحدات الناتج','المادة','إصدار المادة','الوحدة','الكمية النظرية','حالة المطابقة','معرف المادة التشغيلية','دليل الاستلام المختار','تكلفة وحدة الأساس','حالة التكلفة','تقدير السطر ر.ي','إجمالي السيناريو ر.ي'],...r.rows.map(l=>{const receipt=l.candidates.find(x=>x.receipt_id===l.receipt_id);return [r.sku,r.draft_id+' / '+r.revision,r.branch_id,r.start+' — '+r.end,r.scenario_units,l.material_code,l.material_version,l.unit,l.theoretical_quantity,mapLabels[l.mapping_status],l.operating_material_id||'غير متاح',l.receipt_id?(l.receipt_id+(receipt?' / '+receipt.reference+' / '+receipt.received_on:'')):'غير مختار',receipt?.amount_per_base_unit??'غير متاح',costLabels[l.cost_status],l.scenario_line_cost??'غير متاح',r.scenario_total??'غير متاح']})];
+   if(!await downloadF8Evidence(format,rows,'سيناريو استهلاك نظري — مسودة غير معتمدة — لا تقييم أو ترحيل','FF360-recipe-scenario-'+b.draft_id+'-'+b.end,valid,again)){unavailable();return}
+  }catch{unavailable()}finally{run.finish()}
  }
 
  const recipeAllowed=()=>alive()&&data?.role==='manager'&&module==='inventory'&&!($x('ffx-branch')?.value||'');
@@ -5369,8 +5384,8 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   }catch{if(run.current())recipeSay(hash&&b?'تعذر تأكيد الطلب '+b.request_id+'؛ أعد المحاولة بنفس البيانات أو اقرأ أحدث إصدار.':'تعذر التحقق من المدخلات أو علامة الاسترجاع.','uncertain')}finally{run.finish()}
  }
 
- let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0;
- function costClear(msg='',state=''){costRows.replaceChildren();costStamp=0;costStatus.textContent=msg;if(state)costStatus.dataset.status=state;else delete costStatus.dataset.status}
+ let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;
+ function costClear(msg='',state=''){costRows.replaceChildren();costStamp=0;costSnapshot=null;costStatus.textContent=msg;if(state)costStatus.dataset.status=state;else delete costStatus.dataset.status}
  function costRequest(){const c=ctx();if(!c||module!=='inventory')return null;const b={action:'f8_cost_evidence',branch_id:c.branch_id,start:costStart.value,end:costEnd.value};return costContract.validF8CostRequest(b)?b:null}
  costStart.oninput=costStart.onchange=costEnd.oninput=costEnd.onchange=()=>{costClear();controls()};
  const ctx=()=>{const v=centerRead(),selected=branch.value,scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(selected)&&v.branch_scope.some(x=>x.branch_id===selected)&&(!scope||scope===selected)?{branch_id:selected,business_date:v.business_day}:null;};
@@ -5439,6 +5454,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=60000,mem=c&&ff360F8Pending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null&&targets.includes(marker.target);
   branch.disabled=busy||!centerRead()||!!($x('ffx-branch')?.value);
   costStart.disabled=costEnd.disabled=!c||busy;costButton.disabled=!c||busy||!costRequest();
+  for(const x of costExports)x.disabled=!c||busy||!costSnapshot||Date.now()-costStamp>60000||costSnapshot.result.has_more||!costSnapshot.result.rows.length||JSON.stringify(costRequest())!==JSON.stringify(costSnapshot.request);
   refresh.disabled=!c||busy;recover.disabled=!c||busy||!marker||storageBlocked;
   retry.disabled=!c||busy||!marker||!retryAllowed||!mem||storageBlocked;
   action.disabled=!c||busy||!fresh||!workspace?.gate_enabled||!!marker&&!reentry||storageBlocked;
@@ -5462,13 +5478,40 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
    else{summary.textContent=(module==='accounting'?'حسابات '+workspace.accounts.length+' · قيود '+workspace.journals.length+' · مطابقة '+workspace.matches.length:'مواد '+workspace.materials.length+' · مستودعات '+workspace.warehouses.length+' · بنود شراء '+workspace.purchase_lines.length)+' — آخر 100 سجل لكل قائمة.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed&&targets.includes(marker.target)){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
   }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
  }
+ const f8CostStates={verified_posted:'مطابق ومرحّل',matched_unposted:'مطابق غير مرحّل',unmatched:'غير مطابق',reversed:'قيد معكوس',review_required:'يتطلب مراجعة'};
+ // Shared evidence export: only the exact already-authorized source rows,
+ // with explicit revalidation by each caller before and after PDF rendering.
+ async function downloadF8Evidence(format,rows,title,filename,valid,recheck){
+  if(!['csv','xlsx','pdf'].includes(format)||!valid()||rows.length<2)return false;
+  let blob;
+  if(format==='pdf'){
+   blob=await window.ff360ReportPDF?.(rows,title,valid);
+   if(!valid()||!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<500||await blob.slice(0,4).text()!=='%PDF'||!await recheck())return false;
+  }else if(format==='xlsx')blob=window.ff360ReportWorkbook?.(rows);
+  else blob=new Blob(['\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  if(!valid()||!(blob instanceof Blob)||!blob.size)return false;
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=filename+'.'+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;
+ }
+ async function exportCosts(format){
+  loadScope();const c=ctx(),b=costRequest(),snap=costSnapshot;
+  if(!c||!b||!snap||busy||Date.now()-costStamp>60000||snap.result.has_more||!snap.result.gate_enabled||!snap.result.rows.length||JSON.stringify(b)!==JSON.stringify(snap.request))return;
+  const run=begin(c),valid=()=>run.current()&&costSnapshot===snap&&Date.now()-costStamp<=60000&&JSON.stringify(costRequest())===JSON.stringify(b);
+  const unavailable=()=>{if(run.current())costClear('تغير دليل التكلفة أو نطاقه؛ أعد القراءة قبل التصدير.','unavailable')};
+  try{
+   const again=async()=>{const r=await transport(b,run.current,run.connection);return valid()&&JSON.stringify(r)===JSON.stringify(snap.result)};
+   if(!await again()){unavailable();return}
+   const r=snap.result,rows=[['الفرع — دليل استلام F8','الفترة بتوقيت صنعاء','معرف الاستلام','المادة','المورد','المستودع','مرجع الاستلام','يوم الاستلام','وحدة الأساس','الكمية','حالة الدليل','المبلغ المطابق ر.ي','لكل وحدة أساس ر.ي','المطابقة','القيد','الحركة المخزنية'],...r.rows.map(x=>[r.branch_id,r.start+' — '+r.end,x.receipt_id,x.material_id,x.supplier_id,x.warehouse_id,x.reference,x.received_on,x.base_unit,x.quantity,f8CostStates[x.status],x.matched_amount??'غير متاح',x.amount_per_base_unit??'غير متاح',x.match_id??'غير متاح',x.journal_id??'غير متاح',x.stock_movement_id])];
+   if(!await downloadF8Evidence(format,rows,'أدلة تكلفة الشراء — قراءة تطويرية — لا تقييم مخزون أو ترحيل','FF360-purchase-evidence-'+b.branch_id+'-'+b.start+'-'+b.end,valid,again)){unavailable();return}
+  }catch{unavailable()}finally{run.finish()}
+ }
+
  async function readCosts(){
   loadScope();const c=ctx(),b=costRequest();if(!c||!b||busy)return;costClear('جاري التحقق من أدلة الشراء…','loading');const run=begin(c);
   try{const r=await transport(b,run.current,run.connection);if(!run.current()||JSON.stringify(costRequest())!==JSON.stringify(b))throw Error('scope');
    if(!r.gate_enabled){costClear('البوابات مغلقة؛ لا تتاح أدلة التكلفة.','closed');return}
-   const states={verified_posted:'مطابق ومرحّل',matched_unposted:'مطابق غير مرحّل',unmatched:'غير مطابق',reversed:'قيد معكوس',review_required:'يتطلب مراجعة'};
+   const states=f8CostStates;
    for(const x of r.rows){const card=create('div','ff360-module');card.dataset.f8CostReceipt=x.receipt_id;const mat=workspace?.materials?.find(m=>m.id===x.material_id);card.append(create('strong','',x.reference+' · '+(mat?mat.code+' · '+mat.name:short(x.material_id))),create('p','ff360-muted',x.received_on+' · '+states[x.status]+' · الكمية '+x.quantity+' '+x.base_unit));if(x.status==='verified_posted')card.append(create('p','','المبلغ المطابق: '+x.matched_amount+' ر.ي · لكل '+x.base_unit+': '+x.amount_per_base_unit+' ر.ي'));else card.append(create('p','ff360-muted','التكلفة غير متاحة من دليل مرحّل صالح؛ لا تُفترض قيمة صفرية.'));costRows.append(card)}
-   costStamp=Date.now();costStatus.textContent=r.rows.length?'تم التحقق من '+r.rows.length+' سجلًا'+(r.has_more?' — توجد نتائج إضافية؛ ضيّق الفترة.':''):'لا توجد سجلات استلام في الفترة المحددة.';costStatus.dataset.status='verified';
+   costSnapshot={request:b,result:r};costStamp=Date.now();costStatus.textContent=r.rows.length?'تم التحقق من '+r.rows.length+' سجلًا'+(r.has_more?' — توجد نتائج إضافية؛ ضيّق الفترة.':''):'لا توجد سجلات استلام في الفترة المحددة.';costStatus.dataset.status='verified';
   }catch{if(run.current())costClear('تعذر التحقق من أدلة التكلفة.','unavailable')}finally{run.finish()}
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا تفعيل تجاري. حدّث البيانات قبل العملية التالية.','saved');}
