@@ -2054,6 +2054,19 @@ function validDriverCustodyReviewResult(r,b){
   const alive=()=>current()&&section.isConnected&&section.getClientRects().length>0;
   const key='ff360-custody-pending-v1:'+owner+':'+b.branch_id+':'+b.driver_id+':'+b.day+':'+z.id;
   const marker=()=>{const raw=sessionStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);if(!exact(p,['request_id','digest'])||!uuid(p.request_id)||typeof p.digest!=='string'||!/^[0-9a-f]{64}$/.test(p.digest))throw Error('marker');return p};
+  const digestPayload=async payload=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)))),x=>x.toString(16).padStart(2,'0')).join('');
+  // The existing v1 marker hashes the exact submitted JSON. PostgreSQL numeric
+  // text may normalize trailing zeroes; try only the equivalent permitted forms.
+  const amountForms=value=>{const [a,b='']=value.split('.'),c=b.padEnd(2,'0');const forms=[a+'.'+c];if(c[1]==='0')forms.push(a+'.'+c[0]);if(c==='00')forms.push(a);return forms;};
+  async function matchesPending(record,pending){
+   if(record.request_id!==pending.request_id)return false;
+   for(const declared_cash of amountForms(record.declared_cash))for(const counted_cash of amountForms(record.counted_cash)){
+    const payload={action:'driver_custody_draft_save',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,request_id:record.request_id,settlement_id:z.id,shift_id:record.shift_id,desk_code:record.desk_code,declared_cash,counted_cash,evidence_ref:record.evidence_ref,previous_id:record.previous_id};
+    if(!custodyContract.validDriverCustodyRequest(payload))return false;
+    if(await digestPayload(payload)===pending.digest)return true;
+   }
+   return false;
+  }
   const message=(t,state)=>{say.textContent=t;say.dataset.status=state};
   const controls=()=>{for(const x of [shift,declared,counted,evidence,previous,confirm,refresh])x.disabled=busy;save.disabled=busy||!shifts.length||!reviewReady;button.disabled=busy};
   async function call(payload){
@@ -2065,7 +2078,7 @@ function validDriverCustodyReviewResult(r,b){
    try{const pending=marker(),q={action:'driver_custody_draft_review',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,settlement_id:z.id,request_id:null};
     const latest=await call(q);if(!custodyContract.validDriverCustodyReviewResult(latest,q))throw Error('review');
     let recovered=null;
-    if(pending){const rq={...q,request_id:pending.request_id},v=await call(rq);if(!custodyContract.validDriverCustodyReviewResult(v,rq)||v.latest_id!==latest.latest_id||v.latest_revision!==latest.latest_revision)throw Error('review conflict');if(v.record){recovered=v.record;sessionStorage.removeItem(key);}}
+    if(pending){const rq={...q,request_id:pending.request_id},v=await call(rq);if(!custodyContract.validDriverCustodyReviewResult(v,rq)||v.latest_id!==latest.latest_id||v.latest_revision!==latest.latest_revision)throw Error('review conflict');if(v.record){if(!await matchesPending(v.record,pending)||!alive())throw Error('recovery identity');const still=marker();if(!still||still.request_id!==pending.request_id||still.digest!==pending.digest)throw Error('marker changed');recovered=v.record;sessionStorage.removeItem(key);}}
     previous.value=latest.latest_id||'';if(latest.record&&(!pending||recovered)){declared.value=latest.record.declared_cash;counted.value=latest.record.counted_cash;evidence.value=latest.record.evidence_ref;confirm.checked=false;}
     reviewReady=true;
     if(recovered)message('تم استرجاع الطلب المحفوظ '+recovered.id+' · الإصدار '+recovered.revision+' · الفرق '+recovered.difference+' ر.ي. لا تسليم مؤكد.','saved');
@@ -2082,7 +2095,7 @@ function validDriverCustodyReviewResult(r,b){
    try{
     prior=marker();payload={action:'driver_custody_draft_save',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,request_id:prior?.request_id||crypto.randomUUID(),settlement_id:z.id,shift_id:selected.id,desk_code:selected.desk_code,declared_cash:declared.value,counted_cash:counted.value,evidence_ref:evidence.value,previous_id:previous.value||null};
     if(!custodyContract.validDriverCustodyRequest(payload))throw Error('input');
-    digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)))),x=>x.toString(16).padStart(2,'0')).join('');
+    digest=await digestPayload(payload);
     if(!alive())return;if(prior&&prior.digest!==digest){message('الطلب السابق معلق؛ يجب إدخال نفس بياناته، لا إنشاء طلب جديد.','uncertain');return}
     sessionStorage.setItem(key,JSON.stringify({request_id:payload.request_id,digest}));message('جارٍ التحقق من الطلب '+payload.request_id,'loading');
     const v=await call(payload);if(!custodyContract.validDriverCustodyResult(v,payload)||v.cashier_id!==selected.cashier_id)throw Error('result');
