@@ -95,7 +95,7 @@ with sync_playwright() as pw:
  print('PASS F11 legacy null/zero distinction, delayed filter response and revalidated CSV denial',flush=True)
  page.evaluate("""()=>{
  const prior=rpc;
- window.a10Revoked=false;window.a10Escalated=false;window.a10DetailsChanged=false;window.a10Presets=[];window.a10Shared=[];
+ window.a10Revoked=false;window.a10Escalated=false;window.a10DetailsChanged=false;window.a10SourceDrift='';window.a10Presets=[];window.a10Shared=[];
  Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
  Object.defineProperty(navigator,'share',{configurable:true,value:async payload=>{const f=payload.files[0];window.a10Shared.push({name:f.name,type:f.type,header:await f.slice(0,4).text()})}});
  window.__a09Content=[{content_key:'reports.section.items',body:'أصناف مخصصة اختباريًا'},{content_key:'reports.section.finance',body:'ملخص مخصص'},{content_key:'reports.pdf_title',body:'عنوان PDF مخصص'},{content_key:'reports.pdf_note',body:'ملاحظة PDF مخصصة'}];
@@ -108,12 +108,13 @@ with sync_playwright() as pw:
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
  filters:{branch:args.p_branch,driver:args.p_driver},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
- totals:{orders:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
+ totals:{orders:window.a10SourceDrift==='totals'?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
  finance_evidence:money?{confirmed_received:1400,fee_collection_confirmed:250,draft_received:2200,confirmed_difference:100,closed_statements:1,fees_need_review:0}:undefined,
- items:[{item_name:'=HYPERLINK("bad")',quantity:2,revenue:money?1000:undefined}],
- offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:2,registered_value:money?1000:undefined}],
+ items:[{item_name:'=HYPERLINK("bad")',quantity:window.a10SourceDrift==='items'?3:2,revenue:money?1000:undefined}],
+ branch_rows:[{branch_name:'القاهرة',orders:window.a10SourceDrift==='branch_rows'?4:3,delivered:2,cancelled:1,net:money?4000:undefined}],
+ offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
- cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:[{work_day:args.p_from,orders:3,net:money?4000:undefined}],comparison:{today:{orders:3,delivered:2,net:money?4000:undefined}},
+ cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],comparison:{today:{orders:3,delivered:2,net:money?4000:undefined}},
  reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
  }
  if(name==='ff_report_preset_list')return window.a10Presets;
@@ -234,6 +235,18 @@ with sync_playwright() as pw:
  page.locator('#ff76Run').click()
  page.locator('#ff76Body [data-report-section=items]').wait_for()
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
+
+ # A stable access key does not establish that the exported report values are current.
+ for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV')]:
+  downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
+  page.evaluate("source=>window.a10SourceDrift=source",source)
+  page.locator('#'+button).click()
+  page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''")
+  assert not downloads and page.locator('#ff76Excel').is_disabled() and page.locator('#ff76PdfDialog').is_hidden()
+  page.remove_listener('download',listener)
+  page.evaluate("window.a10SourceDrift=''")
+  page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ print('PASS F11 changed item, aggregate, branch, offer and trend evidence blocks stale CSV/XLSX/PDF without role change',flush=True)
 
  page.evaluate("window.a10Revoked=true")
  page.locator('#ff76CSV').click()

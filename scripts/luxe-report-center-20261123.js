@@ -353,9 +353,11 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
  // A branch/role hash alone cannot detect row ownership or note changes.
  // Reject a stale file if any identity-bearing/private detail changed. Timers
  // remain an explicitly dated snapshot; time-only changes don't invalidate it.
- const details=['customers','cancellations','free_delivery_orders','fastest','late_orders','invoice_review','low_ratings','internal_low_ratings','driver_feedback','cashier_coordination','complaints','grievances','staff_grievances','approval','settlements','finance_evidence','drivers','service_staff','internal_driver_ratings','attendance'];
+ // Revalidate all rendered source groups, not only private row ownership.
+ // Aggregate changes (including changed threshold counts) require a new report.
+ const details=['from','to','scope','filters','partial_order_filter','totals','days','branch_rows','items','areas','offer_performance','hourly','comparison','phase_times','delay_bands','dispatch','dispatch_by_driver','assignment_review','additions','reservation_summary','customers','cancellations','free_delivery_orders','fastest','late_orders','invoice_review','low_ratings','internal_low_ratings','driver_feedback','cashier_coordination','complaints','grievances','staff_grievances','approval','settlements','finance_evidence','drivers','service_staff','internal_driver_ratings','attendance'];
  const canonical=(v)=>Array.isArray(v)?v.map(canonical).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>k!=='delivery_minutes'&&!(v.open_session&&(k==='last_checkout'||k==='work_hours'))).sort().map(k=>[k,canonical(v[k])])):v;
- if(details.some(k=>JSON.stringify(canonical(prior[k]))!==JSON.stringify(canonical(check[k])))){clear();throw Error('تغيرت تفاصيل التقرير؛ أعد إعداده قبل التصدير أو المشاركة')}
+ if(details.some(k=>JSON.stringify(canonical(prior[k]))!==JSON.stringify(canonical(check[k])))){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
  return true}
  function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير')}
 async function producePDF(){if(pdf)return pdf;if(pdfPromise)return pdfPromise;if(!result||!me()||!identity.startsWith(me()+':')||!selected().length)throw Error('أعد التقرير وحدد أقسامه');
