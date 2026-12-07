@@ -4838,6 +4838,7 @@ function paintCenter(){
  home.querySelector('#ff360ManagerLinked')?.ff360LinkedScopeReset?.();
  home.querySelector('#ff360FinancialWorkspace')?.ff360FinancialScopeReset?.();
  home.querySelector('#ff360F8Workspace')?.ff360F8ScopeReset?.();
+ home.querySelector('#ff360HrDayWorkspace')?.ff360HrScopeReset?.();
  paintCenterSearch(v);
 }
 
@@ -5499,6 +5500,88 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  panel.append(create('h2','',''+(module==='accounting'?'القيود والتسويات':'المخزون والمشتريات')+' — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا فتح للبوابات أو اعتماد أرصدة افتتاحية أو تشغيل تجاري من هنا.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status);if(module==='inventory')panel.append(costBox,recipeBox);body.append(panel);loadScope();recipeScopeReset();
 }
 
+
+// F9 D43: current scoped evidence review, not approved attendance or payroll.
+function appendManagerHrDayWorkspace(body){
+ const contract=(()=>{const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const code=v=>typeof v==='string'&&/^FF-EMP-[0-9]{4}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v&&v>='2020-01-01';
+const txt=(v,min,max)=>typeof v==='string'&&v.length>=min&&v.length<=max&&v===v.trim()&&!/[\x00-\x1f\x7f]/.test(v);
+const status=v=>['present','absence_review','leave_review','rest_day_review'].includes(v);
+const flags=['attendance_approved','leave_approved','payroll_approved','financial_posting','commercial_activation'];
+function validHrDayRequest(b){
+ if(!exact(b,['action','branch_id','day','command','payload'])||b.action!=='hr_day_review'||!uuid(b.branch_id)||!day(b.day))return false;
+ const p=b.payload;
+ if(b.command==='workspace')return exact(p,[]);
+ if(b.command==='read')return exact(p,['employee_code'])&&code(p.employee_code);
+ if(b.command==='lookup')return exact(p,['employee_code','request_id'])&&code(p.employee_code)&&uuid(p.request_id);
+ return b.command==='save'&&exact(p,['employee_code','request_id','day_status','evidence_ref','approval_ref','supersedes'])&&code(p.employee_code)&&uuid(p.request_id)&&status(p.day_status)&&txt(p.evidence_ref,5,300)&&txt(p.approval_ref,5,300)&&(p.supersedes===null||uuid(p.supersedes));
+}
+function validHrDayResult(r,b){
+ if(!validHrDayRequest(b)||!exact(r,['mode','branch_id','day','business_day','command','employee_code','request_id','roster','latest_id','record','cross_scope_review_required','recovered',...flags])||r.mode!=='development_hr_day_review_only'||r.branch_id!==b.branch_id||r.day!==b.day||r.command!==b.command||!day(r.business_day)||r.day>r.business_day||flags.some(k=>r[k]!==false)||typeof r.cross_scope_review_required!=='boolean'||typeof r.recovered!=='boolean'||!Array.isArray(r.roster)||r.roster.length>500||!(r.latest_id===null||uuid(r.latest_id)))return false;
+ const p=b.payload;
+ if(r.employee_code!==(p.employee_code??null)||r.request_id!==(p.request_id??null)||b.command!=='save'&&r.recovered)return false;
+ if(b.command==='workspace')return r.latest_id===null&&r.record===null&&!r.cross_scope_review_required&&new Set(r.roster.map(x=>x.employee_code)).size===r.roster.length&&r.roster.every(x=>exact(x,['employee_code','name','role','current_id','current_status','cross_scope_review_required'])&&code(x.employee_code)&&txt(x.name,1,200)&&txt(x.role,1,100)&&x.role!=='driver'&&typeof x.cross_scope_review_required==='boolean'&&(x.current_id===null?x.current_status===null:uuid(x.current_id)&&status(x.current_status)));
+ if(r.roster.length)return false;
+ const d=r.record;
+ if(d===null)return b.command==='lookup'||b.command==='read'&&r.latest_id===null;
+ if(!exact(d,['id','request_id','employee_code','branch_id','work_day','day_status','evidence_ref','approval_ref','supersedes'])||!uuid(d.id)||!uuid(d.request_id)||d.employee_code!==p.employee_code||d.branch_id!==b.branch_id||d.work_day!==b.day||!status(d.day_status)||!txt(d.evidence_ref,5,300)||!txt(d.approval_ref,5,300)||!(d.supersedes===null||uuid(d.supersedes))||r.latest_id===null)return false;
+ if(b.command==='read')return d.id===r.latest_id;
+ if(d.request_id!==p.request_id)return false;
+ if(b.command==='lookup')return true;
+ return ['day_status','evidence_ref','approval_ref','supersedes'].every(k=>d[k]===p[k])&&(r.recovered||d.id===r.latest_id);
+}
+
+ return {validHrDayRequest,validHrDayResult};})();
+ const panel=create('section','ff360-module');panel.id='ff360HrDayWorkspace';panel.hidden=true;panel.classList.add('hidden');panel.style.overflowWrap='anywhere';
+ const owner=actor,connection=client;
+ const active=()=>panel.isConnected&&identity()===owner&&actor===owner&&client===connection&&data?.role==='manager'&&view==='module'&&currentModule==='human_resources'&&!home.hidden;
+ const field=(id,t,tag='input',type='text')=>{const x=create(tag,'');x.id=id;if(tag==='input'){x.type=type;x.autocomplete='off'}x.setAttribute('aria-label',t);x.style.cssText='width:100%;max-width:100%;min-width:0;box-sizing:border-box';return x};
+ const label=(t,x)=>{const e=create('label','',t);e.style.display='block';e.append(x);return e};
+ const branch=field('ff360HrBranch','الفرع','select'),day=field('ff360HrDay','اليوم التشغيلي','input','date'),emp=field('ff360HrEmployee','الموظف المتحقق','select'),state=field('ff360HrState','حالة المراجعة','select'),evidence=field('ff360HrEvidence','مرجع دليل اليوم'),approval=field('ff360HrApproval','مرجع تفويض المراجعة'),confirm=field('ff360HrConfirm','تأكيد المراجعة التطويرية','input','checkbox');confirm.style.width='auto';evidence.maxLength=approval.maxLength=300;
+ const status=create('p','ff360-muted');status.id='ff360HrStatus';status.setAttribute('role','status');const proof=create('p','ff360-muted');proof.id='ff360HrProof';
+ const button=(id,t,fn)=>{const x=btn(t,fn);x.id=id;return x};
+ const load=button('ff360HrLoad','قراءة الموظفين المؤهلين',()=>void loadRoster()),read=button('ff360HrRead','قراءة آخر مراجعة لهذا اليوم',()=>void loadDay()),save=button('ff360HrSave','حفظ المراجعة التطويرية / التصحيح',()=>void saveDay(false)),recover=button('ff360HrRecover','التحقق من نتيجة الطلب السابق',()=>void recoverDay()),retry=button('ff360HrRetry','إعادة الطلب نفسه دون تغيير',()=>void saveDay(true));
+ const labels={present:'حضور بالمراجعة',absence_review:'غياب قيد المراجعة',leave_review:'إجازة قيد المراجعة',rest_day_review:'راحة قيد المراجعة'};
+ state.append(new Option('اختر الحالة',''),...Object.entries(labels).map(([k,v])=>new Option(v,k)));
+ const form=create('div','');form.id='ff360HrDayForm';form.hidden=true;form.classList.add('hidden');form.append(proof,label('حالة المراجعة',state),label('مرجع دليل اليوم',evidence),label('مرجع تفويض المراجعة',approval),label('أؤكد تسجيل مراجعة تطويرية فقط.',confirm),save,recover,retry);
+ panel.append(create('h2','','مراجعة حضور الموظفين والأيام'),create('p','ff360-muted','المدير فقط. التوزيع الوظيفي الحالي لا يثبت التعيين التاريخي. لا اعتماد حضور أو إجازة أو راتب أو خصم أو صرف؛ جلسات الموصلين في مسارها القائم.'),label('الفرع',branch),label('اليوم التشغيلي',day),load,label('الموظف',emp),read,form,status);body.append(panel);
+ let epoch=0,busy=false,scopeKey='',allowed=[],roster=[],current=null,stamp=0,retryAllowed=false;
+ const say=(t,s)=>{status.textContent=t;status.dataset.status=s};
+ const key=()=>['ff360-hr-day-pending-v1',owner,branch.value,day.value,emp.value].join(':');
+ function marker(){const raw=sessionStorage.getItem(key());if(raw===null)return null;const q=JSON.parse(raw);if(!q||Object.keys(q).length!==2||typeof q.request_id!=='string'||!/^[0-9a-f-]{36}$/.test(q.request_id)||typeof q.digest!=='string'||!/^[a-f0-9]{64}$/.test(q.digest))throw Error('marker');return q}
+ const base=(command,payload)=>({action:'hr_day_review',branch_id:branch.value,day:day.value,command,payload});
+ function validScope(){const v=centerRead();return active()&&v&&allowed.includes(branch.value)&&branch.value&&dayKey(day.value)&&day.value<=v.business_day&&v.branch_scope.some(x=>x.branch_id===branch.value)}
+ function clearDay(){current=null;stamp=0;retryAllowed=false;state.value=evidence.value=approval.value='';confirm.checked=false;proof.textContent='';form.hidden=true;form.classList.add('hidden')}
+ function clearRoster(){roster=[];emp.replaceChildren(new Option('اختر الموظف',''));clearDay()}
+ function controls(){const ok=!!validScope(),chosen=ok&&roster.some(x=>x.employee_code===emp.value);let pending=null,blocked=false;if(chosen)try{pending=marker()}catch{blocked=true}
+  branch.disabled=busy||allowed.length===1;day.disabled=busy;load.disabled=!ok||busy;emp.disabled=busy||!roster.length;read.disabled=!chosen||busy;
+  const editable=chosen&&!!current&&!current.cross_scope_review_required&&!busy&&Date.now()-stamp<=300000&&!blocked;
+  for(const x of [state,evidence,approval,confirm])x.disabled=!editable;
+  save.disabled=!editable||!!pending||!confirm.checked;recover.disabled=!chosen||busy||!pending||blocked;retry.disabled=!editable||!pending||!retryAllowed||!confirm.checked;
+ }
+ function refreshScope(){const v=centerRead(),ok=active()&&!!v,sc=$x('ffx-branch')?.value||null,ids=ok?v.branch_scope.map(x=>x.branch_id).filter(x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)):[],k=JSON.stringify([ok,sc,ids,v?.business_day]);if(k!==scopeKey){scopeKey=k;epoch++;busy=false;allowed=ids;clearRoster();branch.replaceChildren(new Option('اختر الفرع',''),...ids.map(x=>new Option(branchName(x),x)));branch.value=sc&&ids.includes(sc)?sc:ids.length===1?ids[0]:'';day.max=ok?v.business_day:'';day.value=ok?v.business_day:'';say('حدد الفرع واليوم واقرأ الموظفين المؤهلين.','scope')}panel.hidden=!ok;panel.classList.toggle('hidden',!ok);controls()}
+ panel.ff360HrScopeReset=refreshScope;
+ branch.onchange=day.onchange=()=>{epoch++;busy=false;clearRoster();say('اقرأ كشف الموظفين للنطاق الجديد.','scope');controls()};emp.onchange=()=>{epoch++;busy=false;clearDay();say('اقرأ آخر مراجعة قبل الحفظ.','select');controls()};for(const x of [state,evidence,approval])x.oninput=x.onchange=()=>{confirm.checked=false;controls()};confirm.onchange=controls;
+ function run(){const ticket=++epoch,k=scopeKey,ctx=[branch.value,day.value,emp.value];busy=true;controls();return {valid:()=>active()&&!!validScope()&&epoch===ticket&&scopeKey===k&&ctx.every((x,i)=>x===[branch.value,day.value,emp.value][i]),finish:()=>{if(active()&&epoch===ticket){busy=false;controls()}}}}
+ async function transport(b,op){if(!op.valid()||!contract.validHrDayRequest(b))throw Error('request');const a=await connection.auth.getSession(),token=a.data?.session?.access_token;if(!op.valid()||a.error||!token)throw Error('session');const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});const v=await response.json(),again=await connection.auth.getSession();if(!op.valid()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!contract.validHrDayResult(v.result,b))throw Error('unverified');return v.result}
+ async function loadRoster(){if(!validScope()||busy)return;clearRoster();const op=run();say('جارٍ قراءة النطاق…','loading');try{const v=await transport(base('workspace',{}),op);if(!op.valid())return;roster=v.roster;emp.append(...roster.map(x=>new Option(x.name+' · '+x.employee_code+' · '+(x.cross_scope_review_required?'تعارض نطاق':x.current_status?labels[x.current_status]:'غير مراجع'),x.employee_code)));say(roster.length?'اختر الموظف واقرأ مراجعته.':'لا موظفين مؤهلين في هذا النطاق.','list')}catch{if(op.valid())say('تعذر التحقق من كشف الموظفين.','unavailable')}finally{op.finish()}}
+ function show(v,fill){current=v;stamp=Date.now();retryAllowed=false;form.hidden=false;form.classList.remove('hidden');proof.textContent=v.cross_scope_review_required?'تعارض مع مراجعة من نطاق آخر؛ لا حفظ.':v.latest_id?'آخر مراجعة '+v.latest_id+' · '+(v.record?labels[v.record.day_status]:'اقرأ أحدث حالة'):'لا توجد مراجعة محفوظة؛ لا تفترض حالة غياب أو حضور.';if(fill){state.value=v.record?.day_status||'';evidence.value=v.record?.evidence_ref||'';approval.value=v.record?.approval_ref||''}confirm.checked=false}
+ async function loadDay(){if(!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;clearDay();const op=run();say('جارٍ قراءة آخر مراجعة…','loading');try{const v=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;const pending=marker();show(v,!pending);say(pending?'طلب غير مؤكد؛ تحقق من نتيجته أولًا.':v.cross_scope_review_required?'تعارض النطاق يمنع الحفظ.':'أدخل دليلًا صريحًا ومرجع التفويض.','ready')}catch{if(op.valid()){clearDay();say('تعذر التحقق من المراجعة أو علامة الاسترجاع.','unavailable')}}finally{op.finish()}}
+ const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)))),x=>x.toString(16).padStart(2,'0')).join('');
+ async function saveDay(isRetry){if(busy||!current||current.cross_scope_review_required||!validScope()||!confirm.checked||Date.now()-stamp>300000||isRetry&&!retryAllowed)return;const op=run();let b,hash;
+  try{const prior=marker();if(!!prior!==isRetry)throw Error('pending');b=base('save',{employee_code:emp.value,request_id:prior?.request_id||crypto.randomUUID(),day_status:state.value,evidence_ref:evidence.value,approval_ref:approval.value,supersedes:current.latest_id});if(!contract.validHrDayRequest(b)){say('تحقق من الحالة ومراجع الإثبات والتفويض.','invalid');return}hash=await digest(b);if(!op.valid())return;if(prior&&prior.digest!==hash){say('الطلب السابق معلق؛ لا يمكن تغيير بياناته.','uncertain');return}
+   sessionStorage.setItem(key(),JSON.stringify({request_id:b.payload.request_id,digest:hash}));say('جارٍ حفظ المراجعة التطويرية…','loading');const v=await transport(b,op);if(!op.valid())return;sessionStorage.removeItem(key());show(v,true);current=null;say('تم حفظ المراجعة '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved');
+  }catch{if(op.valid())say(hash&&b?'لم تتأكد نتيجة الطلب '+b.payload.request_id+'؛ تحقق قبل إعادة الحفظ.':'تعذر التحقق من المدخلات أو علامة الاسترجاع.','uncertain')}finally{op.finish()}
+ }
+ async function recoverDay(){if(busy||!validScope())return;const op=run();try{const pending=marker();if(!pending)throw Error('marker');const q=base('lookup',{employee_code:emp.value,request_id:pending.request_id}),v=await transport(q,op);if(!op.valid())return;
+  if(v.record){const replay=base('save',{employee_code:emp.value,request_id:v.record.request_id,day_status:v.record.day_status,evidence_ref:v.record.evidence_ref,approval_ref:v.record.approval_ref,supersedes:v.record.supersedes});if(await digest(replay)!==pending.digest||!op.valid())throw Error('identity');sessionStorage.removeItem(key());show(v,true);current=null;say('تم استرجاع الطلب '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved')}
+  else{const now=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;current=now;stamp=Date.now();retryAllowed=!now.cross_scope_review_required;confirm.checked=false;say('لم يُعثر على الطلب؛ أعد نفس بياناته ومعرّفه فقط.','retry')}
+ }catch{if(op.valid())say('تعذر التحقق من الطلب السابق؛ لم يُنشأ طلب جديد.','uncertain')}finally{op.finish()}}
+ refreshScope();
+}
+
 function appendManagerFinancialWorkspace(body){
 const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
@@ -5980,6 +6063,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   };
   panel.append(title,info,load,add,chooser,status,form);body.append(panel);
  }
+ if(m[0]==='human_resources')appendManagerHrDayWorkspace(body);
  if(m[0]==='accounting'||m[0]==='inventory'){
   appendManagerF8Workspace(body);
   const domain=m[0]==='accounting'?'gl':'warehouse',panel=create('section','ff360-module');panel.dataset.ff360StructuralPreview=domain;
