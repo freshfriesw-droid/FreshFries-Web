@@ -122,11 +122,20 @@ with sync_playwright() as pw:
    items[1].update(done=12,total=78,weight=2)
    def score(rows):
     t=sum(x['weight'] for x in rows);e=sum(x['weight']*x['done']/x['total'] for x in rows);return dict(total=t,earned=round(e,6),percent=round(100*e/t,2) if t else 0)
-   p0['metrics']['functional_v2']=dict(schema_version=2,source_record=194,mode='weighted_evidence_coverage_not_launch_or_effort',parent_count=44,items=items,weights={'1':'QA 1','2':'QA 2','3':'QA 3'},method='QA method',limitations='QA limits',overall=score(items),dimensions={d:score([x for x in items if x['dimension']==d]) for d in dims},phases={f'F{i}':score([x for x in items if x['phase']==f'F{i}']) for i in range(13)})
+   p0['metrics']['functional_v2']=dict(at=p0['observed_at'],schema_version=2,source_record=194,mode='weighted_evidence_coverage_not_launch_or_effort',parent_count=44,items=items,weights={'1':'QA 1','2':'QA 2','3':'QA 3'},method='QA method',limitations='QA limits',overall=score(items),dimensions={d:score([x for x in items if x['dimension']==d]) for d in dims},phases={f'F{i}':score([x for x in items if x['phase']==f'F{i}']) for i in range(13)})
    return a
   wf=weighted_fixture();setval(wf);weighted=progress.locator('[data-ff360-functional-progress]');ck(f'{w} weighted evidence score, all parents and independent field metric',weighted.count()==1 and weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-metric=field]').count()==1 and overall.inner_text()=='2.3% · 1 / 44')
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['overall']['percent']=99;setval(bad);ck(f'{w} fabricated weighted score withheld, V1 remains',weighted.count()==0 and overall.count()==1)
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['items'][1]['parent']='F99.99';setval(bad);ck(f'{w} orphan weighted element rejected',weighted.count()==0)
+  long=weighted_fixture();long['development_progress']['metrics']['functional_v2']['limitations']='QA historical methodology. '*70;setval(long);ck(f'{w} full bounded evolving methodology preserved',weighted.count()==1 and long['development_progress']['metrics']['functional_v2']['limitations'].strip() in weighted.inner_text())
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['limitations']='X'*8001;setval(bad);ck(f'{w} excessive weighted methodology denied',weighted.count()==0)
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2'].pop('at');setval(bad);ck(f'{w} weighted timestamp required',weighted.count()==0)
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['at']='2026-12-04T00:00:00Z';setval(bad);ck(f'{w} future weighted timestamp denied',weighted.count()==0)
+  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['at']='2026-12-03T22:50:00Z';setval(bad);ck(f'{w} weighted observation after mirror denied',weighted.count()==0)
+  old=weighted_fixture();old['development_progress']['metrics']['functional_v2']['at']='2026-12-03T19:00:00Z';setval(old);ck(f'{w} stale V2 does not invalidate fresh V1',weighted.count()==0 and overall.count()==1 and 'V2 متقادمة' in progress.inner_text())
+  fresh=weighted_fixture();fresh['development_progress'].update(observed_at='2026-12-03T19:00:00Z',mirrored_at='2026-12-03T22:31:00Z',stale=True);setval(fresh);ck(f'{w} independent fresh V2 survives stale V1 without enabling V1 export',weighted.count()==1 and overall.count()==0 and progress.locator('[data-ff360-progress-export]').count()==0 and weighted.locator('[data-ff360-functional-observed-at]').count()==1)
+  # A later envelope with the same evidence crosses the V2 expiry boundary; the stale V1 flag is unchanged.
+  later=copy.deepcopy(fresh);later['as_of']='2026-12-04T01:00:00Z';later['development_progress']['as_of']=later['as_of'];setval(later);ck(f'{w} elapsed V2 expiry invalidates rendering',weighted.count()==0 and overall.count()==0)
   setval(progress_envelope());ck(f'{w} V1 remains compatible without V2',weighted.count()==0 and overall.count()==1)
 
   bad=progress_envelope();bad['development_progress']['metrics']['latest_pr']['pending']=2;setval(bad);ck(f'{w} inconsistent CI breakdown rejected',overall.count()==0)
