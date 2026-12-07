@@ -4200,7 +4200,7 @@ function progressWorklistCsv(v,f){
 }
 function paintDevelopmentProgress(v){
  const root=home.querySelector('[data-ff360-progress-panel]');if(!root)return;
- const p=readDevelopmentProgress(v),branch=$x('ffx-branch')?.value||null,sig=JSON.stringify([branch,p?.observed_at,p?.stale,p?.criteria,p?.metrics]);
+ const p=readDevelopmentProgress(v),branch=$x('ffx-branch')?.value||null,weighted=readFunctionalProgress(p),sig=JSON.stringify([branch,p?.observed_at,p?.stale,weighted?.stale??null,p?.criteria,p?.metrics]);
  if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
  if(!root.ff360ProgressFilters||root.ff360ProgressFilters.owner!==actor||root.ff360ProgressFilters.epoch!==navEpoch||branch||!p||p.stale)root.ff360ProgressFilters={owner:actor,epoch:navEpoch,phase:'',status:'',query:''};
  const filters=root.ff360ProgressFilters;
