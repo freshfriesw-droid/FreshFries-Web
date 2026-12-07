@@ -142,7 +142,7 @@
     {
       "id": "f11_scoped_pdf_asset_version",
       "before": "./scripts/luxe-report-center-20261123.js?v=20261206-ff360-xlsx",
-      "after": "./scripts/luxe-report-center-20261123.js?v=20261206-ff360-pdf2"
+      "after": "./scripts/luxe-report-center-20261123.js?v=20261207-report-drift"
     },
     {
       "id": "f4_f8_material_batch_exports",
