@@ -4888,34 +4888,55 @@ function validOfferReferenceResult(r,b){
  return true;
 }
 
-return {validOfferReferenceRequest,validOfferReferenceResult};})();
+function validOfferMappingRequest(b){return exact(b,['action','sku'])&&b.action==='offer_mapping_review'&&sku(b.sku);}
+function validOfferMappingResult(r,b,ref){
+ if(!validOfferMappingRequest(b)||!validOfferReferenceResult(ref,{action:'offer_reference_review',sku:b.sku})||!exact(r,['mode','sku','source_version','source_hash','mapping_hash','status','reasons','branches','components','campaign_state','draft_state','draft_id','activation_authorized','sellable','public_visibility'])||r.mode!=='stable_offer_mapping_only'||r.sku!==b.sku||r.source_version!==ref.source_version||r.source_hash!==ref.source_hash||typeof r.mapping_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.mapping_hash)||!['mapped_for_inactive_review','blocked'].includes(r.status)||!['not_started','expired','open_window','between_windows'].includes(r.campaign_state)||!['not_registered','registered_inactive','reference_changed','manual_name_conflict'].includes(r.draft_state)||r.activation_authorized!==false||r.sellable!==false||r.public_visibility!==false)return false;
+ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+ const reasons=['catalog_unavailable','branch_unmapped','component_unmapped_or_ambiguous','component_unavailable','component_option_requires_review'];
+ if(!Array.isArray(r.reasons)||new Set(r.reasons).size!==r.reasons.length||!r.reasons.every(x=>reasons.includes(x))||(['registered_inactive','reference_changed'].includes(r.draft_state)?!uuid(r.draft_id):r.draft_id!==null))return false;
+ const codes={'شارع القاهرة':'cairo','سام مول':'sam_mall','شارع الخمسين':'khamseen'};
+ if(!Array.isArray(r.branches)||r.branches.length!==ref.campaign.branches.length||r.branches.some((x,i)=>!exact(x,['name','code','branch_id','open_now'])||x.name!==ref.campaign.branches[i]||x.code!==codes[x.name]||!(x.branch_id===null||uuid(x.branch_id))||typeof x.open_now!=='boolean'))return false;
+ if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||!(x.item_id===null&&x.option_id===null&&!x.available&&!x.simple||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
+ const blocked=r.reasons.length>0||['reference_changed','manual_name_conflict'].includes(r.draft_state);
+ return (r.status==='blocked')===blocked&&(!r.branches.some(x=>x.branch_id===null)||r.reasons.includes('branch_unmapped'))&&(!r.components.some(x=>!x.item_id)||r.reasons.includes('component_unmapped_or_ambiguous'))&&(!r.components.some(x=>x.item_id&&!x.available)||r.reasons.includes('component_unavailable'))&&(!r.components.some(x=>x.item_id&&x.available&&!x.simple)||r.reasons.includes('component_option_requires_review'));
+}
+
+return {validOfferReferenceRequest,validOfferReferenceResult,validOfferMappingRequest,validOfferMappingResult};})();
 function appendOfferReference(body){
  const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
  const code=create('input');code.type='text';code.maxLength=19;code.placeholder='FF-OFR-001';code.setAttribute('aria-label','رمز العرض المرجعي');
  const status=create('p','ff360-muted','اختر النطاق العام واقرأ رمز العرض المعتمد.');status.setAttribute('role','status');
  const result=create('div');result.dataset.ff360OfferResult='';
  let seq=0,busy=false,stamp=0,expiry=null;
- const read=btn('قراءة مرجع العرض دون تفعيل',()=>void load());
+ const read=btn('قراءة المرجع ومطابقة الربط دون تفعيل',()=>void load());
  const allowed=()=>!!actor&&identity()===actor&&view==='module'&&currentModule==='integration'&&panel.isConnected&&centerRead()?.branch_id===null&&!( $x('ffx-branch')?.value);
- const controls=()=>{code.disabled=!allowed()||busy;read.disabled=!allowed()||busy||!offerReferenceContract.validOfferReferenceRequest({action:'offer_reference_review',sku:code.value.trim()});};
+ const controls=()=>{code.disabled=!allowed()||busy;read.disabled=!allowed()||busy||!offerReferenceContract.validOfferMappingRequest({action:'offer_mapping_review',sku:code.value.trim()});};
  const clear=msg=>{seq++;busy=false;stamp=0;clearTimeout(expiry);result.replaceChildren();status.textContent=msg;controls()};
  const reset=()=>{if(!allowed()){clear('متاح للنطاق العام للمدير بعد قراءة A08 حديثة.');panel.hidden=true;panel.classList.add('hidden');}else{panel.hidden=false;panel.classList.remove('hidden');if(stamp&&Date.now()-stamp>60000)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.');controls()}};
  code.oninput=()=>clear('اقرأ أحدث مرجع للرمز المحدد.');
  async function load(){
   if(!allowed()||busy)return;
-  const request={action:'offer_reference_review',sku:code.value.trim()};if(!offerReferenceContract.validOfferReferenceRequest(request))return;
+  const request={action:'offer_mapping_review',sku:code.value.trim()};if(!offerReferenceContract.validOfferMappingRequest(request))return;
   clear('جارٍ قراءة المرجع المعتمد…');const ticket=++seq,who=actor,connection=client,epoch=navEpoch;busy=true;controls();
   const current=()=>allowed()&&seq===ticket&&identity()===who&&client===connection&&navEpoch===epoch&&code.value.trim()===request.sku;
   try{
    const ses=await connection.auth.getSession(),token=ses.data?.session?.access_token;if(!current()||ses.error||!token)throw Error('session');
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(request),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
-   const payload=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||payload?.ok!==true||!offerReferenceContract.validOfferReferenceResult(payload.result,request))throw Error('unverified');
-   const r=payload.result,c=r.campaign,local=t=>new Date(t).toLocaleString('ar-YE',{timeZone:'Asia/Aden',hour12:false});
+   const payload=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||payload?.ok!==true||!payload.result||Object.keys(payload.result).length!==5||payload.result.activation_authorized!==false||payload.result.sellable!==false||payload.result.public_visibility!==false||!offerReferenceContract.validOfferMappingResult(payload.result.mapping,request,payload.result.reference))throw Error('unverified');
+   const r=payload.result.reference,m=payload.result.mapping,c=r.campaign,local=t=>new Date(t).toLocaleString('ar-YE',{timeZone:'Asia/Aden',hour12:false});
    result.append(create('h4','',c.name+' · '+r.sku),create('p','',String(c.price)+' ريال يمني · '+c.business_days+' أيام'),create('p','ff360-muted','سجل '+r.source_record+' · إصدار '+r.source_version+' · قرار '+r.decision_ref+' · اعتماد الصورة '+r.image_decision_ref),create('p','ff360-muted','من '+local(c.starts_at)+' إلى '+local(c.ends_at)),create('p','ff360-muted','المكونات المعتمدة:'));
    for(const item of c.items)result.append(create('p','',item.name+' · '+item.sku+' × '+item.qty));
    for(const branch of c.branches){const section=create('section','ff360-module');section.dataset.ff360OfferBranch=branch;section.append(create('h4','',branch));for(const slot of c.windows[branch]){const row=create('p','ff360-muted',local(slot.startsAt)+' — '+local(slot.endsAt));row.dataset.ff360OfferWindow='';section.append(row)}result.append(section)}
-   result.append(create('p','ff360-muted','لا قواعد إضافات خاصة بالعرض وفق المرجع المعتمد. لا تفعيل أو بيع أو نشر من هذه القراءة.'));
-   stamp=Date.now();status.textContent='تمت قراءة المرجع والتحقق من بنيته. قراءة فقط.';expiry=setTimeout(()=>{if(seq===ticket)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.')},60000);
+   const mapping=create('section','ff360-module');mapping.dataset.ff360OfferMapping='';
+   const stateLabels={not_started:'لم تبدأ الحملة',expired:'انتهت الحملة',open_window:'ضمن فترة فرع واحدة على الأقل',between_windows:'بين فترات الدوام'};
+   const draftLabels={not_registered:'لا توجد مسودة تشغيلية',registered_inactive:'مسودة مرجعية غير نشطة ومطابقة',reference_changed:'مرجع المسودة تغير ويحتاج مطابقة',manual_name_conflict:'تعارض مع اسم عرض يدوي'};
+   const reasonLabels={catalog_unavailable:'مرجع الأصناف التشغيلي غير متاح أو قديم',branch_unmapped:'فرع غير مربوط أو غير نشط',component_unmapped_or_ambiguous:'مكون غير مربوط أو خياراته ملتبسة',component_unavailable:'مكون غير متاح',component_option_requires_review:'خيارات المكون تحتاج مراجعة'};
+   mapping.append(create('h4','','مطابقة قاعدة التشغيل'),create('p','',m.status==='mapped_for_inactive_review'?'الربط مطابق للمراجعة غير النشطة':'الربط يحتاج معالجة قبل التسجيل'),create('p','ff360-muted',stateLabels[m.campaign_state]+' · '+draftLabels[m.draft_state]),create('p','ff360-muted','بصمة الربط '+m.mapping_hash.slice(0,16)));
+   for(const reason of m.reasons)mapping.append(create('p','ff360-muted',reasonLabels[reason]));
+   for(const b of m.branches){const el=create('p','',b.name+' · '+(b.branch_id?'مرتبط':'غير مرتبط')+' · '+(b.open_now?'ضمن نافذة الدوام':'خارج نافذة الدوام'));el.dataset.ff360OfferMappedBranch=b.code;mapping.append(el)}
+   for(const i of m.components){const el=create('p','',i.sku+' × '+i.qty+' · '+(!i.item_id?'ربط غير متحقق':!i.available?'غير متاح':!i.simple?'خيارات تحتاج مراجعة':'مربوط ومتاح'));el.dataset.ff360OfferMappedComponent=i.sku;mapping.append(el)}
+   result.append(mapping,create('p','ff360-muted','لا قواعد إضافات خاصة بالعرض وفق المرجع المعتمد. لا تسجيل أو تفعيل أو بيع أو نشر من هذه القراءة.'));
+   stamp=Date.now();status.textContent='تمت قراءة المرجع ومطابقة الربط التشغيلي. قراءة فقط.';expiry=setTimeout(()=>{if(seq===ticket)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.')},60000);
   }catch(e){if(current()){result.replaceChildren();status.textContent='تعذر التحقق من المرجع أو الصلاحية؛ لا تعرض بيانات قديمة.';}}
   finally{if(current()){busy=false;controls()}}
  }
