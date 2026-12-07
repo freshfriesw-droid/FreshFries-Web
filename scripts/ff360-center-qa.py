@@ -749,7 +749,7 @@ with sync_playwright() as pw:
   ck(f'{w} custody rejects changed uncertain request',p.evaluate('__custodyRequests.length')==1)
   custody.locator('#ff360CustodyCounted').fill('49');custody.locator('#ff360CustodySave').click();custody.locator('#ff360DriverCustodyStatus[data-status=saved]').wait_for()
   ck(f'{w} custody exact retry and no confirmed handover',p.evaluate('JSON.stringify(__custodyRequests[0])===JSON.stringify(__custodyRequests[1])') and '1.25' in custody.inner_text() and 'لا تسليم مؤكد' in custody.inner_text())
-   custody.locator('#ff360CustodyLoad').click();custody.locator('#ff360DriverCustodyStatus[data-status=ready]').wait_for();ck(f'{w} custody latest revision from server',custody.locator('#ff360CustodyPrevious').input_value()=='00000000-0000-4000-8000-000000000034' and custody.locator('#ff360CustodyDeclared').input_value()=='50.25')
+  custody.locator('#ff360CustodyLoad').click();custody.locator('#ff360DriverCustodyStatus[data-status=ready]').wait_for();ck(f'{w} custody latest revision from server',custody.locator('#ff360CustodyPrevious').input_value()=='00000000-0000-4000-8000-000000000034' and custody.locator('#ff360CustodyDeclared').input_value()=='50.25')
   p.evaluate('()=>__custodyRestore()')
   p.evaluate("()=>{__driverMode='hold';window.__driverRelease=null}");db.click();p.wait_for_function("()=>typeof __driverRelease==='function'");dr.locator('#ff42Day').fill('2026-11-30');p.evaluate("()=>__driverRelease()");p.wait_for_timeout(100)
   ck(f'{w} driver reconciliation discards old date response',dr.locator('#ff360DriverReconcile').count()==0)
