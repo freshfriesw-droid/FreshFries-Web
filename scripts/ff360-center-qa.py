@@ -169,6 +169,12 @@ with sync_playwright() as pw:
   ck(f'{w} V2 CSV verified units and source',len(vrows)==2 and vrows[1][0]=='F1.01-01 / F1.01' and vrows[1][3:6]==['2','12 / 78','QA fixture'] and vrows[1][6]==fresh['development_progress']['metrics']['functional_v2']['at'])
   with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=xlsx]').click()
   ck(f'{w} V2 workbook',zipfile.is_zipfile(vd.value.path()) and vd.value.suggested_filename.endswith('.xlsx'))
+  reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  p.evaluate("""()=>{window.__qaV2PdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==8||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__qaV2PdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  try:
+   with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=pdf]').click()
+   ck(f'{w} V2 PDF receives identical authorized rows and rechecks twice',vd.value.suggested_filename.endswith('.pdf') and p.evaluate("()=>__qaV2PdfRows")==vrows and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
+  finally:p.evaluate("()=>{window.ff360ReportPDF=window.__qaV2PdfBefore;delete window.__qaV2PdfBefore}")
   weighted.locator('[data-ff360-functional-filter=query]').fill('no matching atom');ck(f'{w} V2 no match disables export',weighted.locator('[data-ff360-functional-item]').count()==0 and all(x.is_disabled() for x in weighted.locator('[data-ff360-functional-export]').all()))
   setval(progress_envelope('b1'),'b1');ck(f'{w} V2 outside global scope removed',weighted.count()==0)
   setval(fresh);ck(f'{w} V2 scope resets filters',weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-filter=query]').input_value()=='')
