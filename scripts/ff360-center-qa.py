@@ -534,6 +534,16 @@ with sync_playwright() as pw:
   multi=list(csv.reader(io.StringIO(Path(dc.value.path()).read_bytes().decode('utf-8-sig'))))
   ck(f'{w} F11 custom six independent source groups with explicit periods',len(multi)==1+4+19+7+7+4+4 and all(r[3]=='all' for r in multi[1:]) and any(r[0]=='التوصيل والتشغيل' and r[2]=='3' and r[6].startswith('2026-12-03') for r in multi) and any(r[0]=='حركة القيود — مبالغ مستقلة' and r[2]=='9007199254740993.01' for r in multi) and any(r[0]=='سجل الرقابة — أعداد الأحداث' and r[6].startswith('2026-11-28') for r in multi))
   xn,xr=read_xlsx(custom.locator('[data-ff360-custom-export=xlsx]'));ck(f'{w} F11 custom multi-domain native workbook exact',xr==multi)
+  p.evaluate("""()=>{window.__qaMultiPdf=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid())throw Error('scope');window.__qaMultiPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  try:
+   with p.expect_download() as dm:custom.locator('[data-ff360-custom-export=pdf]').click()
+   ck(f'{w} F11 multi-domain PDF exact rows',p.evaluate("()=>__qaMultiPdfRows")==multi)
+  finally:p.evaluate("()=>{window.ff360ReportPDF=window.__qaMultiPdf;delete window.__qaMultiPdf}")
+  if os.environ.get('FF360_QA_PDF_BUNDLE'):
+   reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+   with p.expect_download(timeout=60000) as dm:custom.locator('[data-ff360-custom-export=pdf]').click()
+   pdfraw=Path(dm.value.path()).read_bytes()
+   ck(f'{w} F11 multi-domain actual pinned PDF and fresh revalidation',pdfraw.startswith(b'%PDF-') and b'%%EOF' in pdfraw[-64:] and len(pdfraw)>1000 and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
   changed=envelope();changed['gl_period_review'].update(status='review_required',valid_entries=0,review_required=1,row_count=0,details_status='not_available',totals=None,rows=[]);setval(changed)
   ck(f'{w} F11 invalidated movement group clears all selection',custom.locator('[data-ff360-custom-group="حركة القيود — مبالغ مستقلة"]').count()==0 and customcsv.is_disabled())
   setval(envelope())
