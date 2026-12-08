@@ -491,15 +491,15 @@ with sync_playwright() as pw:
   with p.expect_download() as info: gx.click()
   gl_download=info.value;gl_raw=Path(gl_download.path()).read_bytes();gl_rows=list(csv.reader(io.StringIO(gl_raw.decode('utf-8-sig'))))
   ck(f'{w} exact separate journal CSV with formula neutralization',gl_download.suggested_filename=='FF360-journal-movements-all-2026-11-27-2026-12-03.csv' and gl_raw.startswith(bytes([239,187,191])) and len(gl_rows)==4 and gl_rows[1][7]=='9007199254740993.01' and gl_rows[2][5]=="'=QA formula" and gl_rows[3][7]==gl_rows[3][8])
-  def read_xlsx(locator):
-   before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  def read_xlsx(locator, source_reads="()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length"):
+   before=p.evaluate(source_reads)
    with p.expect_download() as info:locator.click()
    d=info.value
    with zipfile.ZipFile(d.path()) as z:
     sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'));ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
     assert not sheet.findall('.//x:f',ns) and sheet.find('.//x:sheetView',ns).get('rightToLeft')=='1'
     rows=[[cell.find('x:is/x:t',ns).text or '' for cell in row.findall('x:c',ns)] for row in sheet.findall('.//x:row',ns)]
-   assert p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>before
+   assert p.evaluate(source_reads)>before
    return d.suggested_filename,rows
   xn,xr=read_xlsx(ins.locator('[data-ff360-gl-period-xlsx]'));ck(f'{w} native journal XLSX exact decimals and safe literal strings',xn=='FF360-journal-movements-all-2026-11-27-2026-12-03.xlsx' and xr[1][7]=='9007199254740993.01' and xr[2][5]=='=QA formula' and xr[3][7]==xr[3][8])
   bad=envelope();bad['gl_period_review']['rows'][0]['debit']='9007199254740993.02';setval(bad);ck(f'{w} exact penny mismatch rejected',ga.count()==0 and gx.count()==0)
@@ -552,7 +552,7 @@ with sync_playwright() as pw:
   setval(envelope('b1'),'b1');name,raw,rows=read_export();ck(f'{w} branch export scoped without global HR chart or supplier refs',name=='FF360-development-readiness-cairo-2026-12-03.csv' and len(rows)==61 and any(r[:3]==['كشف مراجعات الأيام','المتبقي','0'] and r[6]=='2026-12-03' for r in rows) and any(r[:3]==['رقابة دفعات الاستلام','استلامات الفترة','1'] for r in rows) and any(r[:3]==['رقابة الحدود','أزواج المادة والمخزن المسجلة','3'] for r in rows) and any(r[:3]==['مراجعات الأيام','الأيام ذات المراجعة الحالية','2'] for r in rows) and any(r[:3]==['رقابة الجرد','إجمالي سجلات الجرد','2'] for r in rows) and any(r[:3]==['مطابقة القيود','إجمالي أحداث المطابقة','0'] for r in rows) and all(r[3]=='cairo' and r[0] not in ['مراجعة الهوية الوظيفية','مراجعة الشهر','مراجعة الأيام حسب الزمن','مزامنة مراجع الموظفين','مزامنة مراجع الموردين','محاولات المزامنة','رقابة طابور المزامنة'] and r[1] not in ['حسابات الدليل','المواد المعرفة','مراجع الموردين التشغيلية','المراجع المتحقق منها'] for r in rows[1:]))
   xn,xr=read_xlsx(ins.locator('[data-ff360-readiness-xlsx]'));ck(f'{w} branch XLSX same scoped rows',xn=='FF360-development-readiness-cairo-2026-12-03.xlsx' and xr==rows)
   # The actual PDF renderer is independently exercised by A10 with the pinned library.
-  p.evaluate("""()=>{window.__qaPdfRows=null;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid())throw Error('invalid scope');window.__qaPdfRows={rows,title};return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  p.evaluate("""()=>{window.__qaReadinessOriginalPdf=window.ff360ReportPDF;window.__qaPdfRows=null;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid())throw Error('invalid scope');window.__qaPdfRows={rows,title};return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
   reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
   with p.expect_download() as pdfinfo:ins.locator('[data-ff360-readiness-pdf]').click()
   ck(f'{w} readiness PDF fresh before and after render',pdfinfo.value.suggested_filename=='FF360-development-readiness-cairo-2026-12-03.pdf' and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2 and p.evaluate("()=>__qaPdfRows.rows.slice(1).every(r=>r[3]==='cairo')"))
@@ -566,6 +566,7 @@ with sync_playwright() as pw:
 
   p.evaluate("""()=>{window.ff360ReportPDF=async()=>{__qaCenterReply.mode='error';return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
   deniedpdf=[];p.on('download',lambda d:deniedpdf.append(d.suggested_filename));ins.locator('[data-ff360-readiness-pdf]').click();p.wait_for_function("()=>!document.querySelector('[data-ff360-readiness-pdf]')");ck(f'{w} PDF server denial after render blocks download',not deniedpdf)
+  p.evaluate("()=>{window.ff360ReportPDF=window.__qaReadinessOriginalPdf;delete window.__qaReadinessOriginalPdf}")
   setval(envelope('b1'),'b1')
   denied=[];p.on('download',lambda d:denied.append(d.suggested_filename));p.evaluate("()=>{__qaCenterReply.mode='error'}");ins.locator('[data-ff360-readiness-xlsx]').click();p.wait_for_function("()=>!document.querySelector('[data-ff360-readiness-xlsx]')");ck(f'{w} server denial blocks cached report export',not denied)
   bad=envelope();bad['institutional_development']['inventory']['in_transit']=99;setval(bad);ck(f'{w} contradictory transit counts rejected',ic.count()==0 and exp.count()==0)
@@ -907,6 +908,40 @@ with sync_playwright() as pw:
    p.evaluate("()=>__centralCostMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} institutional receipt drift blocks entire export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} institutional closed source blocks export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='partial'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='truncated'");ck(f'{w} institutional incomplete source blocks export',rx.is_disabled())
+   # Stock movement evidence and four-source report: exact historical units, no implied balance.
+   p.evaluate("""()=>{const old=window.fetch;window.__stockMode='valid';window.__stockCalls=[];window.__stockRestore=()=>window.fetch=old;window.fetch=async(u,o)=>{if(!String(u).endsWith('/functions/v1/ff360-master-editor')||!o?.body)return old(u,o);const q=JSON.parse(o.body);if(q.action!=='f11_stock_movement_evidence')return old(u,o);__stockCalls.push(q);const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),mode=__stockMode,gate=mode!=='closed',row={movement_id:id(117),business_date:q.start,warehouse_id:id(103),material_id:id(105),kind:'transfer',direction:'out',unit:'kg',quantity:mode==='drift'?'1.6':'1.5'},second={...row,warehouse_id:id(119),direction:'in'};return new Response(JSON.stringify({ok:true,result:{mode:'stock_movement_legs_evidence_only',branch_id:q.branch_id,start:q.start,end:q.end,timezone:'Asia/Aden',date_basis:'movement_business_date',gate_enabled:gate,commercial_activation:false,valuation_allowed:false,balance_inferred:mode==='bad',limit:100,has_more:mode==='partial',rows:gate?(mode==='empty'?[]:mode==='partial'?Array.from({length:100},(_,i)=>({...row,movement_id:id(500+i)})):[row,second]):[]}}),{status:200})}}""")
+   try:
+    rp.locator('#ff360FinReportType').select_option('f11_stock_movement_evidence');rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+    ck(f'{w} F11 stock exact two warehouse legs and independent filters',rp.locator('[data-ff360-stock-movement]').count()==2 and rp.locator('#ff360FinReportShift').is_disabled() and rp.locator('#ff360FinReportMethod').is_disabled() and '1.5 kg' in rp.inner_text() and p.evaluate("()=>Object.keys(__stockCalls.at(-1)).sort().join(',')==='action,branch_id,end,start'"))
+    with p.expect_download() as info:rx.click()
+    stock=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+    ck(f'{w} F11 stock CSV exact historical units, direction and quantity',len(stock)==3 and all(len(r)==12 for r in stock) and stock[1][7:11]==['تحويل','صادر','1.5','kg'] and stock[2][8]=='وارد')
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'),"()=>__stockCalls.length");ck(f'{w} F11 stock XLSX exact',xr==stock)
+    if os.environ.get('FF360_QA_PDF_BUNDLE'):
+     with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
+     raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 stock actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
+    p.evaluate("()=>__stockMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 stock source drift denies export',rx.is_disabled())
+    for mode,state in [('closed','closed'),('bad','unavailable'),('partial','truncated'),('empty','verified')]:
+     p.evaluate("m=>__stockMode=m",mode);rl.click();p.wait_for_function("s=>document.getElementById('ff360FinReportStatus').dataset.status===s",arg=state);ck(f'{w} F11 stock {mode} export state',rx.is_enabled()==(mode=='empty'))
+    p.evaluate("()=>{__stockMode='valid';__centralCostMode='valid';__financialReportMode='valid';__productReportMode='valid'}")
+    rp.locator('#ff360FinReportType').select_option('institutional_stock_evidence');rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+    ck(f'{w} F11 four-source institutional report separate stock, purchase, sales',rp.locator('[data-ff360-institutional-source]').count()==3 and rp.locator('[data-ff360-stock-movement]').count()==2 and rp.locator('[data-ff360-purchase-receipt]').count()==2)
+    with p.expect_download() as info:rx.click()
+    four=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+    ck(f'{w} F11 institutional stock exact evidence and no monetary value',all(len(r)==16 for r in four) and four[-2][4]=='حركات المخزون' and four[-2][8:10]==['1.5',''] and four[-2][12:14]==['kg','وحدة تاريخية'])
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'),"()=>__stockCalls.length");ck(f'{w} F11 institutional stock XLSX exact',xr==four)
+    p.evaluate("""()=>{window.__stockPdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==4||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__stockPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+    try:
+     reads=p.evaluate("()=>[__financialReportCalls.length,__productReportCalls.length,__centralCostCalls.length,__stockCalls.length]")
+     with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+     after=p.evaluate("()=>[__financialReportCalls.length,__productReportCalls.length,__centralCostCalls.length,__stockCalls.length]")
+     ck(f'{w} F11 four-source PDF historical stock and two reads each',all(a>=b+2 for a,b in zip(after,reads)) and p.evaluate("()=>__stockPdfRows.flat().join(' ').includes('وحدة تاريخية')&&__stockPdfRows.flat().join(' ').includes('1.5')"))
+    finally:p.evaluate("()=>{window.ff360ReportPDF=window.__stockPdfBefore;delete window.__stockPdfBefore}")
+    if os.environ.get('FF360_QA_PDF_BUNDLE'):
+     with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
+     raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 four-source actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
+    p.evaluate("()=>__stockMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} F11 fourth source closed blocks entire report',rx.is_disabled() and rp.locator('[data-ff360-institutional-source]').count()==0)
+   finally:p.evaluate("()=>{__stockRestore();delete window.__stockRestore}")
    rp.locator('#ff360FinReportType').select_option('f8_cost_evidence')
    for mode,status in [('bad','unavailable'),('partial','truncated'),('closed','closed')]:
     p.evaluate("m=>__centralCostMode=m",mode);rl.click();p.wait_for_function("s=>document.getElementById('ff360FinReportStatus').dataset.status===s",arg=status);ck(f'{w} central receipt {mode} blocked export',rx.is_disabled())
