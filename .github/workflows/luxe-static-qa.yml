@@ -61,6 +61,13 @@ jobs:
         uses: actions/checkout@v4
       - name: Install browser test driver
         run: python -m pip install playwright==1.51.0
+      - name: Retrieve pinned PDF test bundle (no install scripts)
+        run: |
+          cd "$RUNNER_TEMP"
+          npm pack html2pdf.js@0.10.1 --ignore-scripts --silent
+          tar -xOf html2pdf.js-0.10.1.tgz package/dist/html2pdf.bundle.min.js > "$RUNNER_TEMP/ff360-html2pdf.bundle.min.js"
+          test -s "$RUNNER_TEMP/ff360-html2pdf.bundle.min.js"
+          echo "FF360_QA_PDF_BUNDLE=$RUNNER_TEMP/ff360-html2pdf.bundle.min.js" >> "$GITHUB_ENV"
       - name: Verify FF360 live center rendering and scope isolation (offline fixtures)
         run: python scripts/ff360-center-qa.py
       - name: Retain FF360 center evidence
