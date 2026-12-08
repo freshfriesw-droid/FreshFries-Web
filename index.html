@@ -4689,9 +4689,25 @@ async function ff360DownloadScopedReport(root,build,format,modules,scopeCheck=()
  finally{ff360ReportExportPending=false;}
 }
 function downloadInstitutionalReadiness(root,format='csv'){return ff360DownloadScopedReport(root,institutionalReadinessCsv,format,['reports']);}
+// F11: reuse only the existing scoped A08 envelope and validated source contracts.
+function customReadinessSources(v){
+ const full=institutionalReadinessCsv(v);if(!full)return null;
+ const branch=v.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===v.branch_id)?.branch_code;if(!branch)return null;
+ const rows=full.rows.map(r=>[...r]),stamp=new Date(v.as_of).toISOString();
+ const add=(group,label,value,source,at,period,limits)=>rows.push([group,label,String(value),branch,source,at,period,limits]);
+ const deliveryLimits='التوصيل فقط؛ الفروع التشغيلية؛ لا مبيعات أو تحصيل؛ لا جمع بين المؤشرات';
+ for(const [key,label] of FF360_METRICS){const card=v.cards.find(x=>x.metric_key===key);if(!card||!safeCount(v.totals[key]))return null;add('التوصيل والتشغيل',label,v.totals[key],'A08 / ff80_dashboard_metrics',stamp,card.period_key==='live'?'لقطة لحظية بتاريخ القراءة':v.business_day+' — اليوم التشغيلي',deliveryLimits);}
+ const finance=readFinancialDev(v);if(finance){const at=new Date(finance.as_of).toISOString();for(const [k,label] of FINANCIAL_DEV_COUNTS)add('المبيعات والصناديق — أعداد',label,finance[k],'A08 / financial_development v1',at,'جميع السجلات التطويرية المحفوظة','أعداد وليست مبالغ أو أرصدة؛ لا تشغيل تجاري؛ '+(finance.gate_enabled?'بوابة الاختبار مفعلة':'البوابة مغلقة'));}
+ const invoice=readInvoiceReview(v);if(invoice){for(const [k,label] of INVOICE_REVIEW_COUNTS)add('رقابة مراجع الفواتير',label,invoice[k],'A08 / '+invoice.source,stamp,invoice.start+' — '+invoice.end+' · تاريخ تسجيل المرجع، صنعاء','مراجع اختيارية؛ ليست فواتير فريدة أو إيرادات');}
+ const audit=readAudit(v);if(audit){for(const day of audit.days)add('سجل الرقابة — أعداد الأحداث','أحداث التدقيق',day.event_count,'A08 / '+audit.source,stamp,day.calendar_date+' — يوم تقويمي، صنعاء','عدد الأحداث فقط؛ لا أسماء أو تفاصيل شخصية؛ الفروع التشغيلية');}
+ const gl=readGlPeriod(v);if(gl){const at=new Date(gl.as_of).toISOString(),period=gl.start+' — '+gl.end+' · أيام تشغيلية، صنعاء',limits='حركة تطويرية فقط؛ لا أرصدة افتتاحية أو ربح؛ '+(gl.status==='review_required'?'تستلزم المراجعة؛ المبالغ محجوبة':gl.status==='no_movements'?'لا حركات مسجلة؛ لا استنتاج أرصدة صفرية':gl.details_status==='limit_exceeded'?'التفاصيل تتجاوز الحد؛ لا تصدير جزئي':'تفاصيل الحركة مكتملة');
+ for(const [k,label] of [['entries','القيود ضمن الفترة'],['valid_entries','قيود متوازنة ومختومة'],['review_required','قيود تحتاج مراجعة'],['reversal_entries','قيود عكسية ضمن الفترة']])add('رقابة حركة القيود',label,gl[k],'A08 / '+gl.source,at,period,limits);
+ if(gl.status==='verified_period_movements'&&gl.details_status==='complete')for(const [k,label] of GL_PERIOD_AMOUNTS)add('حركة القيود — مبالغ مستقلة',label+' (ر.ي)',gl.totals[k],'A08 / '+gl.source,at,period,limits);}
+ return {...full,rows};
+}
 const customReadinessState=new WeakMap();
 function customReadinessCsv(v,groups){
- const full=institutionalReadinessCsv(v);
+ const full=customReadinessSources(v);
  if(!full||!Array.isArray(groups)||!groups.length||new Set(groups).size!==groups.length)return null;
  const available=new Set(full.rows.slice(1).map(r=>r[0]));
  if(groups.some(g=>typeof g!=='string'||!available.has(g)))return null;
@@ -4700,19 +4716,19 @@ function customReadinessCsv(v,groups){
  return {title:'تقرير مخصص لمؤشرات الجاهزية التطويرية',filename:full.filename.replace('development-readiness-','development-custom-'),rows,content:'\uFEFF'+rows.map(r=>r.map(ff47CsvCell).join(',')).join('\r\n')};
 }
 function appendCustomReadiness(root,v){
- const full=institutionalReadinessCsv(v);if(!full){customReadinessState.delete(root);return;}
+ const full=customReadinessSources(v);if(!full){customReadinessState.delete(root);return;}
  const key=JSON.stringify([kpiScope(),navEpoch]),groups=[...new Set(full.rows.slice(1).map(r=>r[0]))];
  let state=customReadinessState.get(root);
  if(!state||state.key!==key){state={key,selected:[],version:0};customReadinessState.set(root,state);}
  if(state.selected.some(g=>!groups.includes(g))){state.selected=[];state.version++;}
  const panel=create('section','ff360-module');panel.dataset.ff360CustomReadiness='';
- panel.append(create('h3','','تقرير مخصص لمؤشرات الجاهزية'),create('p','ff360-muted','اختر مجموعات المؤشرات المتاحة في النطاق الحالي. يحتفظ كل مؤشر بمصدره وفترته؛ لا جمع بين وحدات قياس مختلفة ولا أرصدة أو تشغيل تجاري.'));
+ panel.append(create('h3','','تقرير مخصص لمؤشرات الجاهزية'),create('p','ff360-muted','اختر مجموعات التشغيل والمبيعات والرقابة والحسابات والمخزون والموارد البشرية المتاحة في النطاق الحالي. لكل مؤشر مصدر وفترة ووحدة؛ لا جمع بين المصادر، ولا أرصدة أو تشغيل تجاري. التفاصيل في تقاريرها الأصلية.'));
  const choices=create('div','ff360-grid'),status=create('p','ff360-muted');status.setAttribute('role','status');status.dataset.ff360CustomStatus='';
  const details=create('details','ff360-module'),summary=create('summary','','معاينة المؤشرات المحددة');details.append(summary);const preview=create('div','');preview.dataset.ff360CustomPreview='';details.append(preview);
  const controls=create('div','ff360-actions'),buttons=[];
  function render(){
   const file=customReadinessCsv(v,state.selected);status.textContent=file?('مجموعات مختارة: '+state.selected.length+' · مؤشرات: '+(file.rows.length-1)):'لم تحدد مجموعات قابلة للتصدير.';
-  preview.replaceChildren();details.hidden=!file;for(const b of buttons)b.disabled=!file;
+  preview.replaceChildren();details.hidden=!file;const pdfTooLarge=file&&file.rows.length>250;if(pdfTooLarge)status.textContent+=' · PDF يتجاوز الحد؛ قلّل المجموعات أو استخدم CSV/Excel.';for(const b of buttons)b.disabled=!file||(b.dataset.ff360CustomExport==='pdf'&&pdfTooLarge);
   if(file)for(const row of file.rows.slice(1)){const item=create('p','ff360-muted',row[0]+' · '+row[1]+': '+row[2]+' · '+row[3]+' · '+row[4]+' · '+row[6]);item.dataset.ff360CustomRow='';preview.append(item);}
  }
  for(const group of groups){const label=create('label','ff360-module'),check=create('input','');check.type='checkbox';check.dataset.ff360CustomGroup=group;check.checked=state.selected.includes(group);label.append(check,document.createTextNode(' '+group));check.addEventListener('change',()=>{if(!panel.isConnected||customReadinessState.get(root)!==state)return;state.selected=groups.filter(g=>g===group?check.checked:state.selected.includes(g));state.version++;render();});choices.append(label);}
@@ -4839,7 +4855,7 @@ function appendMaterialReferencePreview(root,v){
 }
 function paintInstitutionalDev(v,scopeText){
  const root=home.querySelector('[data-ff360-institutional-dev]');if(!root)return;
- const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v),readReferenceSync(v),readGlPeriod(v)]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
+ const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v),readReferenceSync(v),readGlPeriod(v),module==='reports'?customReadinessSources(v)?.rows:null]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
  if(!a){customReadinessState.delete(root);const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
  root.append(create('p','ff360-muted',scopeText+' · السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
  const groups=module==='accounting'?['accounting']:module==='inventory'?['inventory','purchases']:module==='human_resources'?['hr']:['accounting','inventory','purchases','hr'];
