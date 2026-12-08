@@ -941,6 +941,28 @@ with sync_playwright() as pw:
      with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
      raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 four-source actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
     p.evaluate("()=>__stockMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} F11 fourth source closed blocks entire report',rx.is_disabled() and rp.locator('[data-ff360-institutional-source]').count()==0)
+    # A08 summary stays branch scoped, with its own periods and explicit missing sources.
+    p.evaluate("()=>__stockMode='valid'")
+    rp.locator('#ff360FinReportType').select_option('institutional_scope_evidence')
+    ck(f'{w} F11 unified report requires actual header branch scope',rl.is_disabled() and rp.locator('[data-ff360-scope-report-note]').is_visible())
+    setval(finmap(envelope('b1')),finids['b1']);assert rb.input_value()==finids['b1'] and rl.is_enabled()
+    rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+    ck(f'{w} F11 unified summary contains current branch-only metrics',rp.locator('[data-ff360-institutional-source]').count()==4 and rp.locator('[data-ff360-scope-metric]').count()>30 and 'مراجعة الهوية الوظيفية' not in rp.locator('[data-ff360-institutional-source=summary]').inner_text())
+    with p.expect_download() as info:rx.click()
+    unified=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+    ck(f'{w} F11 unified CSV preserves period source and branch',info.value.suggested_filename.startswith('FF360-institutional-scope-evidence-') and all(len(r)==16 and r[0]==finids['b1'] for r in unified[1:]) and any(r[4]=='مؤشرات A08 — التوصيل والتشغيل' and 'اليوم التشغيلي' in r[10] for r in unified[1:]) and any(r[4]=='حركات المخزون' for r in unified[1:]) and any(r[4]=='المشتريات' for r in unified[1:]) and not any('مراجعة الهوية الوظيفية' in r[4] for r in unified[1:]))
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'),"()=>__stockCalls.length");ck(f'{w} F11 unified XLSX exact',xr==unified)
+    p.evaluate("""()=>{window.__scopePdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==4||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__scopePdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+    try:
+     with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+     ck(f'{w} F11 unified PDF independent A08 source',p.evaluate("()=>__scopePdfRows.flat().join(' ').includes('A08 / ff80_dashboard_metrics')&&__scopePdfRows.flat().join(' ').includes('حركات المخزون')"))
+    finally:p.evaluate("()=>{window.ff360ReportPDF=window.__scopePdfBefore;delete window.__scopePdfBefore}")
+    if os.environ.get('FF360_QA_PDF_BUNDLE'):
+     with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
+     raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 unified actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
+    altered=finmap(envelope('b1'));altered['totals']['orders_today']+=1;altered['branches'][0]['metrics']['orders_today']+=1
+    setval(altered,finids['b1']);rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 unified changed A08 evidence denies export',rx.is_disabled())
+    setval(finmap(envelope()));rb.select_option(finids['b1'])
    finally:p.evaluate("()=>{__stockRestore();delete window.__stockRestore}")
    rp.locator('#ff360FinReportType').select_option('f8_cost_evidence')
    for mode,status in [('bad','unavailable'),('partial','truncated'),('closed','closed')]:
