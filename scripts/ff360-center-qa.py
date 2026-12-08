@@ -831,6 +831,11 @@ with sync_playwright() as pw:
    with p.expect_download() as info:rx.click()
    inst=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
    ck(f'{w} institutional CSV separate dates and amounts',len(inst)==8 and all(len(r)==16 for r in inst) and inst[-2][1:3]==['2026-12-01','2026-12-02'] and inst[-2][9]=='200' and inst[-1][9]=='غير متاح' and inst[-2][4]=='المشتريات')
+   p.evaluate("""()=>{window.__instPdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==4||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__instPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+   try:
+    with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+    ck(f'{w} institutional PDF compact complete provenance',Path(info.value.path()).read_bytes().startswith(b'%PDF-') and p.evaluate("()=>__instPdfRows.length===15&&__instPdfRows.flat().join(' ').includes('36.363636')&&__instPdfRows.flat().join(' ').includes('2026-12-01')&&__instPdfRows.flat().join(' ').includes('a'.repeat(64))"))
+   finally:p.evaluate("()=>{window.ff360ReportPDF=window.__instPdfBefore;delete window.__instPdfBefore}")
    p.evaluate("()=>__centralCostMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} institutional receipt drift blocks entire export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} institutional closed source blocks export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='partial'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='truncated'");ck(f'{w} institutional incomplete source blocks export',rx.is_disabled())
