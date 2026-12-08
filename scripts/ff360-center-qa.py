@@ -491,15 +491,15 @@ with sync_playwright() as pw:
   with p.expect_download() as info: gx.click()
   gl_download=info.value;gl_raw=Path(gl_download.path()).read_bytes();gl_rows=list(csv.reader(io.StringIO(gl_raw.decode('utf-8-sig'))))
   ck(f'{w} exact separate journal CSV with formula neutralization',gl_download.suggested_filename=='FF360-journal-movements-all-2026-11-27-2026-12-03.csv' and gl_raw.startswith(bytes([239,187,191])) and len(gl_rows)==4 and gl_rows[1][7]=='9007199254740993.01' and gl_rows[2][5]=="'=QA formula" and gl_rows[3][7]==gl_rows[3][8])
-  def read_xlsx(locator):
-   before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  def read_xlsx(locator, source_reads="()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length"):
+   before=p.evaluate(source_reads)
    with p.expect_download() as info:locator.click()
    d=info.value
    with zipfile.ZipFile(d.path()) as z:
     sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'));ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
     assert not sheet.findall('.//x:f',ns) and sheet.find('.//x:sheetView',ns).get('rightToLeft')=='1'
     rows=[[cell.find('x:is/x:t',ns).text or '' for cell in row.findall('x:c',ns)] for row in sheet.findall('.//x:row',ns)]
-   assert p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>before
+   assert p.evaluate(source_reads)>before
    return d.suggested_filename,rows
   xn,xr=read_xlsx(ins.locator('[data-ff360-gl-period-xlsx]'));ck(f'{w} native journal XLSX exact decimals and safe literal strings',xn=='FF360-journal-movements-all-2026-11-27-2026-12-03.xlsx' and xr[1][7]=='9007199254740993.01' and xr[2][5]=='=QA formula' and xr[3][7]==xr[3][8])
   bad=envelope();bad['gl_period_review']['rows'][0]['debit']='9007199254740993.02';setval(bad);ck(f'{w} exact penny mismatch rejected',ga.count()==0 and gx.count()==0)
@@ -915,7 +915,7 @@ with sync_playwright() as pw:
     with p.expect_download() as info:rx.click()
     stock=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
     ck(f'{w} F11 stock CSV exact historical units, direction and quantity',len(stock)==3 and all(len(r)==12 for r in stock) and stock[1][7:11]==['تحويل','صادر','1.5','kg'] and stock[2][8]=='وارد')
-    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'));ck(f'{w} F11 stock XLSX exact',xr==stock)
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'),"()=>__stockCalls.length");ck(f'{w} F11 stock XLSX exact',xr==stock)
     if os.environ.get('FF360_QA_PDF_BUNDLE'):
      with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
      raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 stock actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
@@ -928,7 +928,17 @@ with sync_playwright() as pw:
     with p.expect_download() as info:rx.click()
     four=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
     ck(f'{w} F11 institutional stock exact evidence and no monetary value',all(len(r)==16 for r in four) and four[-2][4]=='حركات المخزون' and four[-2][8:10]==['1.5',''] and four[-2][12:14]==['kg','وحدة تاريخية'])
-    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'));ck(f'{w} F11 institutional stock XLSX exact',xr==four)
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'),"()=>__stockCalls.length");ck(f'{w} F11 institutional stock XLSX exact',xr==four)
+    p.evaluate("""()=>{window.__stockPdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==4||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__stockPdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+    try:
+     reads=p.evaluate("()=>[__financialReportCalls.length,__productReportCalls.length,__centralCostCalls.length,__stockCalls.length]")
+     with p.expect_download() as info:rp.locator('#ff360FinReportExport-pdf').click()
+     after=p.evaluate("()=>[__financialReportCalls.length,__productReportCalls.length,__centralCostCalls.length,__stockCalls.length]")
+     ck(f'{w} F11 four-source PDF historical stock and two reads each',all(a>=b+2 for a,b in zip(after,reads)) and p.evaluate("()=>__stockPdfRows.flat().join(' ').includes('وحدة تاريخية')&&__stockPdfRows.flat().join(' ').includes('1.5')"))
+    finally:p.evaluate("()=>{window.ff360ReportPDF=window.__stockPdfBefore;delete window.__stockPdfBefore}")
+    if os.environ.get('FF360_QA_PDF_BUNDLE'):
+     with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
+     raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 four-source actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
     p.evaluate("()=>__stockMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} F11 fourth source closed blocks entire report',rx.is_disabled() and rp.locator('[data-ff360-institutional-source]').count()==0)
    finally:p.evaluate("()=>{__stockRestore();delete window.__stockRestore}")
    rp.locator('#ff360FinReportType').select_option('f8_cost_evidence')
