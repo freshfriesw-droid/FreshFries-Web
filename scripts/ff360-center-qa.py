@@ -71,7 +71,11 @@ host=host.replace(pos_anchor,pos_anchor+"""window.__qaPosDraft=()=>nativePosDraf
 with sync_playwright() as pw:
  b=pw.chromium.launch(**({'executable_path':shutil.which('chromium')} if shutil.which('chromium') else {'channel':'chrome'}),headless=True,args=['--no-sandbox']);
  for w in [390,1280]:
-  c=b.new_context(viewport={'width':w,'height':850},service_workers='block',reduced_motion='reduce');c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('data:') else r.abort());p=c.new_page();p.set_default_timeout(3500);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));c.route('https://ff360-qa.invalid/',lambda r:r.fulfill(status=200,content_type='text/html',body='<html><head></head><body></body></html>'));p.goto('https://ff360-qa.invalid/');assert p.evaluate("isSecureContext&&!!crypto.subtle");p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
+  c=b.new_context(viewport={'width':w,'height':850},service_workers='block',reduced_motion='reduce');c.route('**/*',lambda r:r.continue_() if r.request.url.startswith('data:') else r.abort());p=c.new_page();p.set_default_timeout(3500);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));c.route('https://ff360-qa.invalid/',lambda r:r.fulfill(status=200,content_type='text/html',body='<html><head></head><body></body></html>'));
+  if os.environ.get('FF360_QA_PDF_BUNDLE'):
+   bundle=Path(os.environ['FF360_QA_PDF_BUNDLE']);assert bundle.is_file()
+   c.route('https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js',lambda r:r.fulfill(path=str(bundle),content_type='application/javascript'))
+  p.goto('https://ff360-qa.invalid/');assert p.evaluate("isSecureContext&&!!crypto.subtle");p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
   home=p.locator('#ff360-primary');vals=home.locator('[data-ff360-live-metric] .ff360-value');
   ck(f'{w} manager home four cards and 12 modules',home.is_visible() and vals.count()==4 and home.locator('[data-module]').count()==12)
   ck(f'{w} no envelope means unknown not zero',vals.all_text_contents()==['—']*4)
@@ -154,6 +158,11 @@ with sync_playwright() as pw:
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['overall']['percent']=99;setval(bad);ck(f'{w} fabricated weighted score withheld, V1 remains',weighted.count()==0 and overall.count()==1)
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['items'][1]['parent']='F99.99';setval(bad);ck(f'{w} orphan weighted element rejected',weighted.count()==0)
   long=weighted_fixture();long['development_progress']['metrics']['functional_v2']['limitations']='QA historical methodology. '*70;setval(long);ck(f'{w} full bounded evolving methodology preserved',weighted.count()==1 and long['development_progress']['metrics']['functional_v2']['limitations'].strip() in weighted.inner_text())
+  long_atom=weighted_fixture();long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence']=('دليل اختبار مستقل دون بيانات تشغيلية. '*30)[:522];setval(long_atom);ck(f'{w} V2 source length 522 retained exactly',weighted.count()==1 and long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence'] in weighted.inner_text())
+  excessive=weighted_fixture();excessive['development_progress']['metrics']['functional_v2']['items'][1]['evidence']='X'*2001;setval(excessive);ck(f'{w} V2 evidence remains bounded',weighted.count()==0)
+  many=weighted_fixture()
+  for item in many['development_progress']['metrics']['functional_v2']['items']:item['evidence']='X'*2000
+  setval(many);ck(f'{w} V2 large evidence set PDF explicitly bounded but CSV XLSX available',weighted.count()==1 and weighted.locator('[data-ff360-functional-export=pdf]').is_disabled() and weighted.locator('[data-ff360-functional-export=csv]').is_enabled() and weighted.locator('[data-ff360-functional-export=xlsx]').is_enabled())
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['limitations']='X'*8001;setval(bad);ck(f'{w} excessive weighted methodology denied',weighted.count()==0)
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2'].pop('at');setval(bad);ck(f'{w} weighted timestamp required',weighted.count()==0)
   bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['at']='2026-12-04T00:00:00Z';setval(bad);ck(f'{w} future weighted timestamp denied',weighted.count()==0)
@@ -169,12 +178,22 @@ with sync_playwright() as pw:
   ck(f'{w} V2 CSV verified units and source',len(vrows)==2 and vrows[1][0]=='F1.01-01 / F1.01' and vrows[1][3:6]==['2','12 / 78','QA fixture'] and vrows[1][6]==fresh['development_progress']['metrics']['functional_v2']['at'])
   with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=xlsx]').click()
   ck(f'{w} V2 workbook',zipfile.is_zipfile(vd.value.path()) and vd.value.suggested_filename.endswith('.xlsx'))
+  long_fresh=copy.deepcopy(fresh);long_fresh['development_progress']['metrics']['functional_v2']['items'][1]['evidence']=long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence'];setval(long_fresh)
+  with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=csv]').click()
+  long_rows=list(csv.reader(io.StringIO(Path(vd.value.path()).read_text(encoding='utf-8-sig'))))
+  ck(f'{w} V2 exact longer evidence CSV',len(long_rows)==2 and long_rows[1][5]==long_fresh['development_progress']['metrics']['functional_v2']['items'][1]['evidence'])
   reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
-  p.evaluate("""()=>{window.__qaV2PdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==8||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__qaV2PdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
+  p.evaluate("""()=>{window.__qaV2PdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==5||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__qaV2PdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
   try:
    with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=pdf]').click()
-   ck(f'{w} V2 PDF receives identical authorized rows and rechecks twice',vd.value.suggested_filename.endswith('.pdf') and p.evaluate("()=>__qaV2PdfRows")==vrows and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
+   ck(f'{w} V2 PDF receives identical authorized rows and rechecks twice',vd.value.suggested_filename.endswith('.pdf') and p.evaluate("()=>__qaV2PdfRows.slice(1).map(r=>r[3]).join('')")==long_rows[1][5] and p.evaluate("()=>__qaV2PdfRows.slice(1).every(r=>r[4].includes('Knowledge Hub / 194'))") and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
   finally:p.evaluate("()=>{window.ff360ReportPDF=window.__qaV2PdfBefore;delete window.__qaV2PdfBefore}")
+  if os.environ.get('FF360_QA_PDF_BUNDLE'):
+   reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+   with p.expect_download(timeout=30000) as vd: weighted.locator('[data-ff360-functional-export=pdf]').click()
+   raw_pdf=Path(vd.value.path()).read_bytes()
+   ck(f'{w} V2 actual pinned PDF renderer long evidence',raw_pdf.startswith(b'%PDF-') and b'%%EOF' in raw_pdf[-64:] and len(raw_pdf)>1000 and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
+
   weighted.locator('[data-ff360-functional-filter=query]').fill('no matching atom');ck(f'{w} V2 no match disables export',weighted.locator('[data-ff360-functional-item]').count()==0 and all(x.is_disabled() for x in weighted.locator('[data-ff360-functional-export]').all()))
   setval(progress_envelope('b1'),'b1');ck(f'{w} V2 outside global scope removed',weighted.count()==0)
   setval(fresh);ck(f'{w} V2 scope resets filters',weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-filter=query]').input_value()=='')
