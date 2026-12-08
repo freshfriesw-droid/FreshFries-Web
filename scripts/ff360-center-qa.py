@@ -582,6 +582,16 @@ with sync_playwright() as pw:
   p.evaluate("()=>window.__hrMonthDrift=false")
   month.locator('#ff360HrMonthLoad').click();month.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
   setval(hrmap(envelope('b2')),hrids['b2']);ck(f'{w} HR clears previous evidence on scope change',hr.locator('#ff360HrEvidence').input_value()=='' and hr.locator('#ff360HrDayForm').is_hidden());ck(f'{w} individual month clears on scope change',month.locator('#ff360HrMonthRows').inner_text()=='')
+  # Central reports reuse the exact monthly renderer, but expose no daily mutation controls or transport.
+  p.locator('#ff360-home-button').click();home.locator('[data-module=reports]').click();setval(hrmap(envelope('b1')),hrids['b1'])
+  central_hr=home.locator('#ff360HrDayWorkspace');central_hr.wait_for(state='visible')
+  ck(f'{w} central HR readonly controls and scoped branch',central_hr.locator('#ff360HrSave,#ff360HrRecover,#ff360HrRetry,#ff360HrRead,#ff360HrDayForm').count()==0 and central_hr.locator('#ff360HrBranch').input_value()==hrids['b1'] and central_hr.locator('#ff360HrBranch').is_disabled())
+  nreq=p.evaluate("()=>__hrRequests.length");central_hr.locator('#ff360HrLoad').click();central_hr.locator('#ff360HrStatus[data-status=list]').wait_for();central_hr.locator('#ff360HrEmployee').select_option('FF-EMP-0001')
+  cm=central_hr.locator('#ff360HrMonth');cm.locator('#ff360HrMonthLoad').click();cm.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+  with p.expect_download() as download:cm.locator('#ff360HrMonthExport-csv').click()
+  ck(f'{w} central HR CSV identical to individual source',list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding='utf-8-sig'))))==mrows and p.evaluate("n=>__hrRequests.slice(n).length===1&&__hrRequests.at(-1).command==='workspace'",nreq))
+  p.evaluate("()=>window.__hrMonthDrift=true");cm.locator('#ff360HrMonthExport-csv').click();cm.locator('#ff360HrMonthStatus[data-status=unavailable]').wait_for();ck(f'{w} central HR changed evidence blocks export',cm.locator('#ff360HrMonthExport-csv').is_disabled())
+  p.evaluate("()=>window.__hrMonthDrift=false");cm.locator('#ff360HrMonthLoad').click();cm.locator('#ff360HrMonthStatus[data-status=verified]').wait_for();setval(hrmap(envelope('b2')),hrids['b2']);ck(f'{w} central HR branch change clears personal evidence',cm.locator('#ff360HrMonthRows').inner_text()=='' and cm.is_hidden())
   p.evaluate("()=>__hrRestore()");p.evaluate("m=>{for(const b of data.branches)b.id=Object.keys(m).find(k=>m[k]===b.id)||b.id}",hrids)
   p.locator('#ff360-home-button').click();home.locator('[data-module=inventory]').click()
   # Structural identities: existing private transport; no approval, registration or posting.
