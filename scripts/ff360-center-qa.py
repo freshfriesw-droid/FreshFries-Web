@@ -907,6 +907,30 @@ with sync_playwright() as pw:
    p.evaluate("()=>__centralCostMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} institutional receipt drift blocks entire export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} institutional closed source blocks export',rx.is_disabled())
    p.evaluate("()=>__centralCostMode='partial'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='truncated'");ck(f'{w} institutional incomplete source blocks export',rx.is_disabled())
+   # Stock movement evidence and four-source report: exact historical units, no implied balance.
+   p.evaluate("""()=>{const old=window.fetch;window.__stockMode='valid';window.__stockCalls=[];window.__stockRestore=()=>window.fetch=old;window.fetch=async(u,o)=>{if(!String(u).endsWith('/functions/v1/ff360-master-editor')||!o?.body)return old(u,o);const q=JSON.parse(o.body);if(q.action!=='f11_stock_movement_evidence')return old(u,o);__stockCalls.push(q);const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),mode=__stockMode,gate=mode!=='closed',row={movement_id:id(117),business_date:q.start,warehouse_id:id(103),material_id:id(105),kind:'transfer',direction:'out',unit:'kg',quantity:mode==='drift'?'1.6':'1.5'},second={...row,warehouse_id:id(119),direction:'in'};return new Response(JSON.stringify({ok:true,result:{mode:'stock_movement_legs_evidence_only',branch_id:q.branch_id,start:q.start,end:q.end,timezone:'Asia/Aden',date_basis:'movement_business_date',gate_enabled:gate,commercial_activation:false,valuation_allowed:false,balance_inferred:mode==='bad',limit:100,has_more:mode==='partial',rows:gate?(mode==='empty'?[]:mode==='partial'?Array.from({length:100},(_,i)=>({...row,movement_id:id(500+i)})):[row,second]):[]}}),{status:200})}}""")
+   try:
+    rp.locator('#ff360FinReportType').select_option('f11_stock_movement_evidence');rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+    ck(f'{w} F11 stock exact two warehouse legs and independent filters',rp.locator('[data-ff360-stock-movement]').count()==2 and rp.locator('#ff360FinReportShift').is_disabled() and rp.locator('#ff360FinReportMethod').is_disabled() and '1.5 kg' in rp.inner_text() and p.evaluate("()=>Object.keys(__stockCalls.at(-1)).sort().join(',')==='action,branch_id,end,start'"))
+    with p.expect_download() as info:rx.click()
+    stock=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+    ck(f'{w} F11 stock CSV exact historical units, direction and quantity',len(stock)==3 and all(len(r)==12 for r in stock) and stock[1][7:11]==['تحويل','صادر','1.5','kg'] and stock[2][8]=='وارد')
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'));ck(f'{w} F11 stock XLSX exact',xr==stock)
+    if os.environ.get('FF360_QA_PDF_BUNDLE'):
+     with p.expect_download(timeout=60000) as info:rp.locator('#ff360FinReportExport-pdf').click()
+     raw=Path(info.value.path()).read_bytes();ck(f'{w} F11 stock actual PDF',raw.startswith(b'%PDF-') and b'%%EOF' in raw[-64:] and len(raw)>1000)
+    p.evaluate("()=>__stockMode='drift'");rx.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='unavailable'");ck(f'{w} F11 stock source drift denies export',rx.is_disabled())
+    for mode,state in [('closed','closed'),('bad','unavailable'),('partial','truncated'),('empty','verified')]:
+     p.evaluate("m=>__stockMode=m",mode);rl.click();p.wait_for_function("s=>document.getElementById('ff360FinReportStatus').dataset.status===s",arg=state);ck(f'{w} F11 stock {mode} export state',rx.is_enabled()==(mode=='empty'))
+    p.evaluate("()=>{__stockMode='valid';__centralCostMode='valid';__financialReportMode='valid';__productReportMode='valid'}")
+    rp.locator('#ff360FinReportType').select_option('institutional_stock_evidence');rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='verified'")
+    ck(f'{w} F11 four-source institutional report separate stock, purchase, sales',rp.locator('[data-ff360-institutional-source]').count()==3 and rp.locator('[data-ff360-stock-movement]').count()==2 and rp.locator('[data-ff360-purchase-receipt]').count()==2)
+    with p.expect_download() as info:rx.click()
+    four=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
+    ck(f'{w} F11 institutional stock exact evidence and no monetary value',all(len(r)==16 for r in four) and four[-2][4]=='حركات المخزون' and four[-2][8:10]==['1.5',''] and four[-2][12:14]==['kg','وحدة تاريخية'])
+    xn,xr=read_xlsx(rp.locator('#ff360FinReportExport-xlsx'));ck(f'{w} F11 institutional stock XLSX exact',xr==four)
+    p.evaluate("()=>__stockMode='closed'");rl.click();p.wait_for_function("()=>document.getElementById('ff360FinReportStatus').dataset.status==='closed'");ck(f'{w} F11 fourth source closed blocks entire report',rx.is_disabled() and rp.locator('[data-ff360-institutional-source]').count()==0)
+   finally:p.evaluate("()=>{__stockRestore();delete window.__stockRestore}")
    rp.locator('#ff360FinReportType').select_option('f8_cost_evidence')
    for mode,status in [('bad','unavailable'),('partial','truncated'),('closed','closed')]:
     p.evaluate("m=>__centralCostMode=m",mode);rl.click();p.wait_for_function("s=>document.getElementById('ff360FinReportStatus').dataset.status===s",arg=status);ck(f'{w} central receipt {mode} blocked export',rx.is_disabled())
