@@ -11,7 +11,10 @@ BEGIN
     ('public.ff38_create_delivery_order(uuid,text,text,jsonb,numeric,text)',false),
     ('public.ff38_create_order_addition(uuid,jsonb)',false),
     ('public.ff49_catalog()',true),
-    ('public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)',true),
+    -- PR222: legacy direct reservation mutation explicitly denied; keep service grant.
+    ('public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)',false),
+    -- PR199: existing cashier snapshot now includes FF360 read-only readiness.
+    ('public.ff49_snapshot()',true),
     ('public.ff50_change_request(uuid,jsonb,text)',true),
     ('public.ff52_late_addition_create(uuid,jsonb)',true),
     ('public.ff52_regular_addition_create(uuid,jsonb)',true),
@@ -32,6 +35,10 @@ BEGIN
     THEN RAISE EXCEPTION 'F12 RPC ACL changed: %',e.signature; END IF;
     matched := matched + 1;
   END LOOP;
+  IF NOT has_function_privilege('service_role','public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)','EXECUTE')
+    OR md5(pg_get_functiondef('public.ff49_create_reservation(uuid,text,text,timestamptz,jsonb,text)'::regprocedure)) IS DISTINCT FROM '891d8356b06aaa8b62f864ff0c6f579f'
+    OR md5(pg_get_functiondef('public.ff49_snapshot()'::regprocedure)) IS DISTINCT FROM 'c5fb7a8e5326c938ca1e98cd5ba9ab9b'
+    THEN RAISE EXCEPTION 'F12 reviewed reservation/snapshot boundary changed'; END IF;
   SELECT count(*) INTO discovered FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND (p.prosrc ILIKE '%ff360%' OR p.proname LIKE 'ff360%');
   IF discovered <> matched THEN RAISE EXCEPTION 'F12 unreviewed directly linked RPC'; END IF;
@@ -44,5 +51,5 @@ BEGIN
     THEN RAISE EXCEPTION 'F12 active branch scope changed'; END IF;
 END $qa$;
 SELECT 'PASS: F12 directly linked RPC metadata and branch scope' AS result,
-  12 AS reviewed_signatures, 0 AS anon_execute, 10 AS authenticated_execute,
-  2 AS authenticated_denied, 3 AS active_branches;
+  13 AS reviewed_signatures, 0 AS anon_execute, 10 AS authenticated_execute,
+  3 AS authenticated_denied, 3 AS active_branches;

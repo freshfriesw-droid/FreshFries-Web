@@ -2054,6 +2054,19 @@ function validDriverCustodyReviewResult(r,b){
   const alive=()=>current()&&section.isConnected&&section.getClientRects().length>0;
   const key='ff360-custody-pending-v1:'+owner+':'+b.branch_id+':'+b.driver_id+':'+b.day+':'+z.id;
   const marker=()=>{const raw=sessionStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);if(!exact(p,['request_id','digest'])||!uuid(p.request_id)||typeof p.digest!=='string'||!/^[0-9a-f]{64}$/.test(p.digest))throw Error('marker');return p};
+  const digestPayload=async payload=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)))),x=>x.toString(16).padStart(2,'0')).join('');
+  // The existing v1 marker hashes the exact submitted JSON. PostgreSQL numeric
+  // text may normalize trailing zeroes; try only the equivalent permitted forms.
+  const amountForms=value=>{const [a,b='']=value.split('.'),c=b.padEnd(2,'0');const forms=[a+'.'+c];if(c[1]==='0')forms.push(a+'.'+c[0]);if(c==='00')forms.push(a);return forms;};
+  async function matchesPending(record,pending){
+   if(record.request_id!==pending.request_id)return false;
+   for(const declared_cash of amountForms(record.declared_cash))for(const counted_cash of amountForms(record.counted_cash)){
+    const payload={action:'driver_custody_draft_save',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,request_id:record.request_id,settlement_id:z.id,shift_id:record.shift_id,desk_code:record.desk_code,declared_cash,counted_cash,evidence_ref:record.evidence_ref,previous_id:record.previous_id};
+    if(!custodyContract.validDriverCustodyRequest(payload))return false;
+    if(await digestPayload(payload)===pending.digest)return true;
+   }
+   return false;
+  }
   const message=(t,state)=>{say.textContent=t;say.dataset.status=state};
   const controls=()=>{for(const x of [shift,declared,counted,evidence,previous,confirm,refresh])x.disabled=busy;save.disabled=busy||!shifts.length||!reviewReady;button.disabled=busy};
   async function call(payload){
@@ -2061,11 +2074,11 @@ function validDriverCustodyReviewResult(r,b){
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(payload),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const v=await response.json(),again=await connection.auth.getSession();if(!alive()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true)throw Error('unverified');return v.result;
   }
-  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];reviewReady=false;shift.replaceChildren(new Option('اختر الوردية',''));controls();
+  refresh.onclick=async()=>{if(!alive()||busy)return;busy=true;shifts=[];reviewReady=false;shift.replaceChildren(new Option('اختر الوردية',''));controls();message('جارٍ التحقق من المسودة والورديات…','loading');
    try{const pending=marker(),q={action:'driver_custody_draft_review',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,settlement_id:z.id,request_id:null};
     const latest=await call(q);if(!custodyContract.validDriverCustodyReviewResult(latest,q))throw Error('review');
     let recovered=null;
-    if(pending){const rq={...q,request_id:pending.request_id},v=await call(rq);if(!custodyContract.validDriverCustodyReviewResult(v,rq)||v.latest_id!==latest.latest_id||v.latest_revision!==latest.latest_revision)throw Error('review conflict');if(v.record){recovered=v.record;sessionStorage.removeItem(key);}}
+    if(pending){const rq={...q,request_id:pending.request_id},v=await call(rq);if(!custodyContract.validDriverCustodyReviewResult(v,rq)||v.latest_id!==latest.latest_id||v.latest_revision!==latest.latest_revision)throw Error('review conflict');if(v.record){if(!await matchesPending(v.record,pending)||!alive())throw Error('recovery identity');const still=marker();if(!still||still.request_id!==pending.request_id||still.digest!==pending.digest)throw Error('marker changed');recovered=v.record;sessionStorage.removeItem(key);}}
     previous.value=latest.latest_id||'';if(latest.record&&(!pending||recovered)){declared.value=latest.record.declared_cash;counted.value=latest.record.counted_cash;evidence.value=latest.record.evidence_ref;confirm.checked=false;}
     reviewReady=true;
     if(recovered)message('تم استرجاع الطلب المحفوظ '+recovered.id+' · الإصدار '+recovered.revision+' · الفرق '+recovered.difference+' ر.ي. لا تسليم مؤكد.','saved');
@@ -2082,7 +2095,7 @@ function validDriverCustodyReviewResult(r,b){
    try{
     prior=marker();payload={action:'driver_custody_draft_save',branch_id:b.branch_id,driver_id:b.driver_id,day:b.day,request_id:prior?.request_id||crypto.randomUUID(),settlement_id:z.id,shift_id:selected.id,desk_code:selected.desk_code,declared_cash:declared.value,counted_cash:counted.value,evidence_ref:evidence.value,previous_id:previous.value||null};
     if(!custodyContract.validDriverCustodyRequest(payload))throw Error('input');
-    digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)))),x=>x.toString(16).padStart(2,'0')).join('');
+    digest=await digestPayload(payload);
     if(!alive())return;if(prior&&prior.digest!==digest){message('الطلب السابق معلق؛ يجب إدخال نفس بياناته، لا إنشاء طلب جديد.','uncertain');return}
     sessionStorage.setItem(key,JSON.stringify({request_id:payload.request_id,digest}));message('جارٍ التحقق من الطلب '+payload.request_id,'loading');
     const v=await call(payload);if(!custodyContract.validDriverCustodyResult(v,payload)||v.cashier_id!==selected.cashier_id)throw Error('result');
@@ -4147,9 +4160,12 @@ const FUNCTIONAL_PROGRESS_DIMENSIONS={development:'التطوير البرمجي
 function readFunctionalProgress(p){
  const v=p?.metrics?.functional_v2;if(!v||v.schema_version!==2||v.source_record!==194||v.mode!=='weighted_evidence_coverage_not_launch_or_effort'||v.parent_count!==44||!Array.isArray(v.items)||v.items.length<44||v.items.length>500)return null;
  const parents=new Map(p.criteria.map(x=>[x.id,x])),seen=new Set(),covered=new Set(),text=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.length<=n;
- if(!text(v.method,1000)||!text(v.limitations,1000)||!v.weights||![1,2,3].every(k=>text(v.weights[k],200)))return null;
+ // V2 is separately observed in the verified knowledge source. V1 may be older.
+ const at=Date.parse(v.at),now=Date.parse(p.as_of),mirrored=Date.parse(p.mirrored_at);
+ if(typeof v.at!=='string'||![at,now,mirrored].every(Number.isFinite)||at>now+60000||at>mirrored+60000)return null;
+ if(!text(v.method,1000)||!text(v.limitations,8000)||!v.weights||![1,2,3].every(k=>text(v.weights[k],200)))return null;
  for(const x of v.items){
-  if(!x||!parents.has(x.parent)||typeof x.id!=='string'||!x.id.startsWith(x.parent+'-')||!/^\d{2,3}$/.test(x.id.slice(x.parent.length+1))||seen.has(x.id)||x.phase!==parents.get(x.parent).phase||!Object.hasOwn(FUNCTIONAL_PROGRESS_DIMENSIONS,x.dimension)||![1,2,3].includes(x.weight)||!Number.isSafeInteger(x.done)||!Number.isSafeInteger(x.total)||x.total<1||x.total>100000||x.done<0||x.done>x.total||!text(x.title,300)||!text(x.evidence,500))return null;
+  if(!x||!parents.has(x.parent)||typeof x.id!=='string'||!x.id.startsWith(x.parent+'-')||!/^\d{2,3}$/.test(x.id.slice(x.parent.length+1))||seen.has(x.id)||x.phase!==parents.get(x.parent).phase||!Object.hasOwn(FUNCTIONAL_PROGRESS_DIMENSIONS,x.dimension)||![1,2,3].includes(x.weight)||!Number.isSafeInteger(x.done)||!Number.isSafeInteger(x.total)||x.total<1||x.total>100000||x.done<0||x.done>x.total||!text(x.title,300)||!text(x.evidence,2000))return null;
   if(parents.get(x.parent).status==='verified'&&x.done!==x.total)return null;
   seen.add(x.id);covered.add(x.parent);
  }
@@ -4158,17 +4174,46 @@ function readFunctionalProgress(p){
  const equal=(a,b)=>a&&a.total===b.total&&Number.isFinite(a.earned)&&Math.abs(a.earned-b.earned)<0.000002&&Number.isFinite(a.percent)&&Math.abs(a.percent-b.percent)<=0.005001;
  const overall=calc(v.items),dimensions=Object.fromEntries(Object.keys(FUNCTIONAL_PROGRESS_DIMENSIONS).map(k=>[k,calc(v.items.filter(x=>x.dimension===k))])),phases=Object.fromEntries(PROGRESS_PHASES.map((_,i)=>['F'+i,calc(v.items.filter(x=>x.phase==='F'+i))]));
  if(!equal(v.overall,overall)||Object.keys(v.dimensions||{}).length!==6||Object.keys(v.phases||{}).length!==13||Object.entries(dimensions).some(([k,a])=>!equal(v.dimensions[k],a))||Object.entries(phases).some(([k,a])=>!equal(v.phases[k],a)))return null;
- return {...v,overall,dimensions,phases};
+ return {...v,overall,dimensions,phases,stale:at<now-7200000};
+}
+function functionalMatchingRows(v,f){
+ const q=String(f.query||'').trim().toLocaleLowerCase();
+ return v.items.filter(x=>(!f.phase||x.phase===f.phase)&&(!f.dimension||x.dimension===f.dimension)&&(!f.status||f.status===(x.done===x.total?'complete':x.done===0?'open':'partial'))&&(!q||[x.id,x.parent,x.title,x.evidence].join(' ').toLocaleLowerCase().includes(q)));
+}
+function functionalEvidenceChunks(value){
+ const chars=Array.from(value),chunks=[];for(let i=0;i<chars.length;i+=320)chunks.push(chars.slice(i,i+320).join(''));return chunks;
+}
+function functionalPdfRows(rows){
+ return [['العنصر / المعيار','المرحلة والبعد والوزن والاستيفاء','العنوان / المقطع','الدليل الكامل','المصدر ووقت التحقق UTC'],...rows.slice(1).flatMap(x=>{const chunks=functionalEvidenceChunks(x[5]);return chunks.map((part,i)=>[x[0],x[1]+' · وزن '+x[3]+' · '+x[4],x[2]+(chunks.length>1?' · مقطع '+(i+1)+' / '+chunks.length:''),part,x[7]+' · '+x[6]])})];
+}
+function functionalWorklistCsv(envelope,f,format='csv'){
+ const v=readFunctionalProgress(readDevelopmentProgress(envelope));if(!v||v.stale)return null;
+ const selected=functionalMatchingRows(v,f);if(!selected.length)return null;
+ let rows=[['العنصر / المعيار','المرحلة / البعد','العنوان','الوزن','المتحقق / المطلوب','الدليل','وقت تحقق V2 UTC','المصدر'],...selected.map(x=>[x.id+' / '+x.parent,x.phase+' / '+FUNCTIONAL_PROGRESS_DIMENSIONS[x.dimension],x.title,String(x.weight),x.done+' / '+x.total,x.evidence,v.at,'Knowledge Hub / 194 — تطوير فقط'])];
+ if(format==='pdf'){rows=functionalPdfRows(rows);if(rows.length>250)return null;}
+ return {title:'كشف العناصر الوظيفية الموزونة V2 — لا قبول أو إطلاق',filename:'FF360-functional-worklist-'+v.at.slice(0,10)+'.csv',rows,content:'\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')};
 }
 function appendFunctionalProgress(root,p){
- const v=readFunctionalProgress(p);if(!v){if(p?.metrics?.functional_v2)root.append(create('p','ff360-muted','القياس الوظيفي V2 غير متسق؛ لا تُعرض نسب غير متحققة.'));return;}
+ const v=readFunctionalProgress(p);if(!v){delete root.ff360FunctionalFilters;if(p?.metrics?.functional_v2)root.append(create('p','ff360-muted','القياس الوظيفي V2 غير متسق؛ لا تُعرض نسب غير متحققة.'));return;}
+ if(v.stale){delete root.ff360FunctionalFilters;root.append(create('p','ff360-muted','لقطة القياس الوظيفي V2 متقادمة؛ لا تُعرض نسب قديمة.'));return;}
  const sec=create('section','ff360-module');sec.dataset.ff360FunctionalProgress='';sec.append(create('h3','','القياس الوظيفي الموزون V2'),create('p','ff360-muted','تغطية العناصر المسجلة بالأدلة — ليست نسبة جاهزية الإطلاق أو تقدير زمن المشروع.'));
+ const stamp=create('p','ff360-muted','وقت تحقق V2: '+new Date(v.at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})+' · Knowledge Hub / 194');stamp.dataset.ff360FunctionalObservedAt=v.at;sec.append(stamp);
  const fmt=x=>x.total?x.percent.toFixed(2)+'% · متبقٍ '+(100-x.percent).toFixed(2)+'%':'غير قابل للحساب';
  const grid=create('div','ff360-kpis'),card=(key,title,x)=>{const a=create('article','ff360-kpi'),n=create('strong','ff360-value',fmt(x));n.dataset.ff360FunctionalMetric=key;a.append(create('span','ff360-muted',title),n,create('small','ff360-muted','وزن مثبت '+x.earned.toFixed(2)+' / '+x.total));grid.append(a);};
  card('overall','تغطية العناصر الوظيفية المسجلة',v.overall);for(const [k,title] of Object.entries(FUNCTIONAL_PROGRESS_DIMENSIONS))card(k,title,v.dimensions[k]);sec.append(grid);
- const detail=create('details','ff360-module');detail.append(create('summary','','تفصيل '+v.items.length+' عنصرًا / '+v.parent_count+' معيارًا'));
- for(const [i,title] of PROGRESS_PHASES.entries()){const key='F'+i,phase=create('details','ff360-module');phase.dataset.ff360FunctionalPhase=key;phase.append(create('summary','',key+' — '+title+' · '+fmt(v.phases[key])));for(const x of v.items.filter(a=>a.phase===key)){const item=create('article');item.dataset.ff360FunctionalItem=x.id;item.append(create('h4','',x.id+' — '+x.title),create('p','',FUNCTIONAL_PROGRESS_DIMENSIONS[x.dimension]+' · وزن '+x.weight+' · '+x.done+' / '+x.total),create('p','ff360-muted',x.evidence));phase.append(item);}detail.append(phase);}
- sec.append(detail,create('p','ff360-muted',v.method),create('p','ff360-muted',v.limitations));root.append(sec);
+ if(!root.ff360FunctionalFilters||root.ff360FunctionalFilters.owner!==actor||root.ff360FunctionalFilters.epoch!==navEpoch)root.ff360FunctionalFilters={owner:actor,epoch:navEpoch,phase:'',dimension:'',status:'',query:''};
+ const filters=root.ff360FunctionalFilters,controls=create('div','ff360-actions');controls.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
+ function select(key,label,options){const box=create('label','');box.style.cssText='flex:1 1 150px;min-width:0';box.append(create('span','ff360-muted',label));const el=create('select','');el.dataset.ff360FunctionalFilter=key;el.style.cssText='width:100%;min-width:0';for(const [val,title] of options)el.append(new Option(title,val));el.value=filters[key];el.onchange=()=>{filters[key]=el.value;render()};box.append(el);controls.append(box)}
+ select('phase','المرحلة',[['','كل المراحل'],...PROGRESS_PHASES.map((x,i)=>['F'+i,'F'+i+' — '+x])]);
+ select('dimension','البعد',[['','كل الأبعاد'],...Object.entries(FUNCTIONAL_PROGRESS_DIMENSIONS)]);
+ select('status','التغطية',[['','كل الحالات'],['open','غير متحقق'],['partial','متحقق جزئيًا'],['complete','متحقق بالكامل']]);
+ const label=create('label','');label.style.cssText='flex:1 1 180px;min-width:0';label.append(create('span','ff360-muted','بحث في العنصر والدليل'));const search=create('input','');search.type='search';search.maxLength=120;search.dataset.ff360FunctionalFilter='query';search.value=filters.query;search.style.cssText='width:100%;min-width:0';search.oninput=()=>{filters.query=search.value;render()};label.append(search);controls.append(label);
+ const actions=create('div','ff360-actions'),buttons=[];for(const [format,title] of [['csv','CSV'],['xlsx','Excel'],['pdf','PDF']]){const b=create('button','',title);b.type='button';b.dataset.ff360FunctionalExport=format;b.onclick=()=>{const captured={...filters},fingerprint=JSON.stringify(captured);void ff360DownloadScopedReport(root,e=>functionalWorklistCsv(e,captured,format),format,['governance'],()=>JSON.stringify(root.ff360FunctionalFilters)===fingerprint)};buttons.push(b);actions.append(b)}
+ const result=create('p','ff360-muted');result.dataset.ff360FunctionalMatchCount='';const detail=create('details','ff360-module'),summary=create('summary',''),list=create('div','');detail.append(summary,list);sec.append(controls,actions,result,detail);
+ function render(){const selected=functionalMatchingRows(v,filters);result.textContent='العناصر المطابقة: '+selected.length+' / '+v.items.length;summary.textContent='تفصيل '+selected.length+' عنصرًا / '+v.parent_count+' معيارًا أصلًا';detail.open=Boolean(filters.phase||filters.dimension||filters.status||filters.query.trim());const pdfTooLarge=1+selected.reduce((n,x)=>n+functionalEvidenceChunks(x.evidence).length,0)>250;if(pdfTooLarge)result.textContent+=' · PDF يتجاوز حد الصفوف؛ ضيّق المرشحات أو استخدم CSV/Excel.';for(const b of buttons)b.disabled=!selected.length||(b.dataset.ff360FunctionalExport==='pdf'&&pdfTooLarge);list.replaceChildren();
+ for(const [i,title] of PROGRESS_PHASES.entries()){const key='F'+i,items=selected.filter(a=>a.phase===key);if(!items.length)continue;const phase=create('details','ff360-module');phase.dataset.ff360FunctionalPhase=key;phase.open=detail.open;phase.append(create('summary','',key+' — '+title+' · '+fmt(v.phases[key])+' (كامل المرحلة)'));for(const x of items){const item=create('article');item.dataset.ff360FunctionalItem=x.id;item.style.overflowWrap='anywhere';item.append(create('h4','',x.id+' — '+x.title),create('p','',FUNCTIONAL_PROGRESS_DIMENSIONS[x.dimension]+' · وزن '+x.weight+' · '+x.done+' / '+x.total),create('p','ff360-muted',x.evidence));phase.append(item);}list.append(phase);}
+ }
+ render();sec.append(create('p','ff360-muted',v.method),create('p','ff360-muted',v.limitations));root.append(sec);
 }
 function progressMatchingRows(p,f){
  const query=String(f.query||'').trim().toLocaleLowerCase();
@@ -4182,15 +4227,15 @@ function progressWorklistCsv(v,f){
 }
 function paintDevelopmentProgress(v){
  const root=home.querySelector('[data-ff360-progress-panel]');if(!root)return;
- const p=readDevelopmentProgress(v),branch=$x('ffx-branch')?.value||null,sig=JSON.stringify([branch,p?.observed_at,p?.stale,p?.criteria,p?.metrics]);
+ const p=readDevelopmentProgress(v),branch=$x('ffx-branch')?.value||null,weighted=readFunctionalProgress(p),sig=JSON.stringify([branch,p?.observed_at,p?.stale,weighted?.stale??null,p?.criteria,p?.metrics]);
  if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
  if(!root.ff360ProgressFilters||root.ff360ProgressFilters.owner!==actor||root.ff360ProgressFilters.epoch!==navEpoch||branch||!p||p.stale)root.ff360ProgressFilters={owner:actor,epoch:navEpoch,phase:'',status:'',query:''};
  const filters=root.ff360ProgressFilters;
  const status=create('p','ff360-muted');status.setAttribute('role','status');root.append(status);
- if(branch){status.textContent='مؤشرات المشروع متاحة للنطاق العام للمدير فقط.';return;}
- if(!p){status.textContent='حالة التقدم غير متاحة أو غير متسقة؛ لا تُعرض نسب افتراضية.';return;}
+ if(branch){delete root.ff360FunctionalFilters;status.textContent='مؤشرات المشروع متاحة للنطاق العام للمدير فقط.';return;}
+ if(!p){delete root.ff360FunctionalFilters;status.textContent='حالة التقدم غير متاحة أو غير متسقة؛ لا تُعرض نسب افتراضية.';return;}
  status.textContent='آخر تحقق: '+new Date(p.observed_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})+' · Knowledge Hub / 194';
- if(p.stale){status.textContent+=' · لقطة متقادمة؛ بانتظار التحديث الموثق.';return;}
+ if(p.stale){status.textContent+=' · لقطة V1 متقادمة؛ بانتظار التحديث الموثق.';appendFunctionalProgress(root,p);return;}
  const rows=p.criteria,m=p.metrics,count=(r,s)=>r.filter(x=>x.status===s).length;
  const ratio=(a,b)=>b?String((100*a/b).toFixed(1))+'% · '+a+' / '+b:'غير قابل للحساب';
  const grid=create('div','ff360-kpis');
@@ -4644,6 +4689,53 @@ async function ff360DownloadScopedReport(root,build,format,modules,scopeCheck=()
  finally{ff360ReportExportPending=false;}
 }
 function downloadInstitutionalReadiness(root,format='csv'){return ff360DownloadScopedReport(root,institutionalReadinessCsv,format,['reports']);}
+// F11: reuse only the existing scoped A08 envelope and validated source contracts.
+function customReadinessSources(v){
+ const full=institutionalReadinessCsv(v);if(!full)return null;
+ const branch=v.branch_id===null?'all':v.branch_scope.find(b=>b.branch_id===v.branch_id)?.branch_code;if(!branch)return null;
+ const rows=full.rows.map(r=>[...r]),stamp=new Date(v.as_of).toISOString();
+ const add=(group,label,value,source,at,period,limits)=>rows.push([group,label,String(value),branch,source,at,period,limits]);
+ const deliveryLimits='التوصيل فقط؛ الفروع التشغيلية؛ لا مبيعات أو تحصيل؛ لا جمع بين المؤشرات';
+ for(const [key,label] of FF360_METRICS){const card=v.cards.find(x=>x.metric_key===key);if(!card||!safeCount(v.totals[key]))return null;add('التوصيل والتشغيل',label,v.totals[key],'A08 / ff80_dashboard_metrics',stamp,card.period_key==='live'?'لقطة لحظية بتاريخ القراءة':v.business_day+' — اليوم التشغيلي',deliveryLimits);}
+ const finance=readFinancialDev(v);if(finance){const at=new Date(finance.as_of).toISOString();for(const [k,label] of FINANCIAL_DEV_COUNTS)add('المبيعات والصناديق — أعداد',label,finance[k],'A08 / financial_development v1',at,'جميع السجلات التطويرية المحفوظة','أعداد وليست مبالغ أو أرصدة؛ لا تشغيل تجاري؛ '+(finance.gate_enabled?'بوابة الاختبار مفعلة':'البوابة مغلقة'));}
+ const invoice=readInvoiceReview(v);if(invoice){for(const [k,label] of INVOICE_REVIEW_COUNTS)add('رقابة مراجع الفواتير',label,invoice[k],'A08 / '+invoice.source,stamp,invoice.start+' — '+invoice.end+' · تاريخ تسجيل المرجع، صنعاء','مراجع اختيارية؛ ليست فواتير فريدة أو إيرادات');}
+ const audit=readAudit(v);if(audit){for(const day of audit.days)add('سجل الرقابة — أعداد الأحداث','أحداث التدقيق',day.event_count,'A08 / '+audit.source,stamp,day.calendar_date+' — يوم تقويمي، صنعاء','عدد الأحداث فقط؛ لا أسماء أو تفاصيل شخصية؛ الفروع التشغيلية');}
+ const gl=readGlPeriod(v);if(gl){const at=new Date(gl.as_of).toISOString(),period=gl.start+' — '+gl.end+' · أيام تشغيلية، صنعاء',limits='حركة تطويرية فقط؛ لا أرصدة افتتاحية أو ربح؛ '+(gl.status==='review_required'?'تستلزم المراجعة؛ المبالغ محجوبة':gl.status==='no_movements'?'لا حركات مسجلة؛ لا استنتاج أرصدة صفرية':gl.details_status==='limit_exceeded'?'التفاصيل تتجاوز الحد؛ لا تصدير جزئي':'تفاصيل الحركة مكتملة');
+ for(const [k,label] of [['entries','القيود ضمن الفترة'],['valid_entries','قيود متوازنة ومختومة'],['review_required','قيود تحتاج مراجعة'],['reversal_entries','قيود عكسية ضمن الفترة']])add('رقابة حركة القيود',label,gl[k],'A08 / '+gl.source,at,period,limits);
+ if(gl.status==='verified_period_movements'&&gl.details_status==='complete')for(const [k,label] of GL_PERIOD_AMOUNTS)add('حركة القيود — مبالغ مستقلة',label+' (ر.ي)',gl.totals[k],'A08 / '+gl.source,at,period,limits);}
+ return {...full,rows};
+}
+const customReadinessState=new WeakMap();
+function customReadinessCsv(v,groups){
+ const full=customReadinessSources(v);
+ if(!full||!Array.isArray(groups)||!groups.length||new Set(groups).size!==groups.length)return null;
+ const available=new Set(full.rows.slice(1).map(r=>r[0]));
+ if(groups.some(g=>typeof g!=='string'||!available.has(g)))return null;
+ const wanted=new Set(groups),rows=[full.rows[0],...full.rows.slice(1).filter(r=>wanted.has(r[0]))];
+ if(rows.length<2)return null;
+ return {title:'تقرير مخصص لمؤشرات الجاهزية التطويرية',filename:full.filename.replace('development-readiness-','development-custom-'),rows,content:'\uFEFF'+rows.map(r=>r.map(ff47CsvCell).join(',')).join('\r\n')};
+}
+function appendCustomReadiness(root,v){
+ const full=customReadinessSources(v);if(!full){customReadinessState.delete(root);return;}
+ const key=JSON.stringify([kpiScope(),navEpoch]),groups=[...new Set(full.rows.slice(1).map(r=>r[0]))];
+ let state=customReadinessState.get(root);
+ if(!state||state.key!==key){state={key,selected:[],version:0};customReadinessState.set(root,state);}
+ if(state.selected.some(g=>!groups.includes(g))){state.selected=[];state.version++;}
+ const panel=create('section','ff360-module');panel.dataset.ff360CustomReadiness='';
+ panel.append(create('h3','','تقرير مخصص لمؤشرات الجاهزية'),create('p','ff360-muted','اختر مجموعات التشغيل والمبيعات والرقابة والحسابات والمخزون والموارد البشرية المتاحة في النطاق الحالي. لكل مؤشر مصدر وفترة ووحدة؛ لا جمع بين المصادر، ولا أرصدة أو تشغيل تجاري. التفاصيل في تقاريرها الأصلية.'));
+ const choices=create('div','ff360-grid'),status=create('p','ff360-muted');status.setAttribute('role','status');status.dataset.ff360CustomStatus='';
+ const details=create('details','ff360-module'),summary=create('summary','','معاينة المؤشرات المحددة');details.append(summary);const preview=create('div','');preview.dataset.ff360CustomPreview='';details.append(preview);
+ const controls=create('div','ff360-actions'),buttons=[];
+ function render(){
+  const file=customReadinessCsv(v,state.selected);status.textContent=file?('مجموعات مختارة: '+state.selected.length+' · مؤشرات: '+(file.rows.length-1)):'لم تحدد مجموعات قابلة للتصدير.';
+  preview.replaceChildren();details.hidden=!file;const pdfTooLarge=file&&file.rows.length>250;if(pdfTooLarge)status.textContent+=' · PDF يتجاوز الحد؛ قلّل المجموعات أو استخدم CSV/Excel.';for(const b of buttons)b.disabled=!file||(b.dataset.ff360CustomExport==='pdf'&&pdfTooLarge);
+  if(file)for(const row of file.rows.slice(1)){const item=create('p','ff360-muted',row[0]+' · '+row[1]+': '+row[2]+' · '+row[3]+' · '+row[4]+' · '+row[6]);item.dataset.ff360CustomRow='';preview.append(item);}
+ }
+ for(const group of groups){const label=create('label','ff360-module'),check=create('input','');check.type='checkbox';check.dataset.ff360CustomGroup=group;check.checked=state.selected.includes(group);label.append(check,document.createTextNode(' '+group));check.addEventListener('change',()=>{if(!panel.isConnected||customReadinessState.get(root)!==state)return;state.selected=groups.filter(g=>g===group?check.checked:state.selected.includes(g));state.version++;render();});choices.append(label);}
+ for(const [format,label] of [['csv','CSV'],['xlsx','Excel (.xlsx)'],['pdf','PDF']]){const button=create('button','ff360-module','تصدير المخصص '+label);button.type='button';button.dataset.ff360CustomExport=format;button.addEventListener('click',()=>{if(!panel.isConnected||customReadinessState.get(root)!==state||!state.selected.length)return;const selected=[...state.selected],version=state.version;void ff360DownloadScopedReport(root,data=>customReadinessCsv(data,selected),format,['reports'],()=>customReadinessState.get(root)===state&&state.version===version&&!!root.querySelector('[data-ff360-custom-readiness]'));});buttons.push(button);controls.append(button);}
+ panel.append(choices,status,details,controls);root.append(panel);render();
+}
+
 function readMaterialReferencePreview(v){
  const a=readInstitutionalDev(v),r=a?.material_reference_preview,p=r?.snapshot;
  if(!a||a.branch_id!==null||!r||typeof r.source_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.source_hash)||!Number.isFinite(Date.parse(r.source_at))||!p||p.schema_version!==1||p.source!=='Fresh Fries Knowledge Hub'||p.mode!=='reference_preview_only'||!['total','approved','pending','excluded'].every(k=>safeCount(p[k]))||p.total<1||p.total>1000||p.total!==p.approved+p.pending+p.excluded||!Array.isArray(p.cards)||p.cards.length!==p.approved)return null;
@@ -4763,8 +4855,8 @@ function appendMaterialReferencePreview(root,v){
 }
 function paintInstitutionalDev(v,scopeText){
  const root=home.querySelector('[data-ff360-institutional-dev]');if(!root)return;
- const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v),readReferenceSync(v),readGlPeriod(v)]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
- if(!a){const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
+ const a=readInstitutionalDev(v),module=root.dataset.ff360InstitutionalDev,sig=JSON.stringify([a,scopeText,module,readPosJournalReview(v),readReferenceSync(v),readGlPeriod(v),module==='reports'?customReadinessSources(v)?.rows:null]);if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
+ if(!a){customReadinessState.delete(root);const p=create('p','ff360-muted','مؤشرات الجاهزية المؤسسية غير متاحة أو بانتظار قراءة مصرح بها');p.setAttribute('role','status');root.append(p);return;}
  root.append(create('p','ff360-muted',scopeText+' · السجلات التطويرية المحفوظة · '+new Date(a.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})));
  const groups=module==='accounting'?['accounting']:module==='inventory'?['inventory','purchases']:module==='human_resources'?['hr']:['accounting','inventory','purchases','hr'];
  const titles={accounting:'الحسابات',inventory:'المخزون',purchases:'المشتريات',hr:'مراجعة الهوية الوظيفية'};
@@ -4777,15 +4869,30 @@ function paintInstitutionalDev(v,scopeText){
  if(module==='accounting'||module==='reports')appendPosJournalReview(root,v);
  if(module==='accounting'||module==='reports')appendGlPeriod(root,v);
  if(module==='reports')appendReferenceSync(root,v);
- if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);}
+ if(module==='reports'){const btn=create('button','ff360-module','تصدير مؤشرات الجاهزية CSV');btn.type='button';btn.dataset.ff360ReadinessExport='';btn.addEventListener('click',()=>void downloadInstitutionalReadiness(root));const excel=create('button','ff360-module','تصدير مؤشرات الجاهزية Excel (.xlsx)');excel.type='button';excel.dataset.ff360ReadinessXlsx='';excel.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'xlsx'));const pdf=create('button','ff360-module','تصدير مؤشرات الجاهزية PDF');pdf.type='button';pdf.dataset.ff360ReadinessPdf='';pdf.addEventListener('click',()=>void downloadInstitutionalReadiness(root,'pdf'));root.append(btn,excel,pdf);appendCustomReadiness(root,v);}
  root.append(create('p','ff360-muted','مؤشرات تطوير ومراجعة فقط، لا تمثل أرصدة مالية أو كميات مواد أو رواتب مستحقة. لا تشغيل تجاري.'));
 }
-const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).trim().toLowerCase();
+const centerNorm=s=>String(s??'').normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[\u0640\u064b-\u065f]/g,'').replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-1776)).replace(/\s+/g,' ').trim().toLowerCase();
+function centerSearchQuery(raw){return typeof raw==='string'&&raw.length<=80&&!/[\u0000-\u001f\u007f-\u009f]/.test(raw)?centerNorm(raw):null;}
 function centerOrders(q,v){
- if(!v||!roleAllowed('orders')||q.length<2||q.length>80)return [];
- return visibleOrders().filter(o=>o&&['cairo','khamseen','sam_mall'].includes(branchCode(o.branch_id))&&!['delivered','cancelled','canceled','closed'].includes(String(o.status))&&o.phase!=='delivered'&&[o.number,o.area].some(z=>centerNorm(z).includes(q))).slice(0,8);
+ if(!v||!roleAllowed('orders')||typeof q!=='string'||q.length<2||q.length>80||!Array.isArray(v.branch_scope))return [];
+ const allowed=new Set(v.branch_scope.map(b=>b.branch_id)),rows=new Map(),conflicts=new Set();
+ for(const o of visibleOrders()){
+  if(!o||!allowed.has(o.branch_id)||typeof o.id!=='string'||!o.id||o.number==null||!String(o.number).trim()||['delivered','cancelled','canceled','closed'].includes(String(o.status))||o.phase==='delivered')continue;
+  if(conflicts.has(o.id))continue;
+  const old=rows.get(o.id);
+  if(old&&(String(old.number)!==String(o.number)||old.branch_id!==o.branch_id||String(old.area??'')!==String(o.area??''))){rows.delete(o.id);conflicts.add(o.id);continue;}
+  if(!old)rows.set(o.id,o);
+ }
+ const ranked=[];
+ for(const o of rows.values()){
+  const number=centerNorm(o.number),area=centerNorm(o.area),words=q.split(' ');
+  const rank=number===q||centerNorm(o.id)===q?0:area===q?1:number.startsWith(q)||area.startsWith(q)?2:words.every(word=>number.includes(word)||area.includes(word))?3:-1;
+  if(rank>=0)ranked.push({o,rank});
+ }
+ return ranked.sort((a,b)=>a.rank-b.rank).slice(0,8).map(x=>x.o);
 }
-function paintCenterSearch(v){const search=home.querySelector('[data-ff360-search]'),out=home.querySelector('[data-ff360-order-results]');if(!search||!out)return;const q=centerNorm(search.value),rows=centerOrders(q,v);const sig=JSON.stringify([actor,$x('ffx-branch')?.value,q,rows.map(o=>[o.id,o.number,o.branch_id,o.area])]);if(out.dataset.renderKey===sig)return;out.dataset.renderKey=sig;out.replaceChildren();out.hidden=!rows.length;if(!rows.length)return;out.append(create('h3','','نتائج الطلبات الظاهرة للحساب الحالي'));for(const o of rows){const id=String(o.id),number=String(o.number);const b=btn('طلب #'+number+' · '+String(o.area||''),()=>{if(!guard()||!centerOrders(centerNorm(search.value),centerRead()).some(x=>String(x.id)===id&&String(x.number)===number))return;focusOrder(number);});b.dataset.ff360OrderResult=number;out.append(b);}}
+function paintCenterSearch(v){const search=home.querySelector('[data-ff360-search]'),out=home.querySelector('[data-ff360-order-results]');if(!search||!out)return;const q=centerSearchQuery(search.value),rows=centerOrders(q,v),scope=kpiScope(),epoch=navEpoch;const sig=JSON.stringify([actor,scope,epoch,q,!!v,rows.map(o=>[o.id,o.number,o.branch_id,o.area])]);if(out.dataset.renderKey===sig)return;out.dataset.renderKey=sig;out.replaceChildren();out.hidden=q==='';if(out.hidden)return;if(q===null||q.length<2||q.length>80||!v||!rows.length){const msg=q===null||q.length>80?'استعلام غير صالح (حتى 80 محرفًا دون محارف التحكم).':q.length<2?'أدخل محرفين على الأقل للبحث في الطلبات.':!v?'مصدر الطلبات غير متاح أو بانتظار قراءة حديثة مصرح بها.':'لا توجد طلبات نشطة مطابقة ضمن اللقطة والنطاق الحاليين.';const p=create('p','ff360-muted',msg);p.setAttribute('role','status');out.append(p);return;}out.append(create('h3','','نتائج الطلبات الظاهرة للحساب الحالي'));for(const o of rows){const id=String(o.id),number=String(o.number),branch=o.branch_id;const b=btn('طلب #'+number+' · '+String(o.area||''),()=>{if(!guard()||!out.isConnected||navEpoch!==epoch||kpiScope()!==scope||view!=='home'||!centerOrders(centerSearchQuery(search.value),centerRead()).some(x=>String(x.id)===id&&String(x.number)===number&&x.branch_id===branch))return;focusOrder(number);});b.dataset.ff360OrderResult=number;out.append(b);}}
 const D132_CATEGORIES={core:'البنية التقنية الأساسية',digital:'الإدارة الرقمية وخدمة العملاء',future:'المستقبلية والمساندة'};
 const D132_REFERENCE_STATES={recorded_existing:'قائم ومستخدم بحسب الاعتماد',partial:'تحقق جزئي عند المراجعة',pending:'قيد الاستكمال عند المراجعة',roadmap:'ضمن الخارطة',unverified:'المواصفات معتمدة؛ الربط غير مثبت',planned:'ضمن الخطة',future:'خارطة مستقبلية؛ التفعيل غير معتمد'};
 function readIntegrationServiceReference(v){
@@ -4807,10 +4914,165 @@ function paintIntegrationServiceReference(v){
  }
  panel.append(create('p','ff360-muted','المصدر: اعتماد المعرفة رقم 132. لا مفاتيح أو رموز أو تشغيل أو كتابة خارجية من هذا السجل.'));
 }
+
+const offerReferenceContract=(()=>{const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const sku=v=>typeof v==='string'&&/^FF-OFR-[0-9]{3,12}$/.test(v);
+const positive=v=>typeof v==='string'&&/^[1-9][0-9]{0,17}$/.test(v);
+const ts=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v)&&Number.isFinite(Date.parse(v));
+const text=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
+const branches=['شارع القاهرة','سام مول','شارع الخمسين'];
+function validOfferReferenceRequest(b){return exact(b,['action','sku'])&&b.action==='offer_reference_review'&&sku(b.sku);}
+function validOfferReferenceResult(r,b){
+ if(!validOfferReferenceRequest(b)||!exact(r,['mode','sku','source_record','source_version','decision_ref','image_decision_ref','source_hash','campaign','observed_at','activation_authorized','sellable','public_visibility'])||r.mode!=='approved_offer_reference_only'||r.sku!==b.sku||![r.source_record,r.source_version,r.decision_ref,r.image_decision_ref].every(positive)||typeof r.source_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.source_hash)||!ts(r.observed_at)||r.activation_authorized!==false||r.sellable!==false||r.public_visibility!==false)return false;
+ const c=r.campaign;
+ if(!exact(c,['name','price','starts_at','ends_at','branches','windows','business_days','items','addon_rules','image_path','timezone'])||!text(c.name,120)||!Number.isInteger(c.price)||c.price<1||c.price>1000000||!ts(c.starts_at)||!ts(c.ends_at)||Date.parse(c.starts_at)>=Date.parse(c.ends_at)||c.timezone!=='Asia/Aden'||!Array.isArray(c.branches)||c.branches.length<1||c.branches.length>3||new Set(c.branches).size!==c.branches.length||!c.branches.every(x=>branches.includes(x))||!exact(c.windows,c.branches)||!Number.isInteger(c.business_days)||c.business_days<1||c.business_days>366||!Array.isArray(c.items)||c.items.length<1||c.items.length>20||!Array.isArray(c.addon_rules)||c.addon_rules.length!==0||typeof c.image_path!=='string'||!/^offers\/[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(c.image_path))return false;
+ for(const branch of c.branches){const list=c.windows[branch];if(!Array.isArray(list)||list.length!==c.business_days)return false;let prior=Date.parse(c.starts_at);for(const w of list){if(!exact(w,['startsAt','endsAt'])||!ts(w.startsAt)||!ts(w.endsAt)||Date.parse(w.startsAt)<prior||Date.parse(w.endsAt)<=Date.parse(w.startsAt)||Date.parse(w.endsAt)>Date.parse(c.ends_at))return false;prior=Date.parse(w.endsAt);}}
+ const seen=new Set();for(const item of c.items){if(!exact(item,['sku','name','qty'])||typeof item.sku!=='string'||!/^FF-[A-Z]{2,8}-[0-9]{3,12}$/.test(item.sku)||seen.has(item.sku)||!text(item.name,120)||!Number.isInteger(item.qty)||item.qty<1||item.qty>999)return false;seen.add(item.sku);}
+ return true;
+}
+
+function validOfferMappingRequest(b){return exact(b,['action','sku'])&&b.action==='offer_mapping_review'&&sku(b.sku);}
+function validOfferMappingResult(r,b,ref){
+ if(!validOfferMappingRequest(b)||!validOfferReferenceResult(ref,{action:'offer_reference_review',sku:b.sku})||!exact(r,['mode','sku','source_version','source_hash','mapping_hash','status','reasons','branches','components','campaign_state','draft_state','draft_id','activation_authorized','sellable','public_visibility'])||r.mode!=='stable_offer_mapping_only'||r.sku!==b.sku||r.source_version!==ref.source_version||r.source_hash!==ref.source_hash||typeof r.mapping_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.mapping_hash)||!['mapped_for_inactive_review','blocked'].includes(r.status)||!['not_started','expired','open_window','between_windows'].includes(r.campaign_state)||!['not_registered','registered_inactive','reference_changed','manual_name_conflict'].includes(r.draft_state)||r.activation_authorized!==false||r.sellable!==false||r.public_visibility!==false)return false;
+ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+ const reasons=['catalog_unavailable','branch_unmapped','component_unmapped_or_ambiguous','component_unavailable','component_option_requires_review'];
+ if(!Array.isArray(r.reasons)||new Set(r.reasons).size!==r.reasons.length||!r.reasons.every(x=>reasons.includes(x))||(['registered_inactive','reference_changed'].includes(r.draft_state)?!uuid(r.draft_id):r.draft_id!==null))return false;
+ const codes={'شارع القاهرة':'cairo','سام مول':'sam_mall','شارع الخمسين':'khamseen'};
+ if(!Array.isArray(r.branches)||r.branches.length!==ref.campaign.branches.length||r.branches.some((x,i)=>!exact(x,['name','code','branch_id','open_now'])||x.name!==ref.campaign.branches[i]||x.code!==codes[x.name]||!(x.branch_id===null||uuid(x.branch_id))||typeof x.open_now!=='boolean'))return false;
+ if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||!(x.item_id===null&&x.option_id===null&&x.available===false&&x.simple===false||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
+ const blocked=r.reasons.length>0||['reference_changed','manual_name_conflict'].includes(r.draft_state);
+ const branchIds=r.branches.filter(x=>x.branch_id!==null).map(x=>x.branch_id);
+ if(new Set(branchIds).size!==branchIds.length)return false;
+ const optionIds=r.components.filter(x=>x.option_id!==null).map(x=>x.option_id);
+ if(new Set(optionIds).size!==optionIds.length)return false;
+ if((r.campaign_state==='open_window')!==r.branches.some(x=>x.open_now))return false;
+ const expectedReasons=[
+  ['branch_unmapped',r.branches.some(x=>x.branch_id===null)],
+  ['component_unmapped_or_ambiguous',r.components.some(x=>x.item_id===null)],
+  ['component_unavailable',r.components.some(x=>x.item_id!==null&&!x.available)],
+  ['component_option_requires_review',r.components.some(x=>x.item_id!==null&&x.available&&!x.simple)]
+ ];
+ return (r.status==='blocked')===blocked&&expectedReasons.every(([reason,present])=>r.reasons.includes(reason)===present);
+}
+
+return {validOfferReferenceRequest,validOfferReferenceResult,validOfferMappingRequest,validOfferMappingResult};})();
+// F1 owner-bound Google OAuth controls; no provider access before both server gates.
+function appendGoogleOAuth(body){
+ const panel=create('section','ff360-module');panel.dataset.ff360GoogleOauth='';
+ const owner=actor,epoch=navEpoch,connection=client;
+ const current=()=>window.location.origin==='https://freshfriesz.com'&&panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&client===connection&&view==='module'&&currentModule==='integration'&&centerRead()?.branch_id===null&&!$x('ffx-branch')?.value;
+ const status=create('p','ff360-muted','افحص الخادم أولاً؛ لا اتصال تلقائي مع Google.');status.setAttribute('role','status');
+ const check=create('input');check.type='checkbox';const label=create('label','',' أوافق على تهيئة مخزن OAuth لأول مرة دون فتح الاتصال الخارجي.');label.prepend(check);
+ let module=null,active=null,server=null,connected=false;
+ const inspect=btn('فحص حالة خادم الربط',()=>void run('health'));
+ const prepare=btn('تهيئة مخزن الربط',()=>void run('prepare'));
+ const connect=btn('ربط حساب Google',()=>void run('connect'));
+ const audit=btn('فحص قوائم الفروع الثلاثة — قراءة فقط',()=>void run('audit'));
+ const evidence=create('div','ff360-muted');
+ const controls=()=>{const allowed=current()&&!!module&&!active;inspect.disabled=!allowed;check.disabled=!allowed||server!==false;prepare.disabled=!allowed||server!==false||!check.checked;connect.disabled=!allowed||server!==true;audit.disabled=!allowed||server!==true||!connected;};
+ check.onchange=controls;
+ const reset=()=>{if(!current()){active?.abort();check.checked=false;server=null;connected=false;evidence.replaceChildren();status.textContent='متاح للمدير العام في النطاق العام بعد قراءة مؤشرات حديثة.';}controls();};
+ async function run(action){
+  if(!current()||!module||active||action==='prepare'&&(server!==false||!check.checked)||action==='connect'&&server!==true||action==='audit'&&(server!==true||!connected))return;
+  const controller=new AbortController();active=controller;controls();
+  const valid=()=>current()&&active===controller&&!controller.signal.aborted;
+  const getAccessToken=async()=>{if(!valid())throw Error('session');const r=await connection.auth.getSession();const ses=r.data?.session;if(!valid()||r.error||ses?.user?.id!==owner||!ses.access_token)throw Object.assign(new Error('SESSION_CHANGED'),{code:'SESSION_CHANGED'});return ses.access_token;};
+  const resetSession=()=>controller.abort();window.addEventListener('ff-luxe-session-reset',resetSession,{once:true});
+  const timer=setInterval(()=>{if(!current())controller.abort();},500);
+  const timeout=setTimeout(()=>controller.abort(),action==='connect'?310000:action==='audit'?120000:30000);
+  try{
+   const transport=module.createOAuthClient({getAccessToken,current:valid,signal:controller.signal});
+   if(action==='audit'){
+    evidence.replaceChildren();status.textContent='قراءة القوائم الحالية من Google؛ لا تعديل.';
+    const r=await transport.menuAudit();if(!valid())throw Error('session');
+    const labels={cairo:'شارع القاهرة',sam_mall:'سام مول',khamseen:'شارع الخمسين'};
+    for(const b of r.branches)evidence.append(create('p','',labels[b.branch]+' — '+b.menus+' قائمة، '+b.sections+' قسم، '+b.items+' صنف، '+b.linkedItems+' صنف مرتبط بصور، '+b.distinctMedia+' صورة مميزة'));
+    status.textContent='تمت قراءة قوائم الفروع الثلاثة فعليًا؛ لم يتم تعديل أي قائمة.';
+   }else if(action==='connect'){
+    status.textContent='أكمل التفويض في نافذة Google الرسمية.';
+    await module.beginOAuthPopup({getAccessToken,signal:controller.signal});
+    const result=await transport.status();if(!valid()||result.state!=='connected')throw Error('unverified');
+    connected=true;status.textContent='تم ربط الحساب والتحقق من حالة الاتصال. لم تُقرأ أو تُعدّل ملفات الفروع بعد.';
+   }else if(action==='prepare'){
+    const confirmation=check.checked;check.checked=false;
+    const h=await transport.health();if(h.serverEnabled!==false)throw Error('gate');
+    await transport.prepare(confirmation);if(!valid())throw Error('session');
+    status.textContent='تمت تهيئة مخزن الربط؛ بوابة الاتصال الخارجي لا تزال مغلقة.';
+   }else{
+    const h=await transport.health();if(!valid())throw Error('session');server=h.serverEnabled;connected=false;evidence.replaceChildren();
+    if(server===false){status.textContent='الخادم يستجيب؛ بوابة الاتصال الخارجي مغلقة.';}
+    else{const r=await transport.status();if(!valid())throw Error('session');connected=r.state==='connected';const labels={connected:'متصل',disconnected:'غير متصل',stopped:'متوقف',reauthorize:'يتطلب تفويضًا جديدًا',revoke_pending:'إلغاء معلق'};status.textContent='حالة المصادقة: '+labels[r.state]+'؛ صلاحيات ملفات الفروع لم تُختبر بعد.';}
+   }
+  }catch(e){if(current()){server=null;connected=false;check.checked=false;evidence.replaceChildren();const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.',MENU_PROVIDER_DENIED:'رفضت Google قراءة القائمة.',MENU_PROVIDER_UNAVAILABLE:'تعذر الوصول إلى Google.',MENU_RESPONSE_INVALID:'استجابة قائمة الطعام غير مطابقة.',MENU_RESOURCE_MISMATCH:'تعذر تأكيد هوية الملف التجاري.',MENU_INELIGIBLE:'أحد الملفات غير مؤهل لقائمة الطعام.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة',audit:'قراءة القوائم'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
+  finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller)active=null;controls();}
+ }
+ panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),create('p','ff360-muted','إصدار واجهة الربط F1.3'),status,inspect,label,prepare,connect,audit,evidence);body.append(panel);
+ panel.ff360OAuthReset=reset;controls();
+ void import('./scripts/ff360-google-oauth.mjs?v=7c4df8b6').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
+}
+function appendOfferReference(body){
+ const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
+ const code=create('input');code.type='text';code.maxLength=19;code.placeholder='FF-OFR-001';code.setAttribute('aria-label','رمز العرض المرجعي');
+ const status=create('p','ff360-muted','اختر النطاق العام واقرأ رمز العرض المعتمد.');status.setAttribute('role','status');
+ const result=create('div');result.dataset.ff360OfferResult='';
+ let seq=0,busy=false,stamp=0,expiry=null;
+ const read=btn('قراءة المرجع ومطابقة الربط دون تفعيل',()=>void load());
+ const allowed=()=>!!actor&&identity()===actor&&view==='module'&&currentModule==='integration'&&panel.isConnected&&centerRead()?.branch_id===null&&!( $x('ffx-branch')?.value);
+ const controls=()=>{code.disabled=!allowed()||busy;read.disabled=!allowed()||busy||!offerReferenceContract.validOfferMappingRequest({action:'offer_mapping_review',sku:code.value.trim()});};
+ const clear=msg=>{seq++;busy=false;stamp=0;clearTimeout(expiry);result.replaceChildren();status.textContent=msg;controls()};
+ const reset=()=>{if(!allowed()){clear('متاح للنطاق العام للمدير بعد قراءة A08 حديثة.');panel.hidden=true;panel.classList.add('hidden');}else{panel.hidden=false;panel.classList.remove('hidden');if(stamp&&Date.now()-stamp>60000)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.');controls()}};
+ code.oninput=()=>clear('اقرأ أحدث مرجع للرمز المحدد.');
+ async function load(){
+  if(!allowed()||busy)return;
+  const request={action:'offer_mapping_review',sku:code.value.trim()};if(!offerReferenceContract.validOfferMappingRequest(request))return;
+  clear('جارٍ قراءة المرجع المعتمد…');const ticket=++seq,who=actor,connection=client,epoch=navEpoch;busy=true;controls();
+  const current=()=>allowed()&&seq===ticket&&identity()===who&&client===connection&&navEpoch===epoch&&code.value.trim()===request.sku;
+  try{
+   const ses=await connection.auth.getSession(),token=ses.data?.session?.access_token;if(!current()||ses.error||!token)throw Error('session');
+   const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(request),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+   const payload=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||payload?.ok!==true||!payload.result||Object.keys(payload.result).length!==5||payload.result.activation_authorized!==false||payload.result.sellable!==false||payload.result.public_visibility!==false||!offerReferenceContract.validOfferMappingResult(payload.result.mapping,request,payload.result.reference))throw Error('unverified');
+   const r=payload.result.reference,m=payload.result.mapping,c=r.campaign,local=t=>new Date(t).toLocaleString('ar-YE',{timeZone:'Asia/Aden',hour12:false});
+   result.append(create('h4','',c.name+' · '+r.sku),create('p','',String(c.price)+' ريال يمني · '+c.business_days+' أيام'),create('p','ff360-muted','سجل '+r.source_record+' · إصدار '+r.source_version+' · قرار '+r.decision_ref+' · اعتماد الصورة '+r.image_decision_ref),create('p','ff360-muted','من '+local(c.starts_at)+' إلى '+local(c.ends_at)),create('p','ff360-muted','المكونات المعتمدة:'));
+   for(const item of c.items)result.append(create('p','',item.name+' · '+item.sku+' × '+item.qty));
+   for(const branch of c.branches){const section=create('section','ff360-module');section.dataset.ff360OfferBranch=branch;section.append(create('h4','',branch));for(const slot of c.windows[branch]){const row=create('p','ff360-muted',local(slot.startsAt)+' — '+local(slot.endsAt));row.dataset.ff360OfferWindow='';section.append(row)}result.append(section)}
+   const mapping=create('section','ff360-module');mapping.dataset.ff360OfferMapping='';
+   const stateLabels={not_started:'لم تبدأ الحملة',expired:'انتهت الحملة',open_window:'ضمن فترة فرع واحدة على الأقل',between_windows:'بين فترات الدوام'};
+   const draftLabels={not_registered:'لا توجد مسودة تشغيلية',registered_inactive:'مسودة مرجعية غير نشطة ومطابقة',reference_changed:'مرجع المسودة تغير ويحتاج مطابقة',manual_name_conflict:'تعارض مع اسم عرض يدوي'};
+   const reasonLabels={catalog_unavailable:'مرجع الأصناف التشغيلي غير متاح أو قديم',branch_unmapped:'فرع غير مربوط أو غير نشط',component_unmapped_or_ambiguous:'مكون غير مربوط أو خياراته ملتبسة',component_unavailable:'مكون غير متاح',component_option_requires_review:'خيارات المكون تحتاج مراجعة'};
+   mapping.append(create('h4','','مطابقة قاعدة التشغيل'),create('p','',m.status==='mapped_for_inactive_review'?'الربط مطابق للمراجعة غير النشطة':'الربط يحتاج معالجة قبل التسجيل'),create('p','ff360-muted',stateLabels[m.campaign_state]+' · '+draftLabels[m.draft_state]),create('p','ff360-muted','بصمة الربط '+m.mapping_hash.slice(0,16)));
+   for(const reason of m.reasons)mapping.append(create('p','ff360-muted',reasonLabels[reason]));
+   for(const b of m.branches){const el=create('p','',b.name+' · '+(b.branch_id?'مرتبط':'غير مرتبط')+' · '+(b.open_now?'ضمن نافذة الدوام':'خارج نافذة الدوام'));el.dataset.ff360OfferMappedBranch=b.code;mapping.append(el)}
+   for(const i of m.components){const el=create('p','',i.sku+' × '+i.qty+' · '+(!i.item_id?'ربط غير متحقق':!i.available?'غير متاح':!i.simple?'خيارات تحتاج مراجعة':'مربوط ومتاح'));el.dataset.ff360OfferMappedComponent=i.sku;mapping.append(el)}
+   result.append(mapping,create('p','ff360-muted','لا قواعد إضافات خاصة بالعرض وفق المرجع المعتمد. لا تسجيل أو تفعيل أو بيع أو نشر من هذه القراءة.'));
+   stamp=Date.now();status.textContent='تمت قراءة المرجع ومطابقة الربط التشغيلي. قراءة فقط.';expiry=setTimeout(()=>{if(seq===ticket)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.')},60000);
+  }catch(e){if(current()){result.replaceChildren();status.textContent='تعذر التحقق من المرجع أو الصلاحية؛ لا تعرض بيانات قديمة.';}}
+  finally{if(current()){busy=false;controls()}}
+ }
+ panel.append(create('h3','','مرجع العروض المعتمدة — قراءة فقط'),create('p','ff360-muted','المصدر المعرفي الموقّع، المكونات وفترات الفروع الكاملة؛ لا تغيير في المنيو العام.'),code,read,status,result);body.append(panel);panel.ff360OfferReferenceReset=reset;reset();
+}
+function paintBranchComparison(v,scopeText){
+ const panel=home.querySelector('[data-ff360-branch-comparison]');if(!panel)return;
+ const currentScope=$x('ffx-branch')?.value||null;
+ const rows=v?v.branch_scope.map(b=>({id:b.branch_id,code:b.branch_code,name:branchName(b.branch_id),metrics:v.branches.find(x=>x.branch_code===b.branch_code).metrics})):null;
+ const sig=JSON.stringify([currentScope,rows,v?.business_day,v?.as_of]);if(panel.dataset.renderKey===sig)return;panel.dataset.renderKey=sig;panel.replaceChildren();
+ panel.append(create('h2','','مقارنة أداء الفروع'));
+ const status=create('p','ff360-muted',v?'A08 · '+scopeText+' · اليوم التشغيلي '+v.business_day+' · مؤشرات تشغيلية فقط؛ لا مبيعات أو أرباح.':'المقارنة غير متاحة أو بانتظار قراءة مصرح بها.');status.setAttribute('role','status');panel.append(status);
+ if(!v)return;
+ const metrics=[['orders_today','طلبات التوصيل'],['late_today','متأخرة'],['completed_today','منجزة'],['available_drivers','موصلون جاهزون (لحظي)']];
+ const list=create('div','ff360-grid');list.style.cssText='grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))';
+ for(const row of rows){const card=create('article','ff360-module');card.dataset.ff360CompareBranch=row.id;card.append(create('h3','',row.name));const detail=create('dl');detail.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin:8px 0;text-align:right;align-items:center;min-width:0';
+  for(const [key,label] of metrics){const dt=create('dt','ff360-muted',label),dd=create('dd','',String(row.metrics[key]));dd.dataset.ff360CompareMetric=key;dd.style.cssText='margin:0;font-weight:700;font-variant-numeric:tabular-nums';detail.append(dt,dd);}
+  card.append(detail);if(row.metrics.late_today>0){const note=create('p','ff360-muted','استثناء: '+row.metrics.late_today+' طلب توصيل متأخر');note.dataset.ff360CompareLate='';card.append(note);}
+  if(!currentScope&&permitted('operations_overview'))card.append(btn('عرض نطاق الفرع',()=>{const now=centerRead(),select=$x('ffx-branch');if(!guard()||!now||now.branch_id!==null||!now.branch_scope.some(b=>b.branch_id===row.id)||!select||![...select.options].some(x=>x.value===row.id))return;select.value=row.id;select.dispatchEvent(new Event('change',{bubbles:true}));paintCenter();}));
+  list.append(card);
+ }panel.append(list);
+ if(currentScope)panel.append(btn('العودة إلى كل الفروع المتاحة',()=>{const now=centerRead(),select=$x('ffx-branch');if(!guard()||!now||now.branch_id!==currentScope||!select||![...select.options].some(x=>x.value===''))return;select.value='';select.dispatchEvent(new Event('change',{bubbles:true}));paintCenter();}));
+}
 function paintCenter(){
  if(!actor||identity()!==actor||home.hidden)return;
  const v=centerRead(),branch=$x('ffx-branch')?.value||null;
- const scopeText=branch?(data?.branches||[]).find(b=>b.id===branch)?.name||'الفرع المحدد':'الفروع التشغيلية الثلاثة';
+ const scopeText=branch?(data?.branches||[]).find(b=>b.id===branch)?.name||'الفرع المحدد':v?'الفروع المتاحة ('+v.branch_count+')':'الفروع المتاحة';
+ paintBranchComparison(v,scopeText);
  const status=home.querySelector('[data-ff360-live-status]');
  if(status){const msg=v?`المصدر: A08 · ${scopeText} · اليوم التشغيلي ${v.business_day} · آخر قراءة ${new Date(v.as_of).toLocaleTimeString('ar-YE',{timeZone:'Asia/Aden',hour:'2-digit',minute:'2-digit'})}`:`${scopeText} · المؤشرات غير متاحة أو بانتظار قراءة مصرح بها`;if(status.textContent!==msg)status.textContent=msg;}
  for(const el of home.querySelectorAll('[data-ff360-live-metric]')){
@@ -4828,6 +5090,8 @@ function paintCenter(){
  const syncBox=home.querySelector('[data-ff360-sync-health]');if(syncBox){const d=readSync(v);let label=d?SYNC_LABELS[d.status]+` · ${d.sku_count} رمزًا / ${d.option_count} خيارًا · عروض غير مربوطة: ${d.unmapped_offers}`:'حالة المزامنة غير متاحة';if(d){const c=d.consistency;if(!c.snapshot_valid)label+=' · بصمة النسخة المرجعية غير متحققة';else if(!c.mapping_valid)label+=' · خريطة الربط غير متطابقة';else label+=` · فروق السعر: ${c.price_drift} · فروق التوفر: ${c.availability_drift} · فروق الفئات: ${c.category_drift} · أصناف تشغيلية خارج الربط: ${c.unmapped_active_items}`;}if(v?.branch_id===null){const r=readOfferReviewSummary(v,d);label+=r?` · تشخيص العروض: ${r.total} · جاهزة لمراجعة الربط: ${r.ready_for_mapping} · متعذرة: ${r.blocked} · لا تفعيل تلقائي`:' · تشخيص العروض غير متاح';}if(syncBox.textContent!==label)syncBox.textContent=label;}
  paintReferenceSync(v);
  paintIntegrationServiceReference(v);
+ home.querySelector('[data-ff360-offer-reference]')?.ff360OfferReferenceReset?.();
+ home.querySelector('[data-ff360-google-oauth]')?.ff360OAuthReset?.();
  paintDevelopmentProgress(v);
  paintInvoiceReview(v,scopeText);
  paintFinancialDev(v,scopeText);
@@ -4839,6 +5103,7 @@ function paintCenter(){
  home.querySelector('#ff360FinancialWorkspace')?.ff360FinancialScopeReset?.();
  home.querySelector('#ff360F8Workspace')?.ff360F8ScopeReset?.();
  home.querySelector('#ff360HrDayWorkspace')?.ff360HrScopeReset?.();
+ home.querySelector('#ff360FinancialReport')?.ff360FinancialReportScopeReset?.();
  paintCenterSearch(v);
 }
 
@@ -4858,6 +5123,36 @@ window.addEventListener('ff-luxe-session-reset',()=>ff360FinancialPending.clear(
 // F8 manager development workspace, based on the existing F7 lifecycle.
 const ff360F8Pending=new Map();
 window.addEventListener('ff-luxe-session-reset',()=>ff360F8Pending.clear());
+function ff360PurchaseEvidenceContract(){
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const dec=(v,n=6)=>typeof v==='string'&&new RegExp('^(?:0|[1-9][0-9]{0,25})(?:\\.[0-9]{1,'+n+'})?$').test(v);
+const str=v=>typeof v==='string'&&v.length>0&&v.length<=300&&!/[\x00-\x1f\x7f]/.test(v);
+const scaled=(v,n)=>{const [i,f='']=v.split('.');return BigInt(i)*10n**BigInt(n)+BigInt(f.padEnd(n,'0')||'0')};
+const state=new Set(['review_required','unmatched','matched_unposted','reversed','verified_posted']);
+function validF8CostRequest(b){return exact(b,['action','branch_id','start','end'])&&b.action==='f8_cost_evidence'&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&Date.parse(b.end+'T00:00:00Z')-Date.parse(b.start+'T00:00:00Z')<=30*86400000}
+function validF8CostResult(r,b){
+ if(!validF8CostRequest(b)||!exact(r,['mode','branch_id','start','end','timezone','date_basis','gate_enabled','commercial_activation','valuation_allowed','limit','has_more','rows'])||r.mode!=='purchase_receipt_cost_evidence_only'||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.timezone!=='Asia/Aden'||r.date_basis!=='receipt_calendar_day_current_evidence'||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.valuation_allowed!==false||r.limit!==100||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>100||r.has_more&&r.rows.length!==100||!r.gate_enabled&&(r.rows.length!==0||r.has_more))return false;
+ const seen=new Set();
+ for(const x of r.rows){
+  if(!exact(x,['receipt_id','material_id','supplier_id','warehouse_id','stock_movement_id','reference','received_on','base_unit','quantity','match_id','journal_id','status','matched_amount','amount_per_base_unit'])||!['receipt_id','material_id','supplier_id','warehouse_id','stock_movement_id'].every(k=>uuid(x[k]))||seen.has(x.receipt_id)||!str(x.reference)||!str(x.base_unit)||!day(x.received_on)||x.received_on<b.start||x.received_on>b.end||!dec(x.quantity)||scaled(x.quantity,6)<=0n||!state.has(x.status)||!['match_id','journal_id'].every(k=>x[k]===null||uuid(x[k])))return false;
+  seen.add(x.receipt_id);
+  if(x.status==='verified_posted'){
+   if(!uuid(x.match_id)||!uuid(x.journal_id)||!dec(x.matched_amount,2)||!dec(x.amount_per_base_unit))return false;
+   const q=scaled(x.quantity,6),num=scaled(x.matched_amount,2)*10000000000n;
+   if((num+q/2n)/q!==scaled(x.amount_per_base_unit,6))return false;
+  }else if(x.matched_amount!==null||x.amount_per_base_unit!==null)return false;
+  if(x.status==='unmatched'&&(x.match_id!==null||x.journal_id!==null)||x.status==='matched_unposted'&&(!uuid(x.match_id)||x.journal_id!==null)||x.status==='reversed'&&(!uuid(x.match_id)||!uuid(x.journal_id)))return false;
+ }
+ return true
+}
+
+return {validF8CostRequest,validF8CostResult};
+}
+const ff360PurchaseEvidenceStates={verified_posted:'مطابق ومرحّل',matched_unposted:'مطابق غير مرحّل',unmatched:'غير مطابق',reversed:'قيد معكوس',review_required:'يتطلب مراجعة'};
+function ff360PurchaseEvidenceRows(r){return [['الفرع — دليل استلام F8','الفترة بتوقيت صنعاء','معرف الاستلام','المادة','المورد','المستودع','مرجع الاستلام','يوم الاستلام','وحدة الأساس','الكمية','حالة الدليل','المبلغ المطابق ر.ي','لكل وحدة أساس ر.ي','المطابقة','القيد','الحركة المخزنية'],...r.rows.map(x=>[r.branch_id,r.start+' — '+r.end,x.receipt_id,x.material_id,x.supplier_id,x.warehouse_id,x.reference,x.received_on,x.base_unit,x.quantity,ff360PurchaseEvidenceStates[x.status],x.matched_amount??'غير متاح',x.amount_per_base_unit??'غير متاح',x.match_id??'غير متاح',x.journal_id??'غير متاح',x.stock_movement_id])]}
+
 function appendManagerF8Workspace(body){
 
 const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
@@ -5177,33 +5472,7 @@ return {validF8ReviewRequest,validF8ReviewResult};
 const ledger=new Set(['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post']);
 const allTargets=['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post','stock_issue','stock_waste','stock_count','stock_count_adjust','purchase_order','purchase_receive','purchase_lots','purchase_match','stock_dispatch','stock_receive'];
 const targets=allTargets.filter(k=>ledger.has(k)===(currentModule==='accounting'));
-const costContract=(()=>{
-const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
-const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
-const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
-const dec=(v,n=6)=>typeof v==='string'&&new RegExp('^(?:0|[1-9][0-9]{0,25})(?:\\.[0-9]{1,'+n+'})?$').test(v);
-const str=v=>typeof v==='string'&&v.length>0&&v.length<=300&&!/[\x00-\x1f\x7f]/.test(v);
-const scaled=(v,n)=>{const [i,f='']=v.split('.');return BigInt(i)*10n**BigInt(n)+BigInt(f.padEnd(n,'0')||'0')};
-const state=new Set(['review_required','unmatched','matched_unposted','reversed','verified_posted']);
-function validF8CostRequest(b){return exact(b,['action','branch_id','start','end'])&&b.action==='f8_cost_evidence'&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&Date.parse(b.end+'T00:00:00Z')-Date.parse(b.start+'T00:00:00Z')<=30*86400000}
-function validF8CostResult(r,b){
- if(!validF8CostRequest(b)||!exact(r,['mode','branch_id','start','end','timezone','date_basis','gate_enabled','commercial_activation','valuation_allowed','limit','has_more','rows'])||r.mode!=='purchase_receipt_cost_evidence_only'||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.timezone!=='Asia/Aden'||r.date_basis!=='receipt_calendar_day_current_evidence'||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.valuation_allowed!==false||r.limit!==100||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>100||r.has_more&&r.rows.length!==100||!r.gate_enabled&&(r.rows.length!==0||r.has_more))return false;
- const seen=new Set();
- for(const x of r.rows){
-  if(!exact(x,['receipt_id','material_id','supplier_id','warehouse_id','stock_movement_id','reference','received_on','base_unit','quantity','match_id','journal_id','status','matched_amount','amount_per_base_unit'])||!['receipt_id','material_id','supplier_id','warehouse_id','stock_movement_id'].every(k=>uuid(x[k]))||seen.has(x.receipt_id)||!str(x.reference)||!str(x.base_unit)||!day(x.received_on)||x.received_on<b.start||x.received_on>b.end||!dec(x.quantity)||scaled(x.quantity,6)<=0n||!state.has(x.status)||!['match_id','journal_id'].every(k=>x[k]===null||uuid(x[k])))return false;
-  seen.add(x.receipt_id);
-  if(x.status==='verified_posted'){
-   if(!uuid(x.match_id)||!uuid(x.journal_id)||!dec(x.matched_amount,2)||!dec(x.amount_per_base_unit))return false;
-   const q=scaled(x.quantity,6),num=scaled(x.matched_amount,2)*10000000000n;
-   if((num+q/2n)/q!==scaled(x.amount_per_base_unit,6))return false;
-  }else if(x.matched_amount!==null||x.amount_per_base_unit!==null)return false;
-  if(x.status==='unmatched'&&(x.match_id!==null||x.journal_id!==null)||x.status==='matched_unposted'&&(!uuid(x.match_id)||x.journal_id!==null)||x.status==='reversed'&&(!uuid(x.match_id)||!uuid(x.journal_id)))return false;
- }
- return true
-}
-
-return {validF8CostRequest,validF8CostResult};
-})();
+const costContract=ff360PurchaseEvidenceContract();
 function validFinancialRequest(b){return cmd.validF8Request(b)}
 function validFinancialResult(r,b){return b.action==='f8_cost_evidence'?costContract.validF8CostResult(r,b):b.action==='f8_review'?rev.validF8ReviewResult(r,b):cmd.validF8Result(r,b)}
 
@@ -5228,7 +5497,8 @@ function validFinancialResult(r,b){return b.action==='f8_cost_evidence'?costCont
  const costStatus=create('p','ff360-muted');costStatus.id='ff360F8CostStatus';costStatus.setAttribute('role','status');
  const costRows=create('div');costRows.id='ff360F8CostRows';costRows.style.overflowWrap='anywhere';
  const costButton=btn('قراءة أدلة تكلفة الشراء',()=>void readCosts());costButton.id='ff360F8CostLoad';
- costBox.append(create('h3','','أدلة تكلفة الشراء — قراءة فقط'),create('p','ff360-muted','السعر لكل وحدة أساس مبني على مطابقة الاستلام والقيد المرحّل غير المعكوس. ليس تقييم مخزون أو اعتماد تكلفة أو ربحية. الفترة حسب يوم الاستلام في صنعاء (31 يومًا كحد أقصى).'),labeled('من تاريخ الاستلام',costStart),labeled('إلى تاريخ الاستلام',costEnd),costButton,costStatus,costRows);
+ const costExports=['csv','xlsx','pdf'].map(format=>{const x=btn('تصدير أدلة الاستلام '+format.toUpperCase(),()=>void exportCosts(format));x.id='ff360F8CostExport-'+format;return x});
+ costBox.append(create('h3','','أدلة تكلفة الشراء — قراءة فقط'),create('p','ff360-muted','السعر لكل وحدة أساس مبني على مطابقة الاستلام والقيد المرحّل غير المعكوس. ليس تقييم مخزون أو اعتماد تكلفة أو ربحية. الفترة حسب يوم الاستلام في صنعاء (31 يومًا كحد أقصى).'),labeled('من تاريخ الاستلام',costStart),labeled('إلى تاريخ الاستلام',costEnd),costButton,...costExports,costStatus,costRows);
 
  const recipeContract=(()=>{const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -5302,13 +5572,14 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  const scenarioStatus=create('p','ff360-muted');scenarioStatus.id='ff360RecipeScenarioStatus';scenarioStatus.setAttribute('role','status');scenarioStatus.style.overflowWrap='anywhere';
  const scenarioRows=create('div');scenarioRows.id='ff360RecipeScenarioRows';scenarioRows.style.overflowWrap='anywhere';
  const scenarioButton=btn('احتساب السيناريو من المسودة المحفوظة',()=>void scenarioLoad());scenarioButton.id='ff360RecipeScenarioLoad';
- scenarioBox.append(create('h3','','الاستهلاك النظري والتكلفة المشروطة بالدليل'),create('p','ff360-muted','مسودة محفوظة فقط؛ لا اعتماد أو خصم مخزون. اختر الفرع والفترة والعدد ثم دليل استلام متحققًا لكل مادة. غياب الدليل يعني تكلفة غير متاحة وليس صفرًا.'),labeled('فرع دليل الشراء',scenarioBranch),labeled('من تاريخ الاستلام',scenarioStart),labeled('إلى تاريخ الاستلام',scenarioEnd),labeled('عدد وحدات الناتج',scenarioUnits),scenarioButton,scenarioStatus,scenarioRows);recipeBox.append(scenarioBox);
- let scenarioReaders=[],scenarioStamp=0;
+ const scenarioExports=['csv','xlsx','pdf'].map(format=>{const x=btn('تصدير السيناريو '+format.toUpperCase(),()=>void exportScenario(format));x.id='ff360RecipeScenarioExport-'+format;return x});
+ scenarioBox.append(create('h3','','الاستهلاك النظري والتكلفة المشروطة بالدليل'),create('p','ff360-muted','مسودة محفوظة فقط؛ لا اعتماد أو خصم مخزون. اختر الفرع والفترة والعدد ثم دليل استلام متحققًا لكل مادة. غياب الدليل يعني تكلفة غير متاحة وليس صفرًا.'),labeled('فرع دليل الشراء',scenarioBranch),labeled('من تاريخ الاستلام',scenarioStart),labeled('إلى تاريخ الاستلام',scenarioEnd),labeled('عدد وحدات الناتج',scenarioUnits),scenarioButton,...scenarioExports,scenarioStatus,scenarioRows);recipeBox.append(scenarioBox);
+ let scenarioReaders=[],scenarioStamp=0,scenarioSnapshot=null;
  let recipeEpoch=0,recipeBusy=false,recipeWork=null,recipeStamp=0,recipeSeq=0;
- function scenarioClear(message='',reset=false){scenarioReaders=[];scenarioStamp=0;scenarioRows.replaceChildren();scenarioStatus.textContent=message;delete scenarioStatus.dataset.status;if(reset){scenarioBox.hidden=true;scenarioBox.classList.add('hidden');scenarioBranch.replaceChildren();scenarioStart.value=scenarioEnd.value=scenarioUnits.value=''}}
+ function scenarioClear(message='',reset=false){scenarioReaders=[];scenarioStamp=0;scenarioSnapshot=null;scenarioRows.replaceChildren();scenarioStatus.textContent=message;delete scenarioStatus.dataset.status;if(reset){scenarioBox.hidden=true;scenarioBox.classList.add('hidden');scenarioBranch.replaceChildren();scenarioStart.value=scenarioEnd.value=scenarioUnits.value=''}}
  function scenarioDraft(){const w=recipeWork,d=w?.latest_draft,p=w?.products.find(x=>x.sku===product.value);return recipeAllowed()&&w?.sku===product.value&&d&&p&&d.product_version===p.product_version&&d.lines.every(l=>w.materials.some(m=>m.material_code===l.material_code&&m.material_version===l.material_version&&m.unit===l.unit))?d:null}
  function scenarioRequest(){const d=scenarioDraft(),v=centerRead();if(!d||!v||!v.branch_scope.some(x=>x.branch_id===scenarioBranch.value))return null;const b={action:'recipe_scenario',sku:product.value,draft_id:d.id,branch_id:scenarioBranch.value,start:scenarioStart.value,end:scenarioEnd.value,scenario_units:scenarioUnits.value,selections:scenarioReaders.map(f=>f()).filter(Boolean)};return scenarioContract.validRecipeScenarioRequest(b)?b:null}
- function scenarioControls(){const ok=!!scenarioDraft();scenarioBox.hidden=!ok;scenarioBox.classList.toggle('hidden',!ok);scenarioButton.disabled=!ok||recipeBusy||!scenarioRequest();for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits,...scenarioRows.querySelectorAll('select')])x.disabled=!ok||recipeBusy}
+ function scenarioControls(){const ok=!!scenarioDraft();scenarioBox.hidden=!ok;scenarioBox.classList.toggle('hidden',!ok);scenarioButton.disabled=!ok||recipeBusy||!scenarioRequest();for(const x of scenarioExports)x.disabled=!ok||recipeBusy||!scenarioSnapshot||Date.now()-scenarioStamp>60000||scenarioSnapshot.result.evidence_has_more||JSON.stringify(scenarioRequest())!==JSON.stringify(scenarioSnapshot.request);for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits,...scenarioRows.querySelectorAll('select')])x.disabled=!ok||recipeBusy}
  function scenarioInit(){const d=scenarioDraft(),v=centerRead();if(!d||!v)return;scenarioBranch.replaceChildren(new Option('اختر الفرع',''),...v.branch_scope.filter(x=>uuid(x.branch_id)).map(x=>new Option(branchName(x.branch_id),x.branch_id)));scenarioStart.value=scenarioEnd.value='';scenarioUnits.value='';scenarioControls()}
  for(const x of [scenarioBranch,scenarioStart,scenarioEnd,scenarioUnits])x.oninput=x.onchange=()=>{scenarioClear();scenarioControls()};
  const mapLabels={snapshot_missing:'لا توجد لقطة مرجعية',reference_stale:'مرجع المادة قديم أو مختلف',not_registered:'المادة غير مسجلة تشغيليًا',inactive:'المادة غير نشطة',base_unit_mismatch:'وحدة المخزون غير مطابقة',name_mismatch:'الاسم غير مطابق',conversion_review:'تحويلات الوحدات تحتاج مراجعة',reference_match_only:'مطابقة مرجعية فقط'};
@@ -5321,10 +5592,23 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
     row.append(create('h4','',title+' · '+l.material_code),create('p','','الاستهلاك النظري: '+l.theoretical_quantity+' '+l.unit),create('p','ff360-muted',mapLabels[l.mapping_status]));
     const choice=select('ff360RecipeScenarioReceipt'+scenarioReaders.length,'دليل استلام '+title);choice.append(new Option('لا يوجد اختيار',''),...l.candidates.map(z=>new Option(z.reference+' · '+z.received_on+' · '+z.amount_per_base_unit+' ر.ي/وحدة',z.receipt_id)));if(l.receipt_id&&l.candidates.some(z=>z.receipt_id===l.receipt_id))choice.value=l.receipt_id;
     const amount=create('p','ff360-muted',costLabels[l.cost_status]+' · '+(l.scenario_line_cost===null?'التكلفة غير متاحة':l.scenario_line_cost+' ر.ي'));amount.dataset.recipeScenarioCost='';
-    choice.onchange=()=>{scenarioStatus.textContent='تغير اختيار الدليل؛ أعد الاحتساب.';scenarioStatus.dataset.status='selection';for(const q of scenarioRows.querySelectorAll('[data-recipe-scenario-cost]'))q.textContent='التكلفة تحتاج إعادة احتساب';scenarioControls()};row.append(labeled('دليل الاستلام المتحقق',choice),amount);scenarioReaders.push(()=>choice.value?{material_code:l.material_code,receipt_id:choice.value}:null);scenarioRows.append(row);
+    choice.onchange=()=>{scenarioSnapshot=null;scenarioStamp=0;scenarioStatus.textContent='تغير اختيار الدليل؛ أعد الاحتساب.';scenarioStatus.dataset.status='selection';for(const q of scenarioRows.querySelectorAll('[data-recipe-scenario-cost]'))q.textContent='التكلفة تحتاج إعادة احتساب';scenarioControls()};row.append(labeled('دليل الاستلام المتحقق',choice),amount);scenarioReaders.push(()=>choice.value?{material_code:l.material_code,receipt_id:choice.value}:null);scenarioRows.append(row);
    }
-   scenarioStamp=Date.now();scenarioStatus.textContent=(r.scenario_total===null?'إجمالي التكلفة غير متاح؛ لا تُفترض قيمة صفرية.':'إجمالي تقدير السيناريو: '+r.scenario_total+' ر.ي')+(r.evidence_has_more?' · توجد نتائج أخرى خارج الصفحة؛ ضيق الفترة عند الحاجة.':'')+' · دون اعتماد أو ترحيل.';scenarioStatus.dataset.status='verified';
+   scenarioSnapshot={request:b,result:r};scenarioStamp=Date.now();scenarioStatus.textContent=(r.scenario_total===null?'إجمالي التكلفة غير متاح؛ لا تُفترض قيمة صفرية.':'إجمالي تقدير السيناريو: '+r.scenario_total+' ر.ي')+(r.evidence_has_more?' · توجد نتائج أخرى خارج الصفحة؛ ضيق الفترة عند الحاجة.':'')+' · دون اعتماد أو ترحيل.';scenarioStatus.dataset.status='verified';
   }catch{if(run.current()){scenarioClear('تعذر التحقق من الإصدار أو نطاق الدليل؛ أعد قراءة أحدث مسودة.');scenarioStatus.dataset.status='unavailable'}}finally{run.finish()}
+ }
+
+ async function exportScenario(format){
+  const snap=scenarioSnapshot,b=scenarioRequest();
+  if(!snap||!b||recipeBusy||Date.now()-scenarioStamp>60000||snap.result.evidence_has_more||JSON.stringify(b)!==JSON.stringify(snap.request))return;
+  const run=recipeRun(),valid=()=>run.current()&&scenarioSnapshot===snap&&Date.now()-scenarioStamp<=60000&&JSON.stringify(scenarioRequest())===JSON.stringify(b);
+  const unavailable=()=>{if(run.current()){scenarioClear('تغير مرجع السيناريو أو نطاقه؛ أعد الاحتساب قبل التصدير.');scenarioStatus.dataset.status='unavailable'}};
+  try{
+   const again=async()=>{const r=await recipeTransport(b,run);return valid()&&JSON.stringify(r)===JSON.stringify(snap.result)};
+   if(!await again()){unavailable();return}
+   const r=snap.result,rows=[['الصنف المرجعي','مسودة وإصدار','الفرع','فترة دليل الشراء','وحدات الناتج','المادة','إصدار المادة','الوحدة','الكمية النظرية','حالة المطابقة','معرف المادة التشغيلية','دليل الاستلام المختار','تكلفة وحدة الأساس','حالة التكلفة','تقدير السطر ر.ي','إجمالي السيناريو ر.ي'],...r.rows.map(l=>{const receipt=l.candidates.find(x=>x.receipt_id===l.receipt_id);return [r.sku,r.draft_id+' / '+r.revision,r.branch_id,r.start+' — '+r.end,r.scenario_units,l.material_code,l.material_version,l.unit,l.theoretical_quantity,mapLabels[l.mapping_status],l.operating_material_id||'غير متاح',l.receipt_id?(l.receipt_id+(receipt?' / '+receipt.reference+' / '+receipt.received_on:'')):'غير مختار',receipt?.amount_per_base_unit??'غير متاح',costLabels[l.cost_status],l.scenario_line_cost??'غير متاح',r.scenario_total??'غير متاح']})];
+   if(!await downloadF8Evidence(format,rows,'سيناريو استهلاك نظري — مسودة غير معتمدة — لا تقييم أو ترحيل','FF360-recipe-scenario-'+b.draft_id+'-'+b.end,valid,again)){unavailable();return}
+  }catch{unavailable()}finally{run.finish()}
  }
 
  const recipeAllowed=()=>alive()&&data?.role==='manager'&&module==='inventory'&&!($x('ffx-branch')?.value||'');
@@ -5369,8 +5653,8 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   }catch{if(run.current())recipeSay(hash&&b?'تعذر تأكيد الطلب '+b.request_id+'؛ أعد المحاولة بنفس البيانات أو اقرأ أحدث إصدار.':'تعذر التحقق من المدخلات أو علامة الاسترجاع.','uncertain')}finally{run.finish()}
  }
 
- let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0;
- function costClear(msg='',state=''){costRows.replaceChildren();costStamp=0;costStatus.textContent=msg;if(state)costStatus.dataset.status=state;else delete costStatus.dataset.status}
+ let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;
+ function costClear(msg='',state=''){costRows.replaceChildren();costStamp=0;costSnapshot=null;costStatus.textContent=msg;if(state)costStatus.dataset.status=state;else delete costStatus.dataset.status}
  function costRequest(){const c=ctx();if(!c||module!=='inventory')return null;const b={action:'f8_cost_evidence',branch_id:c.branch_id,start:costStart.value,end:costEnd.value};return costContract.validF8CostRequest(b)?b:null}
  costStart.oninput=costStart.onchange=costEnd.oninput=costEnd.onchange=()=>{costClear();controls()};
  const ctx=()=>{const v=centerRead(),selected=branch.value,scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(selected)&&v.branch_scope.some(x=>x.branch_id===selected)&&(!scope||scope===selected)?{branch_id:selected,business_date:v.business_day}:null;};
@@ -5439,6 +5723,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=60000,mem=c&&ff360F8Pending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null&&targets.includes(marker.target);
   branch.disabled=busy||!centerRead()||!!($x('ffx-branch')?.value);
   costStart.disabled=costEnd.disabled=!c||busy;costButton.disabled=!c||busy||!costRequest();
+  for(const x of costExports)x.disabled=!c||busy||!costSnapshot||Date.now()-costStamp>60000||costSnapshot.result.has_more||!costSnapshot.result.rows.length||JSON.stringify(costRequest())!==JSON.stringify(costSnapshot.request);
   refresh.disabled=!c||busy;recover.disabled=!c||busy||!marker||storageBlocked;
   retry.disabled=!c||busy||!marker||!retryAllowed||!mem||storageBlocked;
   action.disabled=!c||busy||!fresh||!workspace?.gate_enabled||!!marker&&!reentry||storageBlocked;
@@ -5462,13 +5747,40 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
    else{summary.textContent=(module==='accounting'?'حسابات '+workspace.accounts.length+' · قيود '+workspace.journals.length+' · مطابقة '+workspace.matches.length:'مواد '+workspace.materials.length+' · مستودعات '+workspace.warehouses.length+' · بنود شراء '+workspace.purchase_lines.length)+' — آخر 100 سجل لكل قائمة.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed&&targets.includes(marker.target)){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
   }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
  }
+ const f8CostStates=ff360PurchaseEvidenceStates;
+ // Shared evidence export: only the exact already-authorized source rows,
+ // with explicit revalidation by each caller before and after PDF rendering.
+ async function downloadF8Evidence(format,rows,title,filename,valid,recheck){
+  if(!['csv','xlsx','pdf'].includes(format)||!valid()||rows.length<2)return false;
+  let blob;
+  if(format==='pdf'){
+   blob=await window.ff360ReportPDF?.(rows,title,valid);
+   if(!valid()||!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<500||await blob.slice(0,4).text()!=='%PDF'||!await recheck())return false;
+  }else if(format==='xlsx')blob=window.ff360ReportWorkbook?.(rows);
+  else blob=new Blob(['\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  if(!valid()||!(blob instanceof Blob)||!blob.size)return false;
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=filename+'.'+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;
+ }
+ async function exportCosts(format){
+  loadScope();const c=ctx(),b=costRequest(),snap=costSnapshot;
+  if(!c||!b||!snap||busy||Date.now()-costStamp>60000||snap.result.has_more||!snap.result.gate_enabled||!snap.result.rows.length||JSON.stringify(b)!==JSON.stringify(snap.request))return;
+  const run=begin(c),valid=()=>run.current()&&costSnapshot===snap&&Date.now()-costStamp<=60000&&JSON.stringify(costRequest())===JSON.stringify(b);
+  const unavailable=()=>{if(run.current())costClear('تغير دليل التكلفة أو نطاقه؛ أعد القراءة قبل التصدير.','unavailable')};
+  try{
+   const again=async()=>{const r=await transport(b,run.current,run.connection);return valid()&&JSON.stringify(r)===JSON.stringify(snap.result)};
+   if(!await again()){unavailable();return}
+   const r=snap.result,rows=ff360PurchaseEvidenceRows(r);
+   if(!await downloadF8Evidence(format,rows,'أدلة تكلفة الشراء — قراءة تطويرية — لا تقييم مخزون أو ترحيل','FF360-purchase-evidence-'+b.branch_id+'-'+b.start+'-'+b.end,valid,again)){unavailable();return}
+  }catch{unavailable()}finally{run.finish()}
+ }
+
  async function readCosts(){
   loadScope();const c=ctx(),b=costRequest();if(!c||!b||busy)return;costClear('جاري التحقق من أدلة الشراء…','loading');const run=begin(c);
   try{const r=await transport(b,run.current,run.connection);if(!run.current()||JSON.stringify(costRequest())!==JSON.stringify(b))throw Error('scope');
    if(!r.gate_enabled){costClear('البوابات مغلقة؛ لا تتاح أدلة التكلفة.','closed');return}
-   const states={verified_posted:'مطابق ومرحّل',matched_unposted:'مطابق غير مرحّل',unmatched:'غير مطابق',reversed:'قيد معكوس',review_required:'يتطلب مراجعة'};
+   const states=f8CostStates;
    for(const x of r.rows){const card=create('div','ff360-module');card.dataset.f8CostReceipt=x.receipt_id;const mat=workspace?.materials?.find(m=>m.id===x.material_id);card.append(create('strong','',x.reference+' · '+(mat?mat.code+' · '+mat.name:short(x.material_id))),create('p','ff360-muted',x.received_on+' · '+states[x.status]+' · الكمية '+x.quantity+' '+x.base_unit));if(x.status==='verified_posted')card.append(create('p','','المبلغ المطابق: '+x.matched_amount+' ر.ي · لكل '+x.base_unit+': '+x.amount_per_base_unit+' ر.ي'));else card.append(create('p','ff360-muted','التكلفة غير متاحة من دليل مرحّل صالح؛ لا تُفترض قيمة صفرية.'));costRows.append(card)}
-   costStamp=Date.now();costStatus.textContent=r.rows.length?'تم التحقق من '+r.rows.length+' سجلًا'+(r.has_more?' — توجد نتائج إضافية؛ ضيّق الفترة.':''):'لا توجد سجلات استلام في الفترة المحددة.';costStatus.dataset.status='verified';
+   costSnapshot={request:b,result:r};costStamp=Date.now();costStatus.textContent=r.rows.length?'تم التحقق من '+r.rows.length+' سجلًا'+(r.has_more?' — توجد نتائج إضافية؛ ضيّق الفترة.':''):'لا توجد سجلات استلام في الفترة المحددة.';costStatus.dataset.status='verified';
   }catch{if(run.current())costClear('تعذر التحقق من أدلة التكلفة.','unavailable')}finally{run.finish()}
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا تفعيل تجاري. حدّث البيانات قبل العملية التالية.','saved');}
@@ -5502,7 +5814,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
 
 
 // F9 D43: current scoped evidence review, not approved attendance or payroll.
-function appendManagerHrDayWorkspace(body){
+function appendManagerHrDayWorkspace(body,reportOnly=false){
  const contract=(()=>{const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const code=v=>typeof v==='string'&&/^FF-EMP-[0-9]{4}$/.test(v);
@@ -5566,7 +5878,7 @@ const state=v=>v===null||['present','absence_review','leave_review','rest_day_re
 const sched=v=>exact(v,['regular_hours','weekly_rest','schedule_source'])&&Object.values(v).every(x=>x===null||text(x));
 const binding=(r,b)=>r.branch_id===b.branch_id&&r.employee_code===b.employee_code&&r.day===b.day;
 const link=(x,b,extra=[])=>exact(x,['employee_code','position','source_ref',...extra])&&emp(x.employee_code)&&x.employee_code!==b.employee_code&&text(x.position)&&text(x.source_ref);
-const unique=xs=>new Set(xs.map(x=>JSON.stringify([x.employee_code,x.position,x.source_ref]))).size===xs.length;
+const unique=xs=>xs.every(x=>x&&typeof x==='object'&&!Array.isArray(x))&&new Set(xs.map(x=>JSON.stringify([x.employee_code,x.position,x.source_ref]))).size===xs.length;
 function validHrLeaveRequest(b){return exact(b,['action','branch_id','employee_code','day'])&&b.action==='hr_leave_reference'&&uuid(b.branch_id)&&emp(b.employee_code)&&day(b.day)}
 function validHrLeaveSource(r,b){
  return validHrLeaveRequest(b)&&exact(r,['branch_id','employee_code','day','schedule','substitutes','source_fingerprint'])&&binding(r,b)&&sched(r.schedule)&&hash(r.source_fingerprint)&&Array.isArray(r.substitutes)&&r.substitutes.length<=100&&r.substitutes.every(x=>link(x,b))&&unique(r.substitutes)
@@ -5580,7 +5892,7 @@ function validHrLeaveResult(r,b){
  return {validHrLeaveRequest,validHrLeaveResult};})();
  const panel=create('section','ff360-module');panel.id='ff360HrDayWorkspace';panel.hidden=true;panel.classList.add('hidden');panel.style.overflowWrap='anywhere';
  const owner=actor,connection=client;
- const active=()=>panel.isConnected&&identity()===owner&&actor===owner&&client===connection&&data?.role==='manager'&&view==='module'&&currentModule==='human_resources'&&!home.hidden;
+ const active=()=>panel.isConnected&&identity()===owner&&actor===owner&&client===connection&&data?.role==='manager'&&view==='module'&&currentModule===(reportOnly?'reports':'human_resources')&&!home.hidden;
  const field=(id,t,tag='input',type='text')=>{const x=create(tag,'');x.id=id;if(tag==='input'){x.type=type;x.autocomplete='off'}x.setAttribute('aria-label',t);x.style.cssText='width:100%;max-width:100%;min-width:0;box-sizing:border-box';return x};
  const label=(t,x)=>{const e=create('label','',t);e.style.display='block';e.append(x);return e};
  const branch=field('ff360HrBranch','الفرع','select'),day=field('ff360HrDay','اليوم التشغيلي','input','date'),emp=field('ff360HrEmployee','الموظف المتحقق','select'),state=field('ff360HrState','حالة المراجعة','select'),evidence=field('ff360HrEvidence','مرجع دليل اليوم'),approval=field('ff360HrApproval','مرجع تفويض المراجعة'),confirm=field('ff360HrConfirm','تأكيد المراجعة التطويرية','input','checkbox');confirm.style.width='auto';evidence.maxLength=approval.maxLength=300;
@@ -5590,7 +5902,7 @@ function validHrLeaveResult(r,b){
  const labels={present:'حضور بالمراجعة',absence_review:'غياب قيد المراجعة',leave_review:'إجازة قيد المراجعة',rest_day_review:'راحة قيد المراجعة'};
  state.append(new Option('اختر الحالة',''),...Object.entries(labels).map(([k,v])=>new Option(v,k)));
  const form=create('div','');form.id='ff360HrDayForm';form.hidden=true;form.classList.add('hidden');form.append(proof,label('حالة المراجعة',state),label('مرجع دليل اليوم',evidence),label('مرجع تفويض المراجعة',approval),label('أؤكد تسجيل مراجعة تطويرية فقط.',confirm),save,recover,retry);
- panel.append(create('h2','','مراجعة حضور الموظفين والأيام'),create('p','ff360-muted','المدير فقط. التوزيع الوظيفي الحالي لا يثبت التعيين التاريخي. لا اعتماد حضور أو إجازة أو راتب أو خصم أو صرف؛ جلسات الموصلين في مسارها القائم.'),label('الفرع',branch),label('اليوم التشغيلي',day),load,label('الموظف',emp),read,form,status);body.append(panel);
+ panel.append(create('h2','',reportOnly?'كشف الموظف الشهري — قراءة فقط':'مراجعة حضور الموظفين والأيام'),create('p','ff360-muted','المدير فقط. التوزيع الوظيفي الحالي لا يثبت التعيين التاريخي. لا اعتماد حضور أو إجازة أو راتب أو خصم أو صرف؛ جلسات الموصلين في مسارها القائم.'),label('الفرع',branch),label('اليوم التشغيلي',day),load,label('الموظف',emp));if(!reportOnly)panel.append(read,form);panel.append(status);body.append(panel);
  const monthBox=create('section','ff360-module');monthBox.id='ff360HrMonth';monthBox.hidden=true;monthBox.classList.add('hidden');
  const monthStatus=create('p','ff360-muted');monthStatus.id='ff360HrMonthStatus';monthStatus.setAttribute('role','status');
  const monthRows=create('div','');monthRows.id='ff360HrMonthRows';
@@ -5601,12 +5913,12 @@ function validHrLeaveResult(r,b){
  const leaveStatus=create('p','ff360-muted');leaveStatus.id='ff360HrLeaveStatus';leaveStatus.setAttribute('role','status');
  const leaveRows=create('div','');leaveRows.id='ff360HrLeaveRows';
  const leaveLoad=button('ff360HrLeaveLoad','قراءة مرجع الدوام والإجازات والبدلاء',()=>void readLeave());
- leaveBox.append(create('h3','','مرجع الإجازات والبدلاء'),create('p','ff360-muted','قراءة مرجعية حالية وليست إثباتًا لجدول تاريخي. لا اعتماد إجازة أو تعيين بديل أو تأكيد توافره أو صرف راتب.'),leaveLoad,leaveStatus,leaveRows);panel.append(leaveBox);
+ leaveBox.append(create('h3','','مرجع الإجازات والبدلاء'),create('p','ff360-muted','قراءة مرجعية حالية وليست إثباتًا لجدول تاريخي. لا اعتماد إجازة أو تعيين بديل أو تأكيد توافره أو صرف راتب.'),leaveLoad,leaveStatus,leaveRows);if(!reportOnly)panel.append(leaveBox);
  let leaveStamp=0,leaveTimer=null;
  function clearLeave(message=''){if(leaveTimer!==null){clearTimeout(leaveTimer);leaveTimer=null}leaveRows.replaceChildren();leaveStatus.textContent=message;delete leaveStatus.dataset.status;leaveStamp=0}
  function leaveControls(chosen){leaveBox.hidden=!chosen;leaveBox.classList.toggle('hidden',!chosen);leaveLoad.disabled=!chosen||busy;if(leaveStamp&&Date.now()-leaveStamp>60000)clearLeave('انتهت صلاحية القراءة؛ حدّث المرجع.')}
  async function readLeave(){
-  if(!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;
+  if(reportOnly||!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;
   const q={action:'hr_leave_reference',branch_id:branch.value,employee_code:emp.value,day:day.value},op=run();clearLeave('جارٍ قراءة المرجع…');leaveStatus.dataset.status='loading';
   try{
    const v=await transport(q,op);if(!op.valid())return;
@@ -5653,34 +5965,227 @@ function validHrLeaveResult(r,b){
  const key=()=>['ff360-hr-day-pending-v1',owner,branch.value,day.value,emp.value].join(':');
  function marker(){const raw=sessionStorage.getItem(key());if(raw===null)return null;const q=JSON.parse(raw);if(!q||Object.keys(q).length!==2||typeof q.request_id!=='string'||!/^[0-9a-f-]{36}$/.test(q.request_id)||typeof q.digest!=='string'||!/^[a-f0-9]{64}$/.test(q.digest))throw Error('marker');return q}
  const base=(command,payload)=>({action:'hr_day_review',branch_id:branch.value,day:day.value,command,payload});
- function validScope(){const v=centerRead();return active()&&v&&allowed.includes(branch.value)&&branch.value&&dayKey(day.value)&&day.value<=v.business_day&&v.branch_scope.some(x=>x.branch_id===branch.value)}
+ function validScope(){const v=centerRead(),sc=$x('ffx-branch')?.value||null;return active()&&v&&(!sc||sc===branch.value)&&allowed.includes(branch.value)&&branch.value&&dayKey(day.value)&&day.value<=v.business_day&&v.branch_scope.some(x=>x.branch_id===branch.value)}
  function clearDay(){clearMonth();clearLeave();current=null;stamp=0;retryAllowed=false;state.value=evidence.value=approval.value='';confirm.checked=false;proof.textContent='';form.hidden=true;form.classList.add('hidden')}
  function clearRoster(){roster=[];emp.replaceChildren(new Option('اختر الموظف',''));clearDay()}
- function controls(){const ok=!!validScope(),chosen=ok&&roster.some(x=>x.employee_code===emp.value);let pending=null,blocked=false;if(chosen)try{pending=marker()}catch{blocked=true}
+ function controls(){const ok=!!validScope(),chosen=ok&&roster.some(x=>x.employee_code===emp.value);if(reportOnly){branch.disabled=busy||allowed.length===1;day.disabled=busy;load.disabled=!ok||busy;emp.disabled=busy||!roster.length;monthControls(chosen);return}let pending=null,blocked=false;if(chosen)try{pending=marker()}catch{blocked=true}
   branch.disabled=busy||allowed.length===1;day.disabled=busy;load.disabled=!ok||busy;emp.disabled=busy||!roster.length;read.disabled=!chosen||busy;
   const editable=chosen&&!!current&&!current.cross_scope_review_required&&!busy&&Date.now()-stamp<=300000&&!blocked;
   for(const x of [state,evidence,approval,confirm])x.disabled=!editable;
   save.disabled=!editable||!!pending||!confirm.checked;recover.disabled=!chosen||busy||!pending||blocked;retry.disabled=!editable||!pending||!retryAllowed||!confirm.checked;monthControls(chosen);leaveControls(chosen);
  }
- function refreshScope(){const v=centerRead(),ok=active()&&!!v,sc=$x('ffx-branch')?.value||null,ids=ok?v.branch_scope.map(x=>x.branch_id).filter(x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)):[],k=JSON.stringify([ok,sc,ids,v?.business_day]);if(k!==scopeKey){scopeKey=k;epoch++;busy=false;allowed=ids;clearRoster();branch.replaceChildren(new Option('اختر الفرع',''),...ids.map(x=>new Option(branchName(x),x)));branch.value=sc&&ids.includes(sc)?sc:ids.length===1?ids[0]:'';day.max=ok?v.business_day:'';day.value=ok?v.business_day:'';say('حدد الفرع واليوم واقرأ الموظفين المؤهلين.','scope')}panel.hidden=!ok;panel.classList.toggle('hidden',!ok);controls()}
+ function refreshScope(){const v=centerRead(),ok=active()&&!!v,sc=$x('ffx-branch')?.value||null,ids=ok?v.branch_scope.map(x=>x.branch_id).filter(x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)&&(!sc||sc===x)):[],k=JSON.stringify([ok,sc,ids,v?.business_day]);if(k!==scopeKey){scopeKey=k;epoch++;busy=false;allowed=ids;clearRoster();branch.replaceChildren(new Option('اختر الفرع',''),...ids.map(x=>new Option(branchName(x),x)));branch.value=sc&&ids.includes(sc)?sc:ids.length===1?ids[0]:'';day.max=ok?v.business_day:'';day.value=ok?v.business_day:'';say('حدد الفرع واليوم واقرأ الموظفين المؤهلين.','scope')}panel.hidden=!ok;panel.classList.toggle('hidden',!ok);controls()}
  panel.ff360HrScopeReset=refreshScope;
- branch.onchange=day.onchange=()=>{epoch++;busy=false;clearRoster();say('اقرأ كشف الموظفين للنطاق الجديد.','scope');controls()};emp.onchange=()=>{epoch++;busy=false;clearDay();say('اقرأ آخر مراجعة قبل الحفظ.','select');controls()};for(const x of [state,evidence,approval])x.oninput=x.onchange=()=>{confirm.checked=false;controls()};confirm.onchange=controls;
+ branch.onchange=day.onchange=()=>{epoch++;busy=false;clearRoster();say('اقرأ كشف الموظفين للنطاق الجديد.','scope');controls()};emp.onchange=()=>{epoch++;busy=false;clearDay();say(reportOnly?'اقرأ كشف الشهر للموظف المحدد.':'اقرأ آخر مراجعة قبل الحفظ.','select');controls()};for(const x of [state,evidence,approval])x.oninput=x.onchange=()=>{confirm.checked=false;controls()};confirm.onchange=controls;
  function run(){const ticket=++epoch,k=scopeKey,ctx=[branch.value,day.value,emp.value];busy=true;controls();return {valid:()=>active()&&!!validScope()&&epoch===ticket&&scopeKey===k&&ctx.every((x,i)=>x===[branch.value,day.value,emp.value][i]),finish:()=>{if(active()&&epoch===ticket){busy=false;controls()}}}}
- async function transport(b,op){if(!op.valid()||!(b.action==='hr_leave_reference'?leaveContract.validHrLeaveRequest(b):b.action==='hr_month_review'?monthContract.validHrMonthRequest(b):contract.validHrDayRequest(b)))throw Error('request');const a=await connection.auth.getSession(),token=a.data?.session?.access_token;if(!op.valid()||a.error||!token)throw Error('session');const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});const v=await response.json(),again=await connection.auth.getSession();if(!op.valid()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!(b.action==='hr_leave_reference'?leaveContract.validHrLeaveResult(v.result,b):b.action==='hr_month_review'?monthContract.validHrMonthResult(v.result,b):contract.validHrDayResult(v.result,b)))throw Error('unverified');return v.result}
+ async function transport(b,op){if(reportOnly&&!(b.action==='hr_month_review'||b.action==='hr_day_review'&&b.command==='workspace'))throw Error('read-only report');if(!op.valid()||!(b.action==='hr_leave_reference'?leaveContract.validHrLeaveRequest(b):b.action==='hr_month_review'?monthContract.validHrMonthRequest(b):contract.validHrDayRequest(b)))throw Error('request');const a=await connection.auth.getSession(),token=a.data?.session?.access_token;if(!op.valid()||a.error||!token||op.sessionToken&&op.sessionToken!==token)throw Error('session');op.sessionToken=token;const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});const v=await response.json(),again=await connection.auth.getSession();if(!op.valid()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!(b.action==='hr_leave_reference'?leaveContract.validHrLeaveResult(v.result,b):b.action==='hr_month_review'?monthContract.validHrMonthResult(v.result,b):contract.validHrDayResult(v.result,b)))throw Error('unverified');return v.result}
  async function loadRoster(){if(!validScope()||busy)return;clearRoster();const op=run();say('جارٍ قراءة النطاق…','loading');try{const v=await transport(base('workspace',{}),op);if(!op.valid())return;roster=v.roster;emp.append(...roster.map(x=>new Option(x.name+' · '+x.employee_code+' · '+(x.cross_scope_review_required?'تعارض نطاق':x.current_status?labels[x.current_status]:'غير مراجع'),x.employee_code)));say(roster.length?'اختر الموظف واقرأ مراجعته.':'لا موظفين مؤهلين في هذا النطاق.','list')}catch{if(op.valid())say('تعذر التحقق من كشف الموظفين.','unavailable')}finally{op.finish()}}
  function show(v,fill){current=v;stamp=Date.now();retryAllowed=false;form.hidden=false;form.classList.remove('hidden');proof.textContent=v.cross_scope_review_required?'تعارض مع مراجعة من نطاق آخر؛ لا حفظ.':v.latest_id?'آخر مراجعة '+v.latest_id+' · '+(v.record?labels[v.record.day_status]:'اقرأ أحدث حالة'):'لا توجد مراجعة محفوظة؛ لا تفترض حالة غياب أو حضور.';if(fill){state.value=v.record?.day_status||'';evidence.value=v.record?.evidence_ref||'';approval.value=v.record?.approval_ref||''}confirm.checked=false}
- async function loadDay(){if(!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;clearDay();const op=run();say('جارٍ قراءة آخر مراجعة…','loading');try{const v=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;const pending=marker();show(v,!pending);say(pending?'طلب غير مؤكد؛ تحقق من نتيجته أولًا.':v.cross_scope_review_required?'تعارض النطاق يمنع الحفظ.':'أدخل دليلًا صريحًا ومرجع التفويض.','ready')}catch{if(op.valid()){clearDay();say('تعذر التحقق من المراجعة أو علامة الاسترجاع.','unavailable')}}finally{op.finish()}}
+ async function loadDay(){if(reportOnly||!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;clearDay();const op=run();say('جارٍ قراءة آخر مراجعة…','loading');try{const v=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;const pending=marker();show(v,!pending);say(pending?'طلب غير مؤكد؛ تحقق من نتيجته أولًا.':v.cross_scope_review_required?'تعارض النطاق يمنع الحفظ.':'أدخل دليلًا صريحًا ومرجع التفويض.','ready')}catch{if(op.valid()){clearDay();say('تعذر التحقق من المراجعة أو علامة الاسترجاع.','unavailable')}}finally{op.finish()}}
  const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)))),x=>x.toString(16).padStart(2,'0')).join('');
- async function saveDay(isRetry){if(busy||!current||current.cross_scope_review_required||!validScope()||!confirm.checked||Date.now()-stamp>300000||isRetry&&!retryAllowed)return;const op=run();let b,hash;
+ async function saveDay(isRetry){if(reportOnly||busy||!current||current.cross_scope_review_required||!validScope()||!confirm.checked||Date.now()-stamp>300000||isRetry&&!retryAllowed)return;const op=run();let b,hash;
   try{const prior=marker();if(!!prior!==isRetry)throw Error('pending');b=base('save',{employee_code:emp.value,request_id:prior?.request_id||crypto.randomUUID(),day_status:state.value,evidence_ref:evidence.value,approval_ref:approval.value,supersedes:current.latest_id});if(!contract.validHrDayRequest(b)){say('تحقق من الحالة ومراجع الإثبات والتفويض.','invalid');return}hash=await digest(b);if(!op.valid())return;if(prior&&prior.digest!==hash){say('الطلب السابق معلق؛ لا يمكن تغيير بياناته.','uncertain');return}
-   clearMonth('أعد قراءة الكشف بعد حفظ المراجعة.');clearLeave('أعد قراءة المرجع بعد حفظ المراجعة.');sessionStorage.setItem(key(),JSON.stringify({request_id:b.payload.request_id,digest:hash}));say('جارٍ حفظ المراجعة التطويرية…','loading');const v=await transport(b,op);if(!op.valid())return;sessionStorage.removeItem(key());show(v,true);current=null;say('تم حفظ المراجعة '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved');
+   clearMonth('أعد قراءة الكشف بعد حفظ المراجعة.');clearLeave();sessionStorage.setItem(key(),JSON.stringify({request_id:b.payload.request_id,digest:hash}));say('جارٍ حفظ المراجعة التطويرية…','loading');const v=await transport(b,op);if(!op.valid())return;sessionStorage.removeItem(key());show(v,true);current=null;say('تم حفظ المراجعة '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved');
   }catch{if(op.valid())say(hash&&b?'لم تتأكد نتيجة الطلب '+b.payload.request_id+'؛ تحقق قبل إعادة الحفظ.':'تعذر التحقق من المدخلات أو علامة الاسترجاع.','uncertain')}finally{op.finish()}
  }
- async function recoverDay(){if(busy||!validScope())return;const op=run();try{const pending=marker();if(!pending)throw Error('marker');const q=base('lookup',{employee_code:emp.value,request_id:pending.request_id}),v=await transport(q,op);if(!op.valid())return;
-  if(v.record){const replay=base('save',{employee_code:emp.value,request_id:v.record.request_id,day_status:v.record.day_status,evidence_ref:v.record.evidence_ref,approval_ref:v.record.approval_ref,supersedes:v.record.supersedes});if(await digest(replay)!==pending.digest||!op.valid())throw Error('identity');clearMonth('أعد قراءة الكشف بعد استرجاع المراجعة.');clearLeave('أعد قراءة المرجع بعد استرجاع المراجعة.');sessionStorage.removeItem(key());show(v,true);current=null;say('تم استرجاع الطلب '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved')}
+ async function recoverDay(){if(reportOnly||busy||!validScope())return;const op=run();try{const pending=marker();if(!pending)throw Error('marker');const q=base('lookup',{employee_code:emp.value,request_id:pending.request_id}),v=await transport(q,op);if(!op.valid())return;
+  if(v.record){const replay=base('save',{employee_code:emp.value,request_id:v.record.request_id,day_status:v.record.day_status,evidence_ref:v.record.evidence_ref,approval_ref:v.record.approval_ref,supersedes:v.record.supersedes});if(await digest(replay)!==pending.digest||!op.valid())throw Error('identity');clearMonth('أعد قراءة الكشف بعد استرجاع المراجعة.');clearLeave();sessionStorage.removeItem(key());show(v,true);current=null;say('تم استرجاع الطلب '+v.record.id+'؛ لا اعتماد حضور أو راتب. اقرأ أحدث مراجعة قبل التصحيح.','saved')}
   else{const now=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;current=now;stamp=Date.now();retryAllowed=!now.cross_scope_review_required;confirm.checked=false;say('لم يُعثر على الطلب؛ أعد نفس بياناته ومعرّفه فقط.','retry')}
  }catch{if(op.valid())say('تعذر التحقق من الطلب السابق؛ لم يُنشأ طلب جديد.','uncertain')}finally{op.finish()}}
  refreshScope();
+}
+
+function appendManagerFinancialReport(body){
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,2})?$/.test(v);
+const signed=v=>money(v)||(typeof v==='string'&&v.startsWith('-')&&money(v.slice(1))&&/[1-9]/.test(v));
+const cents=v=>{const n=v.startsWith('-')?-1n:1n;const [a,b='']=v.replace(/^-/,'').split('.');return n*(BigInt(a)*100n+BigInt(b.padEnd(2,'0')))};
+const count=v=>Number.isSafeInteger(v)&&v>=0;
+const nullable=(v,fn)=>v===null||fn(v);
+const methods=['cash','wallet','bank'];
+const fields=['shift_id','desk_code','business_date','state','opening_cash','invoice_count','invoice_total','voucher_in','voucher_out','expected_cash','closing_id','counted_cash','difference','closing_reconciled','methods'];
+function validFinancialReportRequest(b){
+ return exact(b,['action','branch_id','start','end','shift_id'])&&b.action==='financial_report'&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&(Date.parse(b.end)-Date.parse(b.start))/86400000<=30&&nullable(b.shift_id,uuid);
+}
+function validFinancialReportResult(r,b){
+ if(!validFinancialReportRequest(b)||!exact(r,['mode','branch_id','start','end','shift_id','timezone','date_basis','gate_enabled','commercial_activation','ledger_posting','inventory_posting','limit','has_more','rows'])||r.mode!=='financial_shift_payment_evidence_only'||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.shift_id!==b.shift_id||r.timezone!=='Asia/Aden'||r.date_basis!=='shift_business_date'||typeof r.gate_enabled!=='boolean'||['commercial_activation','ledger_posting','inventory_posting'].some(k=>r[k]!==false)||r.limit!==100||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>100)return false;
+ if(!r.gate_enabled)return r.rows.length===0&&!r.has_more;
+ if(r.has_more&&(r.rows.length!==100||b.shift_id!==null))return false;
+ if(b.shift_id!==null&&(r.rows.length!==1||r.rows[0]?.shift_id!==b.shift_id))return false;
+ const seen=new Set();
+ return r.rows.every(x=>{
+  if(!exact(x,fields)||!uuid(x.shift_id)||seen.has(x.shift_id)||typeof x.desk_code!=='string'||!x.desk_code.trim()||x.desk_code.length>100||/[\x00-\x1f\x7f]/.test(x.desk_code)||!day(x.business_date)||x.business_date<b.start||x.business_date>b.end||!['open','closed'].includes(x.state)||!count(x.invoice_count)||!['opening_cash','invoice_total','voucher_in','voucher_out','expected_cash'].every(k=>money(x[k]))||!nullable(x.closing_id,uuid)||!nullable(x.counted_cash,money)||!nullable(x.difference,signed)||!(x.closing_reconciled===null||typeof x.closing_reconciled==='boolean')||!Array.isArray(x.methods)||x.methods.length!==3)return false;
+  seen.add(x.shift_id);
+  if(!x.methods.every((m,i)=>exact(m,['method','collection_count','refund_count','collected','refunded','net'])&&m.method===methods[i]&&count(m.collection_count)&&count(m.refund_count)&&money(m.collected)&&money(m.refunded)&&signed(m.net)&&cents(m.net)===cents(m.collected)-cents(m.refunded)))return false;
+  if(cents(x.expected_cash)!==cents(x.opening_cash)+cents(x.methods[0].net)+cents(x.voucher_in)-cents(x.voucher_out))return false;
+  if(x.closing_id===null)return x.counted_cash===null&&x.difference===null&&(x.state==='open'?x.closing_reconciled===null:x.closing_reconciled===false);
+  if(x.counted_cash===null||x.difference===null||x.closing_reconciled===null)return false;
+  return x.closing_reconciled===false||(x.state==='closed'&&cents(x.difference)===cents(x.counted_cash)-cents(x.expected_cash));
+ });
+}
+
+ const productContract=(()=>{
+function exact(v,ks){return !!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k))}
+function uuid(v){return typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)}
+function day(v){return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v}
+function money(v){return typeof v==="string"&&/^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,2})?$/.test(v)}
+function cents(v){const [a,b=""]=v.split(".");return BigInt(a)*100n+BigInt(b.padEnd(2,"0"))}
+function count(v){return Number.isSafeInteger(v)&&v>=0}
+function code(v){return typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)}
+function validLegacyProductSalesRequest(b){return exact(b,["action","branch_id","start","end","shift_id"])&&b.action==="product_sales_evidence"&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&(Date.parse(b.end)-Date.parse(b.start))/86400000<=30&&(b.shift_id===null||uuid(b.shift_id))}
+function validLegacyProductSalesResult(r,b){
+ if(!validLegacyProductSalesRequest(b)||!exact(r,["mode","branch_id","start","end","shift_id","timezone","date_basis","gate_enabled","commercial_activation","ledger_posting","inventory_posting","unit_basis","reference_unit_verified","refund_basis","amount_basis","mapping_basis","invoice_count","source_line_count","items_subtotal","unmapped_line_count","unmapped_amount","rows"]))return false;
+ if(r.mode!=="product_sales_evidence_only"||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.shift_id!==b.shift_id||r.timezone!=="Asia/Aden"||r.date_basis!=="shift_business_date"||typeof r.gate_enabled!=="boolean"||["commercial_activation","ledger_posting","inventory_posting","reference_unit_verified"].some(k=>r[k]!==false)||r.unit_basis!=="invoice_snapshot_quantity"||r.refund_basis!=="not_allocated_to_items"||r.amount_basis!=="gross_invoice_items_excluding_delivery"||r.mapping_basis!=="exact_current_sku_option_pair")return false;
+ if(!count(r.invoice_count)||r.invoice_count>1000||!count(r.source_line_count)||r.source_line_count<r.invoice_count||r.source_line_count>100*r.invoice_count||!money(r.items_subtotal)||!count(r.unmapped_line_count)||r.unmapped_line_count>r.source_line_count||!money(r.unmapped_amount)||(!r.unmapped_line_count&&cents(r.unmapped_amount)!==0n)||!Array.isArray(r.rows)||r.rows.length>100)return false;
+ const seen=new Set();let total=cents(r.unmapped_amount),lines=r.unmapped_line_count;
+ for(const x of r.rows){if(!exact(x,["sku","option_id","quantity","line_count","gross_amount"])||!code(x.sku)||!code(x.option_id)||!count(x.line_count)||x.line_count<1||x.line_count>r.source_line_count||!count(x.quantity)||x.quantity<x.line_count||x.quantity>100*x.line_count||!money(x.gross_amount))return false;
+ const key=x.sku+"\t"+x.option_id;if(seen.has(key))return false;seen.add(key);total+=cents(x.gross_amount);lines+=x.line_count;}
+ return lines===r.source_line_count&&total===cents(r.items_subtotal)&&(r.gate_enabled||(r.invoice_count===0&&r.rows.length===0&&total===0n));
+}
+function validProductSalesRequest(b){if(validLegacyProductSalesRequest(b))return true;if(!exact(b,["action","branch_id","start","end","shift_id","include_reference_units"])||b.include_reference_units!==true)return false;const {include_reference_units,...legacy}=b;return validLegacyProductSalesRequest(legacy)}
+function validReferenceUnit(v){return typeof v==="string"&&v.length>=1&&v.length<=60&&v.trim()===v&&!/[\x00-\x1f\x7f-\x9f]/.test(v)}
+function validProductSalesResult(r,b){
+ if(!validProductSalesRequest(b))return false;
+ if(b.include_reference_units!==true)return validLegacyProductSalesResult(r,b);
+ if(!r||typeof r!=="object"||Array.isArray(r)||!Array.isArray(r.rows))return false;
+ const {reference_units,...legacy}=r;const {include_reference_units,...req}=b;
+ if(!exact(reference_units,["status","source_at","source_hash"]))return false;
+ const ready=reference_units.status==="current_catalog";
+ if(ready){if(r.gate_enabled!==true||typeof reference_units.source_at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(reference_units.source_at)||!Number.isFinite(Date.parse(reference_units.source_at))||typeof reference_units.source_hash!=="string"||!/^[a-f0-9]{64}$/.test(reference_units.source_hash))return false}
+ else if(reference_units.status!=="unavailable"||reference_units.source_at!==null||reference_units.source_hash!==null)return false;
+ const rows=[];for(const x of r.rows){if(!exact(x,["sku","option_id","quantity","line_count","gross_amount","reference_unit","reference_unit_status"]))return false;const {reference_unit,reference_unit_status,...prior}=x;if(ready?!(reference_unit_status==="known"&&validReferenceUnit(reference_unit)||reference_unit_status==="missing"&&reference_unit===null):!(reference_unit_status==="unavailable"&&reference_unit===null))return false;rows.push(prior)}
+ return validLegacyProductSalesResult({...legacy,rows},req);
+}
+
+return {validProductSalesRequest,validProductSalesResult};})();
+ const stockContract=(()=>{
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const quantity=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,6})?$/.test(v);
+const unit=v=>typeof v==='string'&&v.trim().length>0&&v.length<=150&&!/[\x00-\x1f\x7f]/.test(v);
+const kinds=new Set(['opening','receipt','issue','transfer','waste','adjustment']);
+function validStockMovementRequest(b){return exact(b,['action','branch_id','start','end'])&&b.action==='f11_stock_movement_evidence'&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&Date.parse(b.end+'T00:00:00Z')-Date.parse(b.start+'T00:00:00Z')<=30*86400000}
+function validStockMovementResult(r,b){
+ if(!validStockMovementRequest(b)||!exact(r,['mode','branch_id','start','end','timezone','date_basis','gate_enabled','commercial_activation','valuation_allowed','balance_inferred','limit','has_more','rows'])||r.mode!=='stock_movement_legs_evidence_only'||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.timezone!=='Asia/Aden'||r.date_basis!=='movement_business_date'||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.valuation_allowed!==false||r.balance_inferred!==false||r.limit!==100||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>100||r.has_more&&r.rows.length!==100||!r.gate_enabled&&(r.rows.length!==0||r.has_more))return false;
+ const seen=new Map();
+ for(const x of r.rows){
+  if(!exact(x,['movement_id','business_date','warehouse_id','material_id','kind','direction','unit','quantity'])||!['movement_id','warehouse_id','material_id'].every(k=>uuid(x[k]))||!day(x.business_date)||x.business_date<b.start||x.business_date>b.end||!kinds.has(x.kind)||!['in','out'].includes(x.direction)||!unit(x.unit)||!quantity(x.quantity)||x.kind!=='opening'&&!/[1-9]/.test(x.quantity)||['opening','receipt'].includes(x.kind)&&x.direction!=='in'||['issue','waste'].includes(x.kind)&&x.direction!=='out')return false;
+  const prior=seen.get(x.movement_id);if(prior){if(x.kind!=='transfer'||prior.length!==1||prior[0].direction===x.direction||prior[0].warehouse_id===x.warehouse_id||['material_id','business_date','unit','quantity','kind'].some(k=>prior[0][k]!==x[k]))return false;prior.push(x)}else seen.set(x.movement_id,[x]);
+ }
+ return true;
+}
+
+return {validStockMovementRequest,validStockMovementResult};})();
+ const isStock=v=>v?.mode==='stock_movement_legs_evidence_only';
+ const isProduct=v=>v?.mode==='product_sales_evidence_only';
+ const isCombined=v=>v?.mode==='combined_evidence';
+ const institutionalModes=['institutional_evidence','institutional_stock_evidence','institutional_scope_evidence'];
+ const isInstitutional=v=>institutionalModes.includes(v?.mode);
+ const isScopeReport=v=>v?.mode==='institutional_scope_evidence';
+ const isCost=v=>v?.mode==='purchase_receipt_cost_evidence_only',costContract=ff360PurchaseEvidenceContract();
+ const panel=create('section','ff360-module');panel.id='ff360FinancialReport';panel.dir='rtl';
+ const owner=actor,nav=navEpoch,module=currentModule;
+ const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===nav&&view==='module'&&currentModule===module;
+ const field=(id,label,type)=>{const x=create(type==='select'?'select':'input');x.id=id;if(type!=='select')x.type=type;x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x};
+ const labeled=(label,x)=>{const z=create('label','ff360-muted',label);z.style.cssText='display:block;min-width:0';z.append(x);return z};
+ const branch=field('ff360FinReportBranch','فرع التقرير','select'),start=field('ff360FinReportStart','من اليوم التشغيلي','date'),end=field('ff360FinReportEnd','إلى اليوم التشغيلي','date'),shift=field('ff360FinReportShift','الوردية','select'),method=field('ff360FinReportMethod','طريقة الدفع','select');
+ const reportType=field('ff360FinReportType','نوع التقرير','select');reportType.append(new Option('الورديات وطرق الدفع','financial_report'),new Option('أدلة مبيعات الأصناف','product_sales_evidence'),new Option('تقرير مخصص — الورديات والأصناف معًا','combined_evidence'),new Option('أدلة تكلفة استلام المشتريات','f8_cost_evidence'),new Option('تقرير مؤسسي مخصص — المبيعات والمشتريات','institutional_evidence'),new Option('حركات المخزون — المخازن التابعة للفرع','f11_stock_movement_evidence'),new Option('تقرير مؤسسي — المبيعات والمشتريات وحركات المخزون','institutional_stock_evidence'),new Option('تقرير موحّد — الأدلة والمؤشرات الحالية للفرع','institutional_scope_evidence'));
+ const receiptStart=field('ff360FinReportReceiptStart','من يوم الاستلام التقويمي','date'),receiptEnd=field('ff360FinReportReceiptEnd','إلى يوم الاستلام التقويمي','date');const receiptScope=create('div','ff360-module');receiptScope.append(create('p','ff360-muted','فترة المشتريات مستقلة: حسب تاريخ الاستلام التقويمي في صنعاء، ولا يطبق عليها مرشح الوردية أو الدفع.'),labeled('من يوم الاستلام',receiptStart),labeled('إلى يوم الاستلام',receiptEnd));receiptScope.hidden=true;
+ shift.append(new Option('كل الورديات',''));method.append(new Option('كل طرق الدفع',''),new Option('نقدي','cash'),new Option('محفظة','wallet'),new Option('بنك','bank'));
+ const status=create('p','ff360-muted','حدد الفرع والفترة.'),result=create('div');status.id='ff360FinReportStatus';status.setAttribute('role','status');result.id='ff360FinReportRows';result.style.overflowWrap='anywhere';
+ const scopeNote=create('p','ff360-muted','للتقرير الموحّد حدد الفرع من المرشح الرئيسي أولًا؛ المؤشرات الحالية لها فترات مستقلة عن فترة المعاملات.');scopeNote.hidden=true;scopeNote.dataset.ff360ScopeReportNote='';
+ const load=btn('قراءة التقرير من المصدر',()=>void read());load.id='ff360FinReportLoad';
+ const exports=['csv','xlsx','pdf'].map(format=>{const b=btn('تصدير '+format.toUpperCase(),()=>void exportReport(format));b.id='ff360FinReportExport-'+format;return b});
+ let generation=0,busy=false,snapshot=null,stamp=0,scopeKey='';
+ const ctx=()=>{const v=centerRead(),scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(branch.value)&&v.branch_scope.some(x=>x.branch_id===branch.value)&&(!scope||scope===branch.value)?{branch_id:branch.value,business_date:v.business_day}:null};
+ const request=()=>{const c=ctx();if(!c)return null;if(reportType.value==='f11_stock_movement_evidence'){const q={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value};return stockContract.validStockMovementRequest(q)&&q.end<=c.business_date?q:null}if(reportType.value==='f8_cost_evidence'){const q={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value};return costContract.validF8CostRequest(q)?q:null}const b={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value,shift_id:shift.value||null};if(institutionalModes.includes(b.action)){const financial={...b,action:'financial_report'},cost={action:'f8_cost_evidence',branch_id:c.branch_id,start:receiptStart.value,end:receiptEnd.value};const stock={action:'f11_stock_movement_evidence',branch_id:c.branch_id,start:b.start,end:b.end},withStock=b.action!=='institutional_evidence';if(b.action==='institutional_scope_evidence'&&centerRead()?.branch_id!==c.branch_id)return null;return validFinancialReportRequest(financial)&&b.end<=c.business_date&&costContract.validF8CostRequest(cost)&&(!withStock||stockContract.validStockMovementRequest(stock))?{action:b.action,financial,cost,...(withStock?{stock}:{})}:null}if(b.action==='product_sales_evidence')b.include_reference_units=true;return (b.action==='product_sales_evidence'?productContract.validProductSalesRequest(b):validFinancialReportRequest(b.action==='combined_evidence'?{...b,action:'financial_report'}:b))&&b.end<=c.business_date?b:null};
+ const say=(t,state='')=>{status.textContent=t;status.dataset.status=state};
+ const labels={cash:'نقدي',wallet:'محفظة',bank:'بنك'};
+ const complete=v=>isInstitutional(v)?complete(v.combined)&&v.cost.gate_enabled&&!v.cost.has_more&&(!v.stock||v.stock.gate_enabled&&!v.stock.has_more):isStock(v)?v.gate_enabled&&!v.has_more:isCost(v)?v.gate_enabled&&!v.has_more&&v.rows.length>0:isCombined(v)?complete(v.financial)&&v.product.gate_enabled===true&&consistent(v):v?.gate_enabled===true&&(isProduct(v)?v.invoice_count>0:!v.has_more&&v.rows.length>0&&v.rows.every(x=>x.closing_reconciled!==false));
+ const consistent=v=>v.financial.gate_enabled===v.product.gate_enabled&&(!v.financial.gate_enabled||v.financial.has_more||v.financial.rows.reduce((a,x)=>a+BigInt(x.invoice_count),0n)===BigInt(v.product.invoice_count));
+ const fresh=()=>snapshot&&Date.now()-stamp<=60000&&JSON.stringify(snapshot.q)===JSON.stringify(request());
+ function clear(t='حدد الفرع والفترة.',state=''){snapshot=null;stamp=0;result.replaceChildren();say(t,state)}
+ function controls(){const c=ctx();branch.disabled=busy||!centerRead()||!!$x('ffx-branch')?.value;start.disabled=end.disabled=busy||!c;shift.disabled=busy||!c||['f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value);receiptScope.hidden=!institutionalModes.includes(reportType.value);receiptStart.disabled=receiptEnd.disabled=busy||!c||receiptScope.hidden;reportType.disabled=busy||!c;method.disabled=busy||!c||['product_sales_evidence','f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value);scopeNote.hidden=reportType.value!=='institutional_scope_evidence';load.disabled=busy||!request();for(const b of exports)b.disabled=busy||!fresh()||!complete(snapshot?.v)}
+ function scopeReset(){const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||x.branch_id===scope)):[];
+  const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);if(k!==scopeKey){scopeKey=k;generation++;busy=false;branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(x=>new Option(branchName(x.branch_id),x.branch_id)));branch.value=scope&&bs.some(x=>x.branch_id===scope)?scope:'';start.value=end.value=receiptStart.value=receiptEnd.value=v?.business_day||'';shift.replaceChildren(new Option('كل الورديات',''));method.value='';clear()}
+  if(stamp&&Date.now()-stamp>60000)clear('انتهت صلاحية القراءة؛ أعد التحقق.','stale');controls()}
+ panel.ff360FinancialReportScopeReset=scopeReset;
+ const changed=(resetShift)=>{generation++;busy=false;if(resetShift)shift.replaceChildren(new Option('كل الورديات',''));clear('تغير نطاق التقرير؛ أعد القراءة.');controls()};
+ branch.onchange=()=>changed(true);start.oninput=start.onchange=end.oninput=end.onchange=()=>changed(true);shift.onchange=()=>changed(false);receiptStart.oninput=receiptStart.onchange=receiptEnd.oninput=receiptEnd.onchange=()=>changed(false);
+ reportType.onchange=()=>{method.value='';changed(['f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value))};
+ method.onchange=()=>{if(fresh())draw(snapshot.v);controls()};
+ function begin(q){const ticket=++generation,connection=client,key=JSON.stringify(q),scope=JSON.stringify(ctx()),selectedMethod=method.value;busy=true;controls();return{connection,current:()=>alive()&&client===connection&&generation===ticket&&JSON.stringify(request())===key&&JSON.stringify(ctx())===scope&&method.value===selectedMethod,finish:()=>{if(alive()&&generation===ticket){busy=false;scopeReset()}}}}
+ async function readScopedSummary(q,op){
+  if(!op.current()||centerRead()?.branch_id!==q.financial.branch_id||dailyKpi.pending)throw Error('summary scope');
+  const auth=await op.connection.auth.getSession(),token=auth.data?.session?.access_token;if(auth.error||!token||token!==op.sessionToken||!op.current())throw Error('summary session');
+  const seq=dailyKpi.request;await refreshDailyKpi(true);
+  const again=await op.connection.auth.getSession(),v=centerRead();if(!op.current()||again.error||again.data?.session?.access_token!==token||dailyKpi.request!==seq+1||dailyKpi.pending||dailyKpi.error||!v||v.branch_id!==q.financial.branch_id)throw Error('summary unavailable');
+  const f=customReadinessSources(v),code=v.branch_scope.find(b=>b.branch_id===v.branch_id)?.branch_code;
+  if(!f||!code||f.rows.length<2||f.rows.length>240||!f.rows.slice(1).every(r=>r.length===8&&r.every(x=>typeof x==='string')&&r[3]===code))throw Error('summary contract');
+  const groups=[...new Set(f.rows.slice(1).map(r=>r[0]))],missing=['التوصيل والتشغيل','المبيعات والصناديق — أعداد','رقابة مراجع الفواتير','سجل الرقابة — أعداد الأحداث','الحسابات','رقابة حركة القيود','حركة القيود — مبالغ مستقلة','المخزون','المشتريات','مراجعات الأيام','كشف مراجعات الأيام','رقابة الجرد','رقابة الحدود','رقابة دفعات الاستلام'].filter(g=>!groups.includes(g));
+  return {branch_id:v.branch_id,business_day:v.business_day,at:new Date(v.as_of).toISOString(),rows:f.rows.slice(1),missing};
+ }
+ const reportSignature=v=>JSON.stringify(isScopeReport(v)?{...v,summary:{...v.summary,at:null,rows:v.summary.rows.map(r=>r.map((x,i)=>i===5?null:x))}}:v);
+ async function transport(q,op){if(institutionalModes.includes(q.action)){const [combined,cost,stock]=await Promise.all([transport({...q.financial,action:'combined_evidence'},op),transport(q.cost,op),q.stock?transport(q.stock,op):null]);if(!op.current()||combined.branch_id!==cost.branch_id||(stock&&stock.branch_id!==combined.branch_id))throw Error('scope');const summary=q.action==='institutional_scope_evidence'?await readScopedSummary(q,op):null;if(!op.current())throw Error('scope');return {mode:q.action,start:combined.start,end:combined.end,combined,cost,...(stock?{stock}:{}),...(summary?{summary}:{})}}if(q.action==='combined_evidence'){const [financial,product]=await Promise.all([transport({...q,action:'financial_report'},op),transport({...q,action:'product_sales_evidence',include_reference_units:true},op)]);const v={mode:'combined_evidence',branch_id:q.branch_id,start:q.start,end:q.end,shift_id:q.shift_id,financial,product};if(!op.current()||!consistent(v))throw Error('inconsistent sources');return v}
+ const a=await op.connection.auth.getSession(),token=a.data?.session?.access_token;if(!op.current()||a.error||!token||op.sessionToken&&op.sessionToken!==token)throw Error('session');op.sessionToken=token;
+  const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(q),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  const v=await response.json(),again=await op.connection.auth.getSession();if(!op.current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!(q.action==='f11_stock_movement_evidence'?stockContract.validStockMovementResult(v.result,q):q.action==='f8_cost_evidence'?costContract.validF8CostResult(v.result,q):q.action==='product_sales_evidence'?productContract.validProductSalesResult(v.result,q):validFinancialReportResult(v.result,q)))throw Error('unverified');return v.result}
+ const decimal=n=>{const sign=n<0n?'-':'';const a=n<0n?-n:n;return sign+String(a/100n)+'.'+String(a%100n).padStart(2,'0')};
+ const showMoney=n=>n===null?'—':n+' ر.ي';
+ const selectedMethods=x=>x.methods.filter(m=>!method.value||m.method===method.value);
+ const reconciliation=x=>x.closing_reconciled===true?'مطابق':x.closing_reconciled===false?'يستلزم التدقيق':'وردية مفتوحة';
+ const unitStatus=x=>({known:'موثقة حاليًا',missing:'غير محددة في المرجع',unavailable:'تعذر التحقق من المرجع'})[x.reference_unit_status];
+ function drawProduct(v){result.replaceChildren();if(!v.gate_enabled){say('بوابة التطوير المالي مغلقة؛ لا توجد قراءة مخولة.','closed');return}
+  if(!v.invoice_count){say('لا توجد فواتير صادرة في النطاق المحدد.','empty');return}
+  say('تمت قراءة أدلة إصدار الأصناف؛ ليست صافي مبيعات أو ربحًا.','verified');
+  result.append(create('p','','الفواتير الصادرة: '+v.invoice_count+' · أسطر الأصناف: '+v.source_line_count+' · إجمالي الأصناف قبل تخصيص المرتجعات: '+showMoney(v.items_subtotal)),create('p','ff360-muted','أسطر غير مطابقة للرموز: '+v.unmapped_line_count+' · قيمتها '+showMoney(v.unmapped_amount)+'؛ لا تُنسب إلى صنف بالتخمين.'),create('p','ff360-muted','الكميات من لقطة الفاتورة؛ الوحدة المعروضة مرجع حالي وليست وحدة تاريخية متحققة للفاتورة. لا تشمل القيم أجور التوصيل، ولا تخصص المرتجعات المالية للأصناف.'));result.append(create('p','ff360-muted',v.reference_units.status==='current_catalog'?'مرجع الوحدات الحالي V14 · '+v.reference_units.source_at+' · بصمة '+v.reference_units.source_hash:'تعذر التحقق من مرجع الوحدات الحالي؛ لا تُستنتج وحدة من الكمية أو الاسم.'));
+  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360ProductEvidence=x.sku;card.append(create('h3','',x.sku+' · '+x.option_id),create('p','','كمية اللقطة '+x.quantity+' · عدد الأسطر '+x.line_count+' · إجمالي الإصدار '+showMoney(x.gross_amount)),create('p','ff360-muted','وحدة البيع المرجعية الحالية: '+(x.reference_unit??'—')+' · '+unitStatus(x)));result.append(card)}
+ }
+ function productExportRows(v){const limits='إجمالي إصدار؛ لا توصيل ولا تخصيص مرتجعات؛ الوحدة مرجع حالي لا تاريخي؛ تطوير فقط';const scope=[v.branch_id,v.start,v.end,v.shift_id||'كل الورديات'];const source=[v.reference_units.source_at||'',v.reference_units.source_hash||''];const rows=[['معرف الفرع','من','إلى','الوردية','نوع السطر','رمز الصنف','رمز الخيار','كمية اللقطة','عدد الأسطر','إجمالي الإصدار (ر.ي)','عدد الفواتير','حدود التقرير','وحدة البيع المرجعية الحالية','حالة الوحدة','وقت المرجع UTC','بصمة المرجع'],[...scope,'إجمالي النطاق','','','',String(v.source_line_count),v.items_subtotal,String(v.invoice_count),limits,'','غير منطبق',...source]];for(const x of v.rows)rows.push([...scope,'صنف مطابق',x.sku,x.option_id,String(x.quantity),String(x.line_count),x.gross_amount,'',limits,x.reference_unit||'',unitStatus(x),...source]);if(v.unmapped_line_count)rows.push([...scope,'غير مطابق للرموز','','','',String(v.unmapped_line_count),v.unmapped_amount,'',limits,'','غير منطبق',...source]);return rows}
+ function draw(v){if(isStock(v)){drawStock(v);return}if(isInstitutional(v)){drawInstitutional(v);return}if(isCost(v)){drawCost(v);return}if(isCombined(v)){drawCombined(v);return}if(isProduct(v)){drawProduct(v);return}result.replaceChildren();if(!v.gate_enabled){say('بوابة التطوير المالي مغلقة؛ لا توجد قراءة مخولة.','closed');return}
+  if(!v.rows.length){say('لا توجد ورديات محفوظة في النطاق المحدد.','empty');return}
+  if(v.has_more)say('النتيجة غير مكتملة (حد 100 وردية)؛ ضيق الفترة. التصدير والإجماليات محجوبة.','truncated');
+  else if(v.rows.some(x=>x.closing_reconciled===false))say('يوجد اختلاف في الإقفال؛ التصدير والإجماليات محجوبة.','review');
+  else {say('تمت قراءة الأدلة التطويرية فقط.','verified');
+   const all=v.rows.flatMap(selectedMethods),sum=k=>decimal(all.reduce((a,x)=>a+cents(x[k]),0n));result.append(create('p','','طرق الدفع المحددة — التحصيل '+sum('collected')+' · المرتجعات '+sum('refunded')+' · الصافي '+sum('net')+' ر.ي')); }
+  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360ReportShift=x.shift_id;card.append(create('h3','',x.business_date+' · '+x.desk_code),create('p','ff360-muted','معرف الوردية: '+x.shift_id+' · '+reconciliation(x)),create('p','','الفواتير الصادرة: '+x.invoice_count+' · '+showMoney(x.invoice_total)+' (ليست تحصيلًا)'),create('p','','العهدة '+showMoney(x.opening_cash)+' · سندات القبض '+showMoney(x.voucher_in)+' · الصرف '+showMoney(x.voucher_out)),create('p','','المتوقع '+showMoney(x.expected_cash)+' · المعدود '+showMoney(x.counted_cash)+' · الفرق '+showMoney(x.difference)));
+   for(const m of selectedMethods(x)){const p=create('p','',labels[m.method]+' · تحصيل '+showMoney(m.collected)+' · مرتجع '+showMoney(m.refunded)+' · صافي '+showMoney(m.net));p.dataset.ff360ReportMethod=m.method;card.append(p)}result.append(card)}
+ }
+ function drawCost(v){result.replaceChildren();if(!v.gate_enabled){say('بوابات أدلة التكلفة مغلقة؛ لا توجد قراءة مخولة.','closed');return}if(!v.rows.length){say('لا توجد سجلات استلام في الفترة المحددة.','empty');return}say(v.has_more?'توجد نتائج إضافية؛ ضيّق الفترة قبل التصدير.':'تم التحقق من أدلة استلام المشتريات.',v.has_more?'truncated':'verified');result.append(create('p','ff360-muted','الفترة حسب يوم الاستلام التقويمي في صنعاء، وليست يوم الوردية. لا تقييم مخزون أو اعتماد تكلفة أو ربحية.'));for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360PurchaseReceipt=x.receipt_id;card.append(create('h3','',x.reference),create('p','ff360-muted',x.received_on+' · '+ff360PurchaseEvidenceStates[x.status]+' · الكمية '+x.quantity+' '+x.base_unit),create('p','ff360-muted','معرف المادة: '+x.material_id+' · المورد: '+x.supplier_id+' · المستودع: '+x.warehouse_id));card.append(create('p','',x.status==='verified_posted'?'المبلغ المطابق: '+x.matched_amount+' ر.ي · لكل '+x.base_unit+': '+x.amount_per_base_unit+' ر.ي':'التكلفة غير متاحة من دليل مرحّل صالح؛ لا تُفترض قيمة صفرية.'));result.append(card)}}
+ const stockKinds={opening:'افتتاح',receipt:'استلام',issue:'صرف',transfer:'تحويل',waste:'هالك',adjustment:'تسوية'};
+ const stockDirection=x=>x.direction==='in'?'وارد':'صادر';
+ const stockLimits='حركة مسجلة للمخازن التابعة للفرع؛ الوحدة تاريخية؛ لا رصيد أو تقييم أو تكلفة مبيعات؛ لا وردية أو طريقة دفع';
+ function drawStock(v){result.replaceChildren();if(!v.gate_enabled){say('بوابة المخزون مغلقة؛ لا توجد قراءة مخولة.','closed');return}
+  say(v.has_more?'توجد حركات إضافية؛ ضيّق الفترة قبل التصدير.':v.rows.length?'تم التحقق من أدلة حركات المخزون.':'لا توجد حركات مسجلة في الفترة؛ لا يعني ذلك رصيدًا صفريًا.',v.has_more?'truncated':'verified');
+  result.append(create('p','ff360-muted',stockLimits));for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360StockMovement=x.movement_id;card.append(create('h3','',stockKinds[x.kind]+' · '+stockDirection(x)+' · '+x.quantity+' '+x.unit),create('p','ff360-muted','اليوم التشغيلي '+x.business_date+' · المخزن '+x.warehouse_id),create('p','ff360-muted','المادة '+x.material_id+' · الحركة '+x.movement_id));result.append(card)}
+ }
+ function stockRows(v){const scope=[v.branch_id,v.start,v.end],rows=[['معرف الفرع','من','إلى','اليوم التشغيلي','معرف الحركة','معرف المخزن','معرف المادة','نوع الحركة','الاتجاه','كمية الحركة','الوحدة التاريخية','حدود القراءة']];for(const x of v.rows)rows.push([...scope,x.business_date,x.movement_id,x.warehouse_id,x.material_id,stockKinds[x.kind],stockDirection(x),x.quantity,x.unit,stockLimits]);if(!v.rows.length)rows.push([...scope,'','','','','لا حركات مسجلة','','','',stockLimits]);return rows}
+ function stockPdfRows(v){return [['النطاق واليوم','معرف الحركة','المخزن والمادة','الحركة والكمية','الحدود'],...stockRows(v).slice(1).map(x=>[x[0]+' · '+x[1]+' / '+x[2]+' · '+x[3],x[4],x[5]+' / '+x[6],x[7]+' · '+x[8]+' · '+x[9]+' '+x[10],x[11]])]}
+ function drawCombined(v){result.replaceChildren();if(!v.financial.gate_enabled){say('بوابة التطوير المالي مغلقة؛ لا توجد قراءة مخولة.','closed');return}draw(v.financial);const financeStatus=status.dataset.status;const finance=create('section','ff360-module');finance.dataset.ff360Combined='financial';finance.append(create('h3','','أدلة الورديات وطرق الدفع — مصدر التشغيل'),...Array.from(result.childNodes));drawProduct(v.product);const product=create('section','ff360-module');product.dataset.ff360Combined='product';product.append(create('h3','','أدلة إصدار الأصناف — مصدر التشغيل ومرجع الوحدات الحالي'),...Array.from(result.childNodes));if(!v.product.invoice_count)product.append(create('p','ff360-muted','لا توجد فواتير صادرة في النطاق؛ لا ينفي وجود تحصيل أو مرتجعات لفواتير سابقة.'));result.append(create('p','ff360-muted','قراءتان مستقلتان في النطاق نفسه؛ لا تُجمع الفواتير مع التحصيل أو إجمالي الأصناف، ولا تمثلان لقطة محاسبية ذرية أو صافي ربح.'),finance,product);if(complete(v))say('تمت قراءة المصدرين والتحقق من عدد الفواتير؛ أدلة تطويرية منفصلة.','verified');else if(financeStatus==='truncated')say('نتيجة الورديات غير مكتملة؛ التصدير محجوب.','truncated');else if(financeStatus==='review')say('اختلاف الإقفال؛ التصدير محجوب.','review');else say('لا تتوفر أدلة مكتملة في المصدرين؛ التصدير محجوب.','empty')}
+ function drawInstitutional(v){result.replaceChildren();if(!v.combined.financial.gate_enabled||!v.cost.gate_enabled||(v.stock&&!v.stock.gate_enabled)){say('إحدى بوابات الأدلة المختارة مغلقة؛ التقرير المشترك محجوب.','closed');return}drawCombined(v.combined);const combinedStatus=status.dataset.status;const sales=create('section','ff360-module');sales.dataset.ff360InstitutionalSource='sales';sales.append(create('h3','','المبيعات والصندوق — اليوم التشغيلي '+v.combined.start+' / '+v.combined.end),...Array.from(result.childNodes));drawCost(v.cost);const cost=create('section','ff360-module');cost.dataset.ff360InstitutionalSource='purchase';cost.append(create('h3','','المشتريات — يوم الاستلام '+v.cost.start+' / '+v.cost.end),...Array.from(result.childNodes));if(!v.cost.rows.length)cost.append(create('p','ff360-muted','لا توجد استلامات في الفترة التقويمية المحددة؛ لا يعني ذلك أن تكلفة المبيعات صفر.'));const stock=v.stock?create('section','ff360-module'):null;if(stock){drawStock(v.stock);stock.dataset.ff360InstitutionalSource='stock';stock.append(create('h3','','المخزون — اليوم التشغيلي '+v.stock.start+' / '+v.stock.end),...Array.from(result.childNodes));}result.append(create('p','ff360-muted','مصادر مستقلة بفترتين؛ لا تمثل تكلفة الاستلام تكلفة الأصناف المباعة، ولا يجوز طرحها من المبيعات لاشتقاق الربح.'),sales,cost);if(stock)result.append(stock);if(v.summary){const section=create('section','ff360-module');section.dataset.ff360InstitutionalSource='summary';section.append(create('h3','','المؤشرات الحالية المخولة للفرع — A08'),create('p','ff360-muted','وقت القراءة UTC '+v.summary.at+' · فترات المؤشرات مستقلة؛ ليست إجماليات فترة المعاملات. المراجع المؤسسية العامة غير مدرجة.'),create('p','ff360-muted',v.summary.missing.length?'مجموعات غير متاحة في اللقطة الحالية: '+v.summary.missing.join('، '):'جميع مجموعات المؤشرات الفرعية المحددة متاحة. لا يشمل ذلك كل وظائف المؤسسة.'));for(const group of [...new Set(v.summary.rows.map(r=>r[0]))]){const d=create('details','ff360-module');d.append(create('summary','',group));for(const r of v.summary.rows.filter(r=>r[0]===group)){const p=create('p','ff360-muted',r[1]+': '+r[2]+' · '+r[4]+' · '+r[6]);p.dataset.ff360ScopeMetric='';d.append(p)}section.append(d)}result.append(section)}if(complete(v))say(v.summary?'تم التحقق من أدلة المعاملات والمؤشرات المتاحة؛ راجع المجموعات غير المتاحة وحدود النطاق.':'تم التحقق من مصادر التقرير المختارة؛ لا تجميع محاسبي بين الأقسام.','verified');else if(v.cost.has_more||v.stock?.has_more||combinedStatus==='truncated')say('أحد المصادر يتجاوز الحد؛ التصدير محجوب.','truncated');else say('الأدلة المالية تحتاج مراجعة أو لا تتوفر؛ التصدير محجوب.',combinedStatus==='review'?'review':'empty')}
+ function institutionalRows(v){const rows=combinedRows(v.combined),c=v.cost,scope=[c.branch_id,c.start,c.end,'يوم الاستلام التقويمي — لا وردية'];const limits='دليل استلام مستقل؛ لا تقييم مخزون ولا تكلفة مبيعات ولا ربح';if(!c.rows.length)rows.push([...scope,'المشتريات','','','لا توجد استلامات','','','لا استلامات في النطاق؛ ليست تكلفة صفرية',limits,'','','','']);for(const x of c.rows)rows.push([...scope,'المشتريات',x.receipt_id,x.received_on,x.reference,x.quantity,x.matched_amount??'غير متاح','المادة '+x.material_id+'؛ المورد '+x.supplier_id+'؛ المستودع '+x.warehouse_id+'؛ الحركة '+x.stock_movement_id+'؛ المطابقة '+(x.match_id??'غير متاح')+'؛ القيد '+(x.journal_id??'غير متاح')+'؛ لكل وحدة '+(x.amount_per_base_unit??'غير متاح'),limits,x.base_unit,ff360PurchaseEvidenceStates[x.status],'','']);if(v.stock){rows[0]=[...rows[0]];rows[0][12]='الوحدة (مرجعية حالية للأصناف / تاريخية للمخزون)';const s=v.stock,ss=[s.branch_id,s.start,s.end,'يوم الحركة التشغيلي — لا وردية'];if(!s.rows.length)rows.push([...ss,'حركات المخزون','','','لا حركات مسجلة','','','لا استنتاج رصيد صفري',stockLimits,'','','','']);for(const x of s.rows)rows.push([...ss,'حركات المخزون',x.movement_id,x.business_date,stockKinds[x.kind]+' / '+stockDirection(x),x.quantity,'','المخزن '+x.warehouse_id+'؛ المادة '+x.material_id,stockLimits,x.unit,'وحدة تاريخية','','']);}if(v.summary){rows[0]=[...rows[0]];rows[0][8]='عدد/كمية/قيمة مؤشر كما وردت';rows[0][9]='القيمة المالية للتفاصيل (ر.ي)';rows[0][12]='الوحدة أو تعريف القيمة';const s=v.summary;for(const r of s.rows)rows.push([s.branch_id,'','','فترة مؤشر مستقلة','مؤشرات A08 — '+r[0],'','',r[1],r[2],'','المصدر '+r[4]+'؛ الفترة '+r[6],r[7],'كما وردت في تعريف المؤشر','مؤشر حالي',r[5],'']);for(const group of s.missing)rows.push([s.branch_id,'','','فترة مؤشر مستقلة','تغطية A08',group,'','مجموعة غير متاحة','','','لا مصدر صالح في اللقطة الحالية؛ لا استنتاج صفر','لا قبول شامل أو تجاري','','غير متاح',s.at,'']);}return rows}
+ function institutionalPdfRows(v){const rows=[['المصدر ونطاقه','معرف السجل والبند','الكمية والقيمة / المرجع','تفاصيل الدليل والحدود']];for(const x of institutionalRows(v).slice(1)){if(x[4].startsWith('مؤشرات A08')||x[4]==='تغطية A08'){rows.push([x[4]+'؛ الفرع '+x[0],(x[5]?x[5]+'؛ ':'')+x[7],x[8]||'غير متاح',(x[10]||'')+'؛ '+x[11]+'؛ UTC '+x[14]]);continue}const scope=x[4]+'؛ الفرع '+x[0]+'؛ '+x[1]+' / '+x[2]+'؛ '+x[3],id='المعرف '+(x[5]||'—')+'؛ '+(x[6]||'—')+'؛ '+x[7];rows.push([scope,id,'العدد/الكمية '+(x[8]||'—')+'؛ القيمة (ر.ي) '+(x[9]||'—'),x[10]||'—']);rows.push([scope,id+' — حدود ومرجع','الوحدة '+(x[12]||'—')+'؛ الحالة '+(x[13]||'—'),'الحدود: '+x[11]+'؛ وقت المرجع '+(x[14]||'—')+'؛ البصمة '+(x[15]||'—')])}return rows}
+ function combinedRows(v){const f=v.financial,p=v.product,scope=[v.branch_id,v.start,v.end,v.shift_id||'كل الورديات'];const rows=[['معرف الفرع','من','إلى','نطاق الوردية','المصدر','المعرف','اليوم أو الخيار','البند','العدد أو الكمية','القيمة (ر.ي)','تفاصيل الدليل','حدود القراءة','الوحدة الحالية','حالة الوحدة','وقت المرجع UTC','بصمة المرجع']];const limits='أدلة تطويرية مستقلة؛ لا جمع بين المصادر؛ لا ترحيل أو ربح';for(const x of f.rows){rows.push([...scope,'الورديات',x.shift_id,x.business_date,'ملخص الوردية',String(x.invoice_count),x.invoice_total,'نقطة '+x.desk_code+'؛ '+reconciliation(x)+'؛ عهدة '+x.opening_cash+'؛ قبض '+x.voucher_in+'؛ صرف '+x.voucher_out+'؛ متوقع '+x.expected_cash+'؛ معدود '+(x.counted_cash??'—')+'؛ فرق '+(x.difference??'—'),limits,'','','','']);for(const m of selectedMethods(x))rows.push([...scope,'طرق الدفع',x.shift_id,x.business_date,labels[m.method],String(m.collection_count),m.net,'تحصيل '+m.collected+'؛ مرتجع '+m.refunded+'؛ عدد المرتجعات '+m.refund_count,limits,'','','',''])}for(const x of productExportRows(p).slice(1))rows.push([...scope,'الأصناف',x[5],x[6],x[4],x[7]||x[8],x[9],'عدد الأسطر '+x[8]+'؛ عدد الفواتير '+x[10],x[11],...x.slice(12)]);return rows}
+ async function read(){const q=request();if(!q||busy)return;const op=begin(q);clear('جارٍ قراءة الأدلة…','loading');try{const v=await transport(q,op);if(!op.current())return;
+   const f=isInstitutional(v)?v.combined.financial:isCombined(v)?v.financial:v;if((q.action==='financial_report'||q.action==='combined_evidence'||institutionalModes.includes(q.action))&&(isInstitutional(v)?q.financial.shift_id:q.shift_id)===null&&f.gate_enabled){shift.replaceChildren(new Option('كل الورديات',''),...f.rows.map(x=>new Option(x.business_date+' · '+x.desk_code+' · '+x.shift_id.slice(-8),x.shift_id)));shift.value=''}
+   snapshot={q,v};stamp=Date.now();draw(v);
+  }catch{if(op.current())clear('تعذر التحقق من التقرير أو الجلسة.','unavailable')}finally{op.finish()}}
+ async function exportReport(format){if(busy||!fresh()||!complete(snapshot?.v)||!['csv','xlsx','pdf'].includes(format))return;const saved=snapshot,q=saved.q,op=begin(q),valid=()=>op.current()&&snapshot===saved&&Date.now()-stamp<=60000,same=v=>reportSignature(v)===reportSignature(saved.v),mismatch=()=>{if(op.current())clear('تغير المصدر أو النطاق؛ أعد القراءة قبل التصدير.','unavailable')};
+  try{const v=await transport(q,op);if(!valid()||!same(v)||!complete(v)){mismatch();return}
+   let rows,pdfRows;if(isStock(v)){rows=stockRows(v);pdfRows=()=>stockPdfRows(v)}else if(isInstitutional(v)){rows=institutionalRows(v);pdfRows=()=>institutionalPdfRows(v);if(format==='pdf'&&pdfRows().length>250){say('التقرير يتجاوز حد PDF؛ ضيق الفترتين أو استخدم CSV/XLSX.','truncated_pdf');return}}else if(isCost(v)){rows=ff360PurchaseEvidenceRows(v);pdfRows=()=>rows}else if(isCombined(v)){rows=combinedRows(v);pdfRows=()=>rows;if(format==='pdf'&&rows.length>250){say('التقرير يتجاوز حد PDF؛ ضيق الفترة أو استخدم CSV/XLSX.','truncated_pdf');return}}else if(isProduct(v)){rows=productExportRows(v);pdfRows=()=>rows;}else{
+   rows=[['معرف الفرع','من','إلى','اليوم التشغيلي','معرف الوردية','نقطة الكاشير','حالة الإقفال','طريقة الدفع','عدد التحصيلات','عدد المرتجعات','التحصيل','المرتجعات','الصافي','عدد الفواتير الصادرة','قيمة الفواتير الصادرة','العهدة الافتتاحية','سندات القبض','سندات الصرف','النقد المتوقع','النقد المعدود','الفرق','حدود التقرير']];
+   for(const x of v.rows){rows.push([v.branch_id,v.start,v.end,x.business_date,x.shift_id,x.desk_code,reconciliation(x),'ملخص الوردية','','','','','',x.invoice_count,x.invoice_total,x.opening_cash,x.voucher_in,x.voucher_out,x.expected_cash,x.counted_cash??'',x.difference??'','فواتير حسب وردية الإصدار؛ لا تجمع مع التحصيل']);for(const m of selectedMethods(x))rows.push([v.branch_id,v.start,v.end,x.business_date,x.shift_id,x.desk_code,reconciliation(x),labels[m.method],m.collection_count,m.refund_count,m.collected,m.refunded,m.net,'','','','','','','','','تحصيل ومرتجع حسب وردية الحركة؛ تطوير فقط'])}
+   // PDF uses one compact textual row per shift: the shared renderer permits 16 columns and 250 rows.
+   pdfRows=()=>[['معرف الفرع','من','إلى','اليوم التشغيلي','معرف الوردية','نقطة الكاشير','حالة الإقفال','الفواتير الصادرة (ليست تحصيلًا)','العهدة والصندوق (ر.ي)','طرق الدفع المختارة (ر.ي)','حدود التقرير'],...v.rows.map(x=>[v.branch_id,v.start,v.end,x.business_date,x.shift_id,x.desk_code,reconciliation(x),'عدد '+String(x.invoice_count)+'؛ القيمة '+x.invoice_total,'عهدة '+x.opening_cash+'؛ قبض '+x.voucher_in+'؛ صرف '+x.voucher_out+'؛ متوقع '+x.expected_cash+'؛ معدود '+(x.counted_cash??'غير متاح')+'؛ فرق '+(x.difference??'غير متاح'),selectedMethods(x).map(m=>labels[m.method]+': '+String(m.collection_count)+' تحصيل / '+m.collected+'؛ '+String(m.refund_count)+' مرتجع / '+m.refunded+'؛ صافي '+m.net).join(' | '),'الفواتير حسب وردية الإصدار؛ التحصيل والمرتجعات حسب وردية الحركة؛ لا تجمع القيم؛ تطوير فقط'])];
+   }
+   let blob;if(format==='pdf'){blob=await window.ff360ReportPDF?.(pdfRows(),(isStock(v)?'حركات المخزون — أدلة حركة فقط':isInstitutional(v)?(v.summary?'تقرير موحّد — أدلة المعاملات ومؤشرات الفرع الحالية':v.stock?'تقرير مؤسسي — المبيعات والمشتريات وحركات المخزون':'تقرير مؤسسي — أدلة مستقلة للمبيعات والمشتريات'):isCost(v)?'أدلة تكلفة الاستلام — لا تقييم أو ترحيل':isCombined(v)?'تقرير مخصص — أدلة الورديات والأصناف':isProduct(v)?'أدلة إصدار الأصناف':'أدلة الوردية وطرق الدفع')+' — '+v.start+' / '+v.end,valid);if(!valid()||!(blob instanceof Blob)||blob.type!=='application/pdf'){mismatch();return}const again=await transport(q,op);if(!valid()||!same(again)){mismatch();return}}
+   else blob=format==='xlsx'?window.ff360ReportWorkbook?.(rows):new Blob(['\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+   if(!valid()||!(blob instanceof Blob)||!blob.size){mismatch();return}const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=(isStock(v)?'FF360-stock-movement-evidence-':isInstitutional(v)?(v.summary?'FF360-institutional-scope-evidence-':v.stock?'FF360-institutional-stock-evidence-':'FF360-institutional-evidence-'):isCost(v)?'FF360-purchase-evidence-':isCombined(v)?'FF360-combined-evidence-':isProduct(v)?'FF360-product-evidence-':'FF360-financial-evidence-')+v.start+'-'+v.end+'.'+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{mismatch()}finally{op.finish()}}
+ panel.append(create('h2','','تقارير الفرع والوردية وطرق الدفع والأصناف والمشتريات والمخزون'),create('p','ff360-muted','أدلة تطويرية فقط. الفواتير بحسب وردية الإصدار، والتحصيل والمرتجعات بحسب وردية الحركة، لا ربح أو ترحيل أو اعتماد. طرق الدفع ليست أرصدة محافظ.'),create('p','ff360-muted','لتصفية الأصناف حسب الوردية: اقرأ أولًا تقرير الورديات في الفرع والفترة نفسيهما، اختر الوردية ثم بدّل نوع التقرير.'),labeled('نوع التقرير',reportType),labeled('الفرع',branch),labeled('من التاريخ (حسب نوع التقرير)',start),labeled('إلى التاريخ (حسب نوع التقرير)',end),labeled('الوردية',shift),labeled('طريقة الدفع',method),receiptScope,scopeNote,load,...exports,status,result);body.append(panel);scopeReset();
 }
 
 function appendManagerFinancialWorkspace(body){
@@ -6120,7 +6625,7 @@ async function draftTransport(connection,p,current){
  panel.append(create('h2','','معاينة البيع المحلي — المدير العام'),create('p','ff360-muted','تحقق من الأصناف والأسعار والدفع المقترح خادميًا. حفظ المسودة إجراء مستقل للأصناف فقط دون فاتورة أو تحصيل أو ترحيل.'),branchLabel,area,controls,list,total,payments,verify,printControls,status,result,saveControls,saveStatus,create('h3','','المسودات المحلية المحفوظة — مراجعة فقط'),reviewControls,reviewResult);body.append(panel);syncScope();
 }
 function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const header=create('header','ff360-header');const brand=create('div','ff360-brand');const logo=create('img','ff360-logo');logo.src=FF_OFFICIAL_LOGO;logo.alt='الشعار الرسمي لفريش فرايز';brand.append(logo,create('strong','','FRESH FRIES 360'));const controls=create('div','ff360-actions');if(view!=='home')controls.append(btn('الرئيسية',showHome));controls.append(btn('المظهر',()=>{$x('ffx-theme-toggle')?.click();schedule()}),btn('الإعدادات',()=>showRoute('settings')),btn('تبديل الحساب',()=>legacyNavigate('logout')),btn('خروج',()=>legacyNavigate('logout')));header.append(brand,controls);home.append(header);const body=create('div','ff360-body');home.append(body);
- if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';body.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;body.append(orderResults);const grid=create('div','ff360-grid');body.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
+ if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const comparison=create('section','ff360-module');comparison.dataset.ff360BranchComparison='';body.append(comparison);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';body.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;body.append(orderResults);const grid=create('div','ff360-grid');body.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
  const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
  const grid=create('div','ff360-grid');body.append(grid);for(const k of m[3]){const label=labels.get(k)?.[0]||k;const b=btn(label,()=>showRoute(k),'ff360-module ff360-module-link');b.dataset.route=k;b.disabled=!permitted(k);if(b.disabled)b.title='غير متاح للصلاحية الحالية';grid.append(b)}if(!m[3].length)body.append(create('p','ff360-notice','هذه الوحدة قيد التطوير؛ لم يتم تفعيل وظائف جديدة.'));
  if(m[0]==='sales'){
@@ -6165,6 +6670,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   panel.append(title,info,load,add,chooser,status,form);body.append(panel);
  }
  if(m[0]==='human_resources')appendManagerHrDayWorkspace(body);
+ if(m[0]==='reports')appendManagerHrDayWorkspace(body,true);
  if(m[0]==='accounting'||m[0]==='inventory'){
   appendManagerF8Workspace(body);
   const domain=m[0]==='accounting'?'gl':'warehouse',panel=create('section','ff360-module');panel.dataset.ff360StructuralPreview=domain;
@@ -6306,12 +6812,13 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   };
   panel.append(create('h2','','معاينة الأرصدة الافتتاحية'),create('p','ff360-muted',domain==='gl'?'أدخل رموز الحسابات ومبالغ المدين والدائن المعتمدة. لا يُنشأ قيد.':'أدخل رموز المخزن والمادة ووحدة الأساس والكمية والمرجع. لا تُنشأ حركة أو قيمة مخزنية.'),form,status,result);body.append(panel);
  }
+ if(m[0]==='reports')appendManagerFinancialReport(body);
  if(['accounting','inventory','human_resources','reports'].includes(m[0])){
   body.append(create('h2','','مؤشرات الجاهزية المؤسسية'),create('p','ff360-muted','قراءة مقيدة حسب نطاق الفرع من قاعدة التشغيل، لا بيانات رواتب أو أرصدة مالية.'));
   const dev=create('section','ff360-module');dev.dataset.ff360InstitutionalDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
  if(m[0]==='governance'){body.append(create('h2','','مركز متابعة تطوير المشروع'),create('p','ff360-muted','لوحة رقابة للمدير العام من سجل الإنجاز المعتمد. لا تنفذ معاملات ولا تفعل بوابات التشغيل.'));const progress=create('section','ff360-module');progress.dataset.ff360ProgressPanel='';progress.append(create('p','ff360-muted','بانتظار البيانات'));body.append(progress,btn('تحديث سجل الإنجاز',()=>{if(guard())void refreshDailyKpi(true)}));}
- if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);const serviceRef=create('section','ff360-module');serviceRef.dataset.ff360ServiceReference='';body.append(serviceRef);const refSync=create('section','ff360-module');refSync.dataset.ff360ReferenceSyncPanel='';body.append(refSync);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
+ if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);const serviceRef=create('section','ff360-module');serviceRef.dataset.ff360ServiceReference='';body.append(serviceRef);const refSync=create('section','ff360-module');refSync.dataset.ff360ReferenceSyncPanel='';body.append(refSync);appendGoogleOAuth(body);appendOfferReference(body);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
  if(m[0]==='digital_menu'||m[0]==='knowledge'){
   const a=create('a','ff360-btn','فتح المنيو العام في صفحة مستقلة');a.href='https://menu.freshfriesz.com/';a.target='_blank';a.rel='noopener noreferrer';body.append(a);
   const title=create('h2','','الأصناف الرسمية — المصدر المركزي');body.append(title);
@@ -8224,7 +8731,7 @@ const reset=resetUI;resetUI=function(){mode='';document.body.classList.remove('f
 <script src="./scripts/luxe-a07-elements.js?v=20261125-step10" defer></script>
 <script src="./scripts/luxe-a07-design.js?v=20261125-step05" defer></script>
 <script src="./scripts/luxe-a08-dashboard.js?v=20261125-step04" defer></script>
-<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261206-ff360-pdf2" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
+<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261207-report-drift" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
 /* FF360 Decision 71: one canonical product picker, legacy transport only.
  * No customer information, credentials or order identifiers cross the menu origin.
  * Operational RPCs still enforce their existing session/branch permissions. */

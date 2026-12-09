@@ -1,0 +1,53 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {beginOAuthPopup} from '../scripts/ff360-google-oauth.mjs';
+const O='https://freshfriesz.com',P='/api/google/oauth/',S='a'.repeat(43),T='fixture.header.signature';const good='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:'fixture',redirect_uri:O+P+'callback',response_type:'code',scope:'https://www.googleapis.com/auth/business.manage',access_type:'offline',prompt:'consent',code_challenge_method:'S256',state:S,code_challenge:'b'.repeat(43)});
+function f({url=good,blocked=false}={}){let listener,navigate,close=0,token=T,calls=[],ready;const moved=new Promise(r=>ready=r);const popup={closed:false,location:{replace(u){navigate=u;ready();}},close(){close++;this.closed=true;}};const win={location:{origin:O},open:()=>blocked?null:popup,addEventListener:(_n,h)=>listener=h,removeEventListener:()=>listener=null,setTimeout,clearTimeout};const fetcher=async(u,o)=>{calls.push({url:u,headers:o.headers,body:JSON.parse(o.body)});return Response.json(u.endsWith('/start')?{authorizationUrl:url}:{connected:true});};return{win,popup,moved,get navigate(){return navigate;},get close(){return close;},get calls(){return calls;},getAccessToken:async()=>token,token:t=>token=t,fetcher,send:(data,origin=O,source=popup)=>listener?.({data,origin,source})};}
+const msg={type:'ff360-google-oauth',state:S,code:'synthetic_code'};
+test('popup opens synchronously then exact Google URL, finish uses current bearer only',async()=>{const a=f(),p=beginOAuthPopup(a);await a.moved;assert.equal(a.navigate,good);a.token('fixture.refreshed.signature');a.send(msg);assert.deepEqual(await p,{connected:true});assert.equal(a.close,1);assert.equal(a.calls.length,2);assert.equal(a.calls[1].headers.Authorization,'Bearer fixture.refreshed.signature');assert.deepEqual(a.calls[1].body,{state:S,code:'synthetic_code'});assert.ok(!a.navigate.includes(T));});
+test('foreign origin, wrong popup, state mismatch and extra fields ignored',async()=>{const a=f(),p=beginOAuthPopup(a);await a.moved;a.send(msg,'https://evil.example');a.send(msg,O,{});a.send({...msg,state:'c'.repeat(43)});a.send({...msg,extra:'unexpected'});assert.equal(a.calls.length,1);a.send(msg);a.send(msg);await p;assert.equal(a.calls.length,2);});
+test('arbitrary authorization URL rejected without navigation',async()=>{const a=f({url:'https://evil.example/'});await assert.rejects(beginOAuthPopup(a),/OAUTH_REQUEST_FAILED/);assert.equal(a.navigate,undefined);assert.equal(a.close,1);});
+test('blocked popup does not fetch',()=>{const a=f({blocked:true});assert.throws(()=>beginOAuthPopup(a),/POPUP_BLOCKED/);assert.equal(a.calls.length,0);});
+test('session reset cancels flow and closes popup',async()=>{const a=f(),c=new AbortController(),p=beginOAuthPopup({...a,signal:c.signal});await a.moved;c.abort();await assert.rejects(p,/SESSION_CHANGED/);a.send(msg);assert.equal(a.calls.length,1);assert.equal(a.close,1);});
+test('timeout closes abandoned popup without finish request',async()=>{const a=f();await assert.rejects(beginOAuthPopup({...a,timeoutMs:10}),/OAUTH_TIMEOUT/);assert.equal(a.calls.length,1);assert.equal(a.close,1);});
+
+import {createOAuthClient} from '../scripts/ff360-google-oauth.mjs';
+function transportFixture({valid=true,reply}={}){
+ let alive=valid,calls=[],reads=0;
+ const fetcher=async(url,options)=>{calls.push({url,options});const action=url.split('/').pop();return Response.json(reply??(action==='health'?{service:'ff360-oauth',configuredForActivation:false}:action==='prepare'?{prepared:true}:{state:'connected'}));};
+ const c=createOAuthClient({origin:O,current:()=>alive,fetcher,getAccessToken:async()=>{reads++;return T;}});
+ return {c,calls,get reads(){return reads;},invalidate:()=>alive=false};
+}
+test('health is read-only and carries no bearer; prepare requires explicit confirmation',async()=>{
+ const a=transportFixture();assert.deepEqual(await a.c.health(),{serverEnabled:false});assert.equal(a.reads,0);assert.equal(a.calls[0].options.headers.Authorization,undefined);assert.equal(a.calls[0].options.credentials,'omit');
+ await assert.rejects(a.c.prepare(false),/CONFIRM_REQUIRED/);assert.equal(a.calls.length,1);
+ assert.deepEqual(await a.c.prepare(true),{prepared:true});
+ assert.equal(a.calls[1].url,O+P+'prepare');assert.equal(a.calls[1].options.method,'POST');assert.equal(a.calls[1].options.referrerPolicy,'strict-origin');assert.equal(a.calls[1].options.mode,'same-origin');assert.equal(a.calls[1].options.headers.Authorization,'Bearer '+T);assert.deepEqual(JSON.parse(a.calls[1].options.body),{confirm:'prepare_google_oauth'});
+});
+test('status accepts only exact known state and rejects arbitrary response fields',async()=>{
+ const a=transportFixture();assert.deepEqual(await a.c.status(),{state:'connected'});
+ const b=transportFixture({reply:{state:'connected',refresh_token:'fixture'}});await assert.rejects(b.c.status(),/INVALID_RESPONSE/);
+ const c=transportFixture({reply:{service:'ff360-oauth',configuredForActivation:'false'}});await assert.rejects(c.c.health(),/INVALID_RESPONSE/);
+});
+test('stale UI cannot issue request and session loss during token retrieval prevents transport',async()=>{
+ const a=transportFixture({valid:false});await assert.rejects(a.c.prepare(true),/SESSION_CHANGED/);assert.equal(a.calls.length,0);
+ let alive=true,requests=0;
+ const c=createOAuthClient({origin:O,current:()=>alive,getAccessToken:async()=>{alive=false;return T;},fetcher:async()=>{requests++;return Response.json({prepared:true});}});
+ await assert.rejects(c.prepare(true),/SESSION_CHANGED/);assert.equal(requests,0);
+});
+test('wrong origin denied, stale response rejected and no arbitrary action exposed',async()=>{
+ assert.throws(()=>createOAuthClient({origin:'https://evil.example',current:()=>true,getAccessToken:async()=>T}),/CONFIG_REQUIRED/);
+ let alive=true;const c=createOAuthClient({origin:O,current:()=>alive,getAccessToken:async()=>T,fetcher:async()=>{alive=false;return Response.json({prepared:true});}});
+ await assert.rejects(c.prepare(true),/SESSION_CHANGED/);assert.equal(c.fetch,undefined);
+});
+
+test('server error codes are allowlisted and arbitrary response data is not exposed',async()=>{
+ for(const [error,expected] of [['FORBIDDEN','FORBIDDEN'],['unexpected-private-detail','OAUTH_REQUEST_FAILED']]){
+  const c=createOAuthClient({origin:O,current:()=>true,getAccessToken:async()=>T,fetcher:async()=>Response.json({error,secret:'fixture'},{status:403})});
+  await assert.rejects(c.prepare(true),e=>e.code===expected&&e.message===expected);
+ }
+});
+
+test('menu audit accepts only fixed ordered branches and counts; no arbitrary fields',async()=>{
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)}))};
+ const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(),v);assert.equal(a.calls[0].url,O+P+'menu-audit');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});
+ for(const bad of [{...v,token:'fixture'},{...v,branches:[v.branches[1],v.branches[0],v.branches[2]]},{...v,branches:v.branches.map(x=>({...x,items:-1}))}])await assert.rejects(transportFixture({reply:bad}).c.menuAudit(),/INVALID_RESPONSE/);
+});

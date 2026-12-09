@@ -16,7 +16,7 @@ server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,dire
 Thread(target=server.serve_forever,daemon=True).start()
 origin=f"http://127.0.0.1:{server.server_port}/"
 roles=("manager","supervisor","customer_service","cashier","driver","assembly","burger_kitchen")
-widths=(320,360,390,430,768,1024,1440)
+widths=(320,360,390,430,768,849,850,851,1024,1440,1920)
 modes=("labels","icons","wide","floating","compact")
 fixture="""async role=>{
  document.body.dataset.access='staff';document.body.classList.remove('ff-booting');
@@ -185,14 +185,20 @@ with sync_playwright() as pw:
     assert page.locator("#newItems").input_value()=="1 تشكن بدون شطة"
     assert page.locator("#newFee").input_value()=="500"
     assert page.locator("#ffbQuickInput").input_value()=="مسودة محفوظة"
+    # D160: resize/orientation simulations keep unsaved inputs and the same role context.
+    for vw,vh in ((768,1024),(1024,768),(850,850),(851,850),(1920,1080),(390,850)):
+     page.set_viewport_size({"width":vw,"height":vh})
+     assert page.locator("#newItems").input_value()=="1 تشكن بدون شطة",(role,vw,vh)
+     assert page.locator("#newFee").input_value()=="500",(role,vw,vh)
+     assert page.locator("#ffbQuickInput").input_value()=="مسودة محفوظة",(role,vw,vh)
    elif role=="driver":
     page.locator(nav+' button[data-key="attendance"]').click()
     assert page.locator("#clockInBtn").is_visible()
-  print("PASS A06 role",role,"7 widths, 5 bar modes, navigation and role scope",flush=True)
+  print("PASS A06 role",role,"11 widths, 5 bar modes, navigation and role scope",flush=True)
   ctx.close()
  browser.close()
 server.shutdown()
 if baseline_server:baseline_server.shutdown()
 (out/"role-width-bar.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
-assert len(results)==7*5*5
-print("PASS A06",len(results),"mobile role/width/bar combinations; 14 desktop role/width checks")
+assert len(results)==7*7*5
+print("PASS A06",len(results),"mobile role/width/bar combinations; 28 desktop role/width checks")
