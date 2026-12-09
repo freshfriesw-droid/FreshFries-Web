@@ -80,7 +80,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  # F1: allow only the exact separately tested new OAuth module, not arbitrary assets.
  oauth_asset='scripts/ff360-google-oauth.mjs'
  oauth_bytes=(root/oauth_asset).read_bytes()
- assert hashlib.sha1(b'blob '+str(len(oauth_bytes)).encode()+b'\x00'+oauth_bytes).hexdigest()=='c8bdb4e8302f4ff6646aa8200d6c4c302466e3f1'
+ assert hashlib.sha1(b'blob '+str(len(oauth_bytes)).encode()+b'\x00'+oauth_bytes).hexdigest()=='7e7fd91b70b171a6ed94a4e6e9a850a886dbe092'
  assert oauth_asset not in app_assets(base)
  del current_assets[oauth_asset]
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'

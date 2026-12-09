@@ -38,6 +38,9 @@ with sync_playwright() as p:
    if action=='health':
     return route.fulfill(json={'service':'ff360-oauth','configuredForActivation':False})
    if action=='prepare':
+    # Exercise actual Chromium-generated Origin; do not synthesize this header.
+    assert req.all_headers().get('origin')=='https://freshfriesz.com', 'browser Origin missing or invalid'
+    assert req.all_headers().get('referer')=='https://freshfriesz.com/', 'referrer must contain origin only'
     assert req.method=='POST' and req.headers.get('authorization')=='Bearer fixture.header.signature'
     assert json.loads(req.post_data)=={'confirm':'prepare_google_oauth'}
     return route.fulfill(json={'prepared':True})
