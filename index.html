@@ -1975,7 +1975,9 @@ const nullableId=v=>v===null||uuid(v);
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const count=v=>Number.isSafeInteger(v)&&v>=0;
 const minor=v=>{if(typeof v!=='string'||!/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/.test(v))return null;const neg=v.startsWith('-'),[a,b='']=v.replace('-','').split('.');return (BigInt(a)*100n+BigInt(b.padEnd(2,'0')))*(neg?-1n:1n);};
-const money=v=>minor(v)!==null&&minor(v)>=0n;
+const money=v=>minor(v)!==null&&minor(v)>=0n&&!v.startsWith('-');
+// Same calendar boundary as SQL's Asia/Aden delivery day, never the browser timezone.
+const deliveryDay=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!day(v.slice(0,10)))return null;const t=Date.parse(v);return Number.isFinite(t)?new Date(t+3*3600000).toISOString().slice(0,10):null;};
 const methods=v=>exact(v,['cash','wallet','bank'])&&Object.values(v).every(money);
 function validDriverReconcileRequest(b){return exact(b,['action','branch_id','driver_id','day'])&&b.action==='driver_settlement_reconcile'&&uuid(b.branch_id)&&uuid(b.driver_id)&&day(b.day);}
 function validDriverReconcileResult(r,b){
@@ -1984,8 +1986,15 @@ function validDriverReconcileResult(r,b){
  if(!exact(s,[...counts,...amounts,'pos_collected','pos_refunded'])||counts.some(k=>!count(s[k]))||s.linked_drafts>s.orders||s.linked_invoices>s.linked_drafts||s.collection_overlap_orders>s.linked_invoices||s.mismatched_orders>s.orders||amounts.some(k=>!money(s[k]))||!methods(s.pos_collected)||!methods(s.pos_refunded))return false;
  if(r.has_more!==(s.orders>100)||!Array.isArray(r.records)||r.records.length!==Math.min(s.orders,100))return false;
  const seen=new Set();let gross=0n,fees=0n,adds=0n,overlap=0,mismatch=0,drafts=0,invoices=0;
- for(const x of r.records){if(!exact(x,['order_id','delivered_at','gross','delivery_fee','additions','draft_id','invoice_id','source_mismatch','collection_overlap'])||!uuid(x.order_id)||seen.has(x.order_id)||typeof x.delivered_at!=='string'||!Number.isFinite(Date.parse(x.delivered_at))||!money(x.gross)||!money(x.delivery_fee)||!money(x.additions)||!nullableId(x.draft_id)||!nullableId(x.invoice_id)||x.invoice_id!==null&&x.draft_id===null||typeof x.source_mismatch!=='boolean'||typeof x.collection_overlap!=='boolean'||x.source_mismatch&&(x.draft_id!==null||x.invoice_id!==null)||x.collection_overlap&&!x.source_mismatch&&x.invoice_id===null)return false;seen.add(x.order_id);gross+=minor(x.gross);fees+=minor(x.delivery_fee);adds+=minor(x.additions);overlap+=Number(x.collection_overlap);mismatch+=Number(x.source_mismatch);drafts+=Number(x.draft_id!==null);invoices+=Number(x.invoice_id!==null);}
- if(!r.has_more&&(gross!==minor(s.gross)||fees!==minor(s.delivery_fees)||adds!==minor(s.additions)||overlap!==s.collection_overlap_orders||mismatch!==s.mismatched_orders||(!mismatch&&(drafts!==s.linked_drafts||invoices!==s.linked_invoices))))return false;
+ for(const x of r.records){if(!exact(x,['order_id','delivered_at','gross','delivery_fee','additions','draft_id','invoice_id','source_mismatch','collection_overlap'])||!uuid(x.order_id)||seen.has(x.order_id)||deliveryDay(x.delivered_at)!==b.day||!money(x.gross)||!money(x.delivery_fee)||!money(x.additions)||!nullableId(x.draft_id)||!nullableId(x.invoice_id)||x.invoice_id!==null&&x.draft_id===null||typeof x.source_mismatch!=='boolean'||typeof x.collection_overlap!=='boolean'||x.source_mismatch&&(x.draft_id!==null||x.invoice_id!==null)||x.collection_overlap&&!x.source_mismatch&&x.invoice_id===null)return false;seen.add(x.order_id);gross+=minor(x.gross);fees+=minor(x.delivery_fee);adds+=minor(x.additions);overlap+=Number(x.collection_overlap);mismatch+=Number(x.source_mismatch);drafts+=Number(x.draft_id!==null);invoices+=Number(x.invoice_id!==null);}
+ // Redacted mismatched records can conceal linked IDs, but never justify impossible counts.
+ const omitted=s.orders-r.records.length;
+ if(gross>minor(s.gross)||fees>minor(s.delivery_fees)||adds>minor(s.additions)||
+ overlap>s.collection_overlap_orders||s.collection_overlap_orders>overlap+omitted||
+ mismatch>s.mismatched_orders||s.mismatched_orders>mismatch+omitted||
+ drafts>s.linked_drafts||s.linked_drafts>drafts+mismatch+omitted||
+ invoices>s.linked_invoices||s.linked_invoices>invoices+mismatch+omitted)return false;
+ if(!r.has_more&&(gross!==minor(s.gross)||fees!==minor(s.delivery_fees)||adds!==minor(s.additions)))return false;
  const z=r.settlement;if(z!==null&&(!exact(z,['id','status','orders','gross','delivery_fees','additions','cash_due','cash_received','difference'])||!uuid(z.id)||!['draft','closed'].includes(z.status)||!count(z.orders)||['gross','delivery_fees','additions','cash_due','cash_received'].some(k=>!money(z[k]))||minor(z.difference)!==minor(z.cash_due)-minor(z.cash_received)))return false;
  const status=s.mismatched_orders?'source_mismatch':z&&(z.orders!==s.orders||minor(z.gross)!==minor(s.gross)||minor(z.delivery_fees)!==minor(s.delivery_fees)||minor(z.additions)!==minor(s.additions))?'stale_settlement':s.collection_overlap_orders?'collection_overlap_review':z===null?'missing_settlement':'manual_evidence_required';
  return r.review_status===status;
@@ -5169,7 +5178,8 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const timestamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
 const approval=v=>text(v,5,300),reason=v=>text(v,5,500),ref=v=>text(v,1,160),unit=v=>text(v,1,40);
 const list=(v,min,max,f)=>Array.isArray(v)&&v.length>=min&&v.length<=max&&v.every(f);
-const journal=v=>list(v,2,100,x=>exact(x,['account_id','debit','credit'])&&uuid(x.account_id)&&money(x.debit)&&money(x.credit)&&(/[1-9]/.test(x.debit)!==/[1-9]/.test(x.credit)));
+const cents=v=>{const [a,b='']=v.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};
+const journal=v=>list(v,2,100,x=>exact(x,['account_id','debit','credit'])&&uuid(x.account_id)&&money(x.debit)&&money(x.credit)&&(/[1-9]/.test(x.debit)!==/[1-9]/.test(x.credit)))&&v.reduce((n,x)=>n+cents(x.debit)-cents(x.credit),0n)===0n;
 const purchase=v=>list(v,1,100,x=>exact(x,['material_id','unit','qty','unit_price'])&&uuid(x.material_id)&&unit(x.unit)&&qty(x.qty)&&money(x.unit_price));
 const lots=v=>list(v,1,100,x=>exact(x,['lot_code','quantity','expiry_on','production_on'])&&text(x.lot_code,1,120)&&qty(x.quantity)&&day(x.expiry_on)&&(x.production_on===null||day(x.production_on)));
 const measurements=v=>v===null||list(v,1,1000,qty);
@@ -6034,10 +6044,11 @@ function validInspectionPreviewRequest(b){return exact(b,['action','branch_id','
  const findings=create('div','');findings.id='ff360InspectionFindings';findings.style.cssText='display:grid;gap:8px;min-width:0';
  const add=create('button','ff360-btn','إضافة مخالفة للمعاينة');add.type='button';add.id='ff360InspectionAdd';
  const submit=create('button','ff360-btn','احتساب المعاينة خادميًا');submit.type='submit';submit.id='ff360InspectionSubmit';
- let version=0,busy=false,scopeKey='',ids=[],timer=null;
- function clear(message='المدخلات غير مُعاينة.'){version++;busy=false;if(timer!==null){clearTimeout(timer);timer=null}result.replaceChildren();status.textContent=message;delete status.dataset.status}
+ const exports=['csv','xlsx','pdf'].map(format=>{const x=create('button','ff360-btn','تصدير ملخص '+format.toUpperCase());x.type='button';x.id='ff360InspectionExport-'+format;x.onclick=()=>void exportPreview(format);return x});
+ let version=0,busy=false,scopeKey='',ids=[],timer=null,snapshot=null,stamp=0;
+ function clear(message='المدخلات غير مُعاينة.'){version++;busy=false;snapshot=null;stamp=0;if(timer!==null){clearTimeout(timer);timer=null}result.replaceChildren();status.textContent=message;delete status.dataset.status}
  function allowed(){const v=centerRead(),selected=$x('ffx-branch')?.value||null;return alive()&&v?v.branch_scope.map(x=>x.branch_id).filter(x=>validId(x)&&(!selected||x===selected)):[]}
- function controls(){const ok=alive()&&ids.includes(branch.value)&&allowed().includes(branch.value);for(const [,n] of scores)n.disabled=!ok;for(const n of findings.querySelectorAll('input,select,button,textarea'))n.disabled=!ok;add.disabled=!ok||findings.children.length>=100;submit.disabled=!ok||busy;branch.disabled=!ids.length||ids.length===1}
+ function controls(){const ok=alive()&&ids.includes(branch.value)&&allowed().includes(branch.value);for(const [,n] of scores)n.disabled=!ok;for(const n of findings.querySelectorAll('input,select,button,textarea'))n.disabled=!ok;add.disabled=!ok||findings.children.length>=100;submit.disabled=!ok||busy;for(const x of exports)x.disabled=!ok||busy||!fresh();branch.disabled=!ids.length||ids.length===1}
  function resetInputs(){for(const [,n] of scores)n.value='';findings.replaceChildren();clear('حدد درجات المحاور؛ الفراغ يعني غير مراجع.')}
  function scopeReset(){const next=allowed(),sel=$x('ffx-branch')?.value||null,k=JSON.stringify([next,sel]);if(k!==scopeKey){scopeKey=k;ids=next;resetInputs();branch.replaceChildren(new Option('اختر الفرع',''),...ids.map(x=>new Option(branchName(x),x)));branch.value=ids.length===1?ids[0]:''}panel.hidden=!alive();panel.classList.toggle('hidden',!alive());controls()}
  branch.onchange=()=>{resetInputs();controls()};
@@ -6052,19 +6063,50 @@ function validInspectionPreviewRequest(b){return exact(b,['action','branch_id','
  }
  add.onclick=()=>{if(!alive()||!ids.includes(branch.value)||findings.children.length>=100)return;appendFinding();clear();controls()};
  form.oninput=e=>{if(e.target!==branch){clear();controls()}};
+ function fresh(){return !!snapshot&&Date.now()-stamp<=60000&&Date.now()>=stamp&&matches(snapshot.request)}
+ function matches(b){try{return alive()&&branch.value===b.branch_id&&allowed().includes(b.branch_id)&&JSON.stringify(payload())===JSON.stringify(b.payload)}catch{return false}}
  function payload(){const axis_scores=scores.map(([,n])=>n.value===''?null:/^\d{1,2}$/.test(n.value)?Number(n.value):NaN);const rows=[...findings.children].map(r=>{const f=n=>r.querySelector('[name='+n+']').value.trim();const food=f('food_safety');if(!['yes','no'].includes(food))throw Error('food scope');return {id:r.dataset.findingId,severity:f('severity'),food_safety:food==='yes',description:f('description'),responsible_ref:f('responsible_ref'),corrective_action:f('corrective_action'),deadline:f('deadline')}});return {version:'V1.0',axis_scores,findings:rows}}
  form.onsubmit=async e=>{e.preventDefault();if(!alive()||busy||!allowed().includes(branch.value)||!form.reportValidity())return;let b,expected;try{b={action:'inspection_score_preview',branch_id:branch.value,payload:payload()};if(!validInspectionPreviewRequest(b))throw Error('request');expected={...previewInspectionScore(b.payload),branch_id:b.branch_id}}catch{clear('تحقق من الدرجات وحقول المخالفات.');status.dataset.status='invalid';controls();return}
  clear('جارٍ احتساب المعاينة…');const ticket=version,key=scopeKey;busy=true;status.dataset.status='loading';controls();
- const current=()=>alive()&&version===ticket&&scopeKey===key&&branch.value===b.branch_id&&allowed().includes(b.branch_id);
- try{const auth=await connection.auth.getSession(),token=auth.data?.session?.access_token;if(!current()||auth.error||!token)throw Error('session');
+ const scoped=()=>alive()&&version===ticket&&scopeKey===key&&branch.value===b.branch_id&&allowed().includes(b.branch_id);
+ const current=()=>scoped()&&matches(b);
+ try{const v=await transport(b,expected,current);
+  result.append(create('p','',v.complete?'الدرجة: '+v.total+' / 100 · '+v.grade:'الدرجة غير مكتملة — لا تصنيف'),create('p','','المخالفات المدخلة: '+v.findings+' · الحرجة: '+v.critical+' · سلامة الغذاء الحرجة: '+v.critical_food_safety),create('p','',v.pass_state==='blocked_critical_food_safety'?'ممنوع الاجتياز بسبب مخالفة حرجة لسلامة الغذاء.':v.pass_state==='incomplete'?'استكمل درجات المحاور.':'بانتظار قرار مخول؛ لا اجتياز تلقائي.'));status.textContent='معاينة متحققة؛ لا تسجيل أو قبول ميداني.';status.dataset.status='verified';snapshot={request:b,result:v};stamp=Date.now();
+  timer=setTimeout(()=>{if(current()){clear('انتهت صلاحية المعاينة؛ أعد الاحتساب.');controls()}},60000);
+ }catch{if(scoped()){clear('تعذر التحقق من المعاينة أو الجلسة.');status.dataset.status='unavailable';controls()}}finally{if(scoped()){busy=false;controls()}}};
+ async function transport(b,expected,current){
+  const auth=await connection.auth.getSession(),token=auth.data?.session?.access_token;if(!current()||auth.error||!token)throw Error('session');
   const res=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
   const reply=await res.json(),again=await connection.auth.getSession(),v=reply?.result;
-  if(!current()||again.error||again.data?.session?.access_token!==token||!res.ok||reply?.ok!==true||!exact(v,Object.keys(expected))||Object.keys(expected).some(k=>v[k]!==expected[k]))throw Error('unverified');
-  result.append(create('p','',v.complete?'الدرجة: '+v.total+' / 100 · '+v.grade:'الدرجة غير مكتملة — لا تصنيف'),create('p','','المخالفات المدخلة: '+v.findings+' · الحرجة: '+v.critical+' · سلامة الغذاء الحرجة: '+v.critical_food_safety),create('p','',v.pass_state==='blocked_critical_food_safety'?'ممنوع الاجتياز بسبب مخالفة حرجة لسلامة الغذاء.':v.pass_state==='incomplete'?'استكمل درجات المحاور.':'بانتظار قرار مخول؛ لا اجتياز تلقائي.'));status.textContent='معاينة متحققة؛ لا تسجيل أو قبول ميداني.';status.dataset.status='verified';
-  timer=setTimeout(()=>{if(current()){clear('انتهت صلاحية المعاينة؛ أعد الاحتساب.');controls()}},60000);
- }catch{if(current()){result.replaceChildren();status.textContent='تعذر التحقق من المعاينة أو الجلسة.';status.dataset.status='unavailable'}}finally{if(current()){busy=false;controls()}}};
+  if(!current()||again.error||again.data?.session?.access_token!==token||!res.ok||reply?.ok!==true||!exact(v,Object.keys(expected))||Object.keys(expected).some(k=>v[k]!==expected[k]))throw Error('unverified');return v;
+ }
+ function exportRows(b,v,verifiedAt){
+  // Only approved score axes and aggregate findings. Never export free text, identifiers of
+  // findings or employees, the unverified detail catalog, or signatures/approval assertions.
+  const state=v.pass_state==='blocked_critical_food_safety'?'ممنوع الاجتياز بسبب مخالفة حرجة لسلامة الغذاء':v.pass_state==='incomplete'?'غير مكتمل':'بانتظار قرار مخول — لا اجتياز تلقائي';
+  const rows=[['البند','القيمة','الدرجة القصوى / التوضيح'],['نوع المستند','معاينة تطويرية غير معتمدة','ليست استمارة تفتيش رسمية أو قبولًا ميدانيًا'],['معرف الفرع',v.branch_id,'نطاق المعاينة'],['المرجع','FF-OPS-INS-01 V1.0','القرار 145 / البند 308'],['وقت تحقق المعاينة UTC',verifiedAt,'ليس تاريخ نزول ميداني'],...names.map((n,i)=>[n,b.payload.axis_scores[i]===null?'غير مراجع':String(b.payload.axis_scores[i]),String(INSPECTION_FORM.axes[i])]),['الإجمالي',v.total===null?'غير متاح':String(v.total),'100'],['التصنيف',v.grade??'غير متاح','لا اعتماد'],['عدد المخالفات',String(v.findings),'عدد فقط'],['المخالفات الحرجة',String(v.critical),'عدد فقط'],['حرجة متعلقة بسلامة الغذاء',String(v.critical_food_safety),'عدد فقط'],['حالة الاجتياز',state,'لا اجتياز تلقائي'],['حدود التصدير','المحاور العشرة والملخص فقط','لا رقمنة للبنود الـ35 أو حفظ مخالفات أو توقيع']];
+  return rows;
+ }
+ async function exportPreview(format){
+  if(busy||!fresh()||!['csv','xlsx','pdf'].includes(format))return;
+  const saved=snapshot,b=saved.request,ticket=version,key=scopeKey;busy=true;controls();
+  const scoped=()=>alive()&&version===ticket&&scopeKey===key&&snapshot===saved;
+  const current=()=>scoped()&&fresh();
+  try{
+   const v=await transport(b,saved.result,current);if(!current())throw Error('scope');
+   const rows=exportRows(b,v,new Date(stamp).toISOString());
+   let blob;
+   if(format==='pdf'){
+    blob=await window.ff360ReportPDF?.(rows,'ملخص معاينة الرقابة — غير معتمد',current);
+    if(!current()||!(blob instanceof Blob)||blob.type!=='application/pdf')throw Error('pdf');
+    await transport(b,saved.result,current);
+   }else blob=format==='xlsx'?window.ff360ReportWorkbook?.(rows):new Blob(['\uFEFF'+rows.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+   if(!current()||!(blob instanceof Blob)||!blob.size)throw Error('scope');
+   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='FF360-inspection-score-preview-'+b.branch_id+'.'+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{if(scoped()){clear('تعذر التحقق من المعاينة قبل التصدير؛ أعد الاحتساب.');status.dataset.status='unavailable';controls()}}finally{if(scoped()){busy=false;controls()}}
+ }
  form.append(label('الفرع',branch),...scores.map(x=>x[0]),create('h3','','المخالفات المدخلة للمعاينة فقط'),findings,add,submit);
- panel.append(create('h2','','معاينة درجات الرقابة الميدانية'),create('p','ff360-muted','القرار 145 · البند 308 · المحاور العشرة المعتمدة. درجات صحيحة فقط في هذه المعاينة؛ لا رقمنة للبنود الـ35 قبل مطابقة المرفق 54، ولا اعتماد أو حفظ أو إغلاق مخالفات.'),form,status,result);body.append(panel);panel.ff360InspectionScopeReset=scopeReset;scopeReset();
+ panel.append(create('h2','','معاينة درجات الرقابة الميدانية'),create('p','ff360-muted','القرار 145 · البند 308 · المحاور العشرة المعتمدة. درجات صحيحة فقط في هذه المعاينة؛ لا رقمنة للبنود الـ35 قبل مطابقة المرفق 54، ولا اعتماد أو حفظ أو إغلاق مخالفات.'),form,...exports,status,result);body.append(panel);panel.ff360InspectionScopeReset=scopeReset;scopeReset();
 }
 
 function appendManagerFinancialReport(body){
