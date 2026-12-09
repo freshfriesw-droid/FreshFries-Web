@@ -24,7 +24,7 @@ window.fixtureScope=()=>{globalScope=false;home.querySelector('[data-ff360-googl
 </script></body></html>"""
 requests=[]
 with sync_playwright() as p:
- browser=p.chromium.launch(headless=True)
+ browser=p.chromium.launch(channel='chrome',headless=True)
  page=browser.new_page()
  def respond(route):
   req=route.request; url=req.url
