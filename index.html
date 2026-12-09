@@ -4936,7 +4936,11 @@ function validOfferReferenceResult(r,b){
  const c=r.campaign;
  if(!exact(c,['name','price','starts_at','ends_at','branches','windows','business_days','items','addon_rules','image_path','timezone'])||!text(c.name,120)||!Number.isInteger(c.price)||c.price<1||c.price>1000000||!ts(c.starts_at)||!ts(c.ends_at)||Date.parse(c.starts_at)>=Date.parse(c.ends_at)||c.timezone!=='Asia/Aden'||!Array.isArray(c.branches)||c.branches.length<1||c.branches.length>3||new Set(c.branches).size!==c.branches.length||!c.branches.every(x=>branches.includes(x))||!exact(c.windows,c.branches)||!Number.isInteger(c.business_days)||c.business_days<1||c.business_days>366||!Array.isArray(c.items)||c.items.length<1||c.items.length>20||!Array.isArray(c.addon_rules)||c.addon_rules.length!==0||typeof c.image_path!=='string'||!/^offers\/[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(c.image_path))return false;
  for(const branch of c.branches){const list=c.windows[branch];if(!Array.isArray(list)||list.length!==c.business_days)return false;let prior=Date.parse(c.starts_at);for(const w of list){if(!exact(w,['startsAt','endsAt'])||!ts(w.startsAt)||!ts(w.endsAt)||Date.parse(w.startsAt)<prior||Date.parse(w.endsAt)<=Date.parse(w.startsAt)||Date.parse(w.endsAt)>Date.parse(c.ends_at))return false;prior=Date.parse(w.endsAt);}}
- const seen=new Set();for(const item of c.items){if(!exact(item,['sku','name','qty'])||typeof item.sku!=='string'||!/^FF-[A-Z]{2,8}-[0-9]{3,12}$/.test(item.sku)||seen.has(item.sku)||!text(item.name,120)||!Number.isInteger(item.qty)||item.qty<1||item.qty>999)return false;seen.add(item.sku);}
+ const seen=new Set();for(const item of c.items){if(!item||!text(item.name,120)||!Number.isInteger(item.qty)||item.qty<1||item.qty>999)return false;
+  const catalog=exact(item,['sku','name','qty'])&&typeof item.sku==='string'&&/^FF-[A-Z]{2,8}-[0-9]{3,12}$/.test(item.sku);
+  const partner=exact(item,['sku','name','qty','partner'])&&item.sku===null&&text(item.partner,200)&&!/[\u0000-\u001f\u007f-\u009f]/.test(item.partner);
+  if(!catalog&&!partner)return false;const key=catalog?item.sku:'partner:'+JSON.stringify([item.partner,item.name]);if(seen.has(key))return false;seen.add(key);
+ }
  return true;
 }
 
@@ -4948,7 +4952,7 @@ function validOfferMappingResult(r,b,ref){
  if(!Array.isArray(r.reasons)||new Set(r.reasons).size!==r.reasons.length||!r.reasons.every(x=>reasons.includes(x))||(['registered_inactive','reference_changed'].includes(r.draft_state)?!uuid(r.draft_id):r.draft_id!==null))return false;
  const codes={'شارع القاهرة':'cairo','سام مول':'sam_mall','شارع الخمسين':'khamseen'};
  if(!Array.isArray(r.branches)||r.branches.length!==ref.campaign.branches.length||r.branches.some((x,i)=>!exact(x,['name','code','branch_id','open_now'])||x.name!==ref.campaign.branches[i]||x.code!==codes[x.name]||!(x.branch_id===null||uuid(x.branch_id))||typeof x.open_now!=='boolean'))return false;
- if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||!(x.item_id===null&&x.option_id===null&&x.available===false&&x.simple===false||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
+ if(!Array.isArray(r.components)||r.components.length!==ref.campaign.items.length||r.components.some((x,i)=>!exact(x,['sku','qty','item_id','option_id','available','simple'])||x.sku!==ref.campaign.items[i].sku||x.qty!==ref.campaign.items[i].qty||(x.sku===null&&x.item_id!==null)||!(x.item_id===null&&x.option_id===null&&x.available===false&&x.simple===false||uuid(x.item_id)&&text(x.option_id,100)&&typeof x.available==='boolean'&&typeof x.simple==='boolean')))return false;
  const blocked=r.reasons.length>0||['reference_changed','manual_name_conflict'].includes(r.draft_state);
  const branchIds=r.branches.filter(x=>x.branch_id!==null).map(x=>x.branch_id);
  if(new Set(branchIds).size!==branchIds.length)return false;
@@ -5054,23 +5058,23 @@ function appendOfferReference(body){
    const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(request),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    const payload=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||payload?.ok!==true||!payload.result||Object.keys(payload.result).length!==5||payload.result.activation_authorized!==false||payload.result.sellable!==false||payload.result.public_visibility!==false||!offerReferenceContract.validOfferMappingResult(payload.result.mapping,request,payload.result.reference))throw Error('unverified');
    const r=payload.result.reference,m=payload.result.mapping,c=r.campaign,local=t=>new Date(t).toLocaleString('ar-YE',{timeZone:'Asia/Aden',hour12:false});
-   result.append(create('h4','',c.name+' · '+r.sku),create('p','',String(c.price)+' ريال يمني · '+c.business_days+' أيام'),create('p','ff360-muted','سجل '+r.source_record+' · إصدار '+r.source_version+' · قرار '+r.decision_ref+' · اعتماد الصورة '+r.image_decision_ref),create('p','ff360-muted','من '+local(c.starts_at)+' إلى '+local(c.ends_at)),create('p','ff360-muted','المكونات المعتمدة:'));
-   for(const item of c.items)result.append(create('p','',item.name+' · '+item.sku+' × '+item.qty));
-   for(const branch of c.branches){const section=create('section','ff360-module');section.dataset.ff360OfferBranch=branch;section.append(create('h4','',branch));for(const slot of c.windows[branch]){const row=create('p','ff360-muted',local(slot.startsAt)+' — '+local(slot.endsAt));row.dataset.ff360OfferWindow='';section.append(row)}result.append(section)}
+   result.append(create('h4','',c.name+' · '+r.sku),create('p','',String(c.price)+' ريال يمني'),create('p','ff360-muted','سجل '+r.source_record+' · إصدار '+r.source_version+' · قرار '+r.decision_ref+' · اعتماد الصورة '+r.image_decision_ref),create('p','ff360-muted','من '+local(c.starts_at)+' إلى '+local(c.ends_at)),create('p','ff360-muted','المكونات المعتمدة:'));
+   for(const item of c.items)result.append(create('p','',item.name+' · '+(item.sku??('شريك خارجي: '+item.partner+' — غير مربوط بصنف تشغيلي'))+' × '+item.qty));
+   for(const branch of c.branches){const section=create('section','ff360-module');section.dataset.ff360OfferBranch=branch;section.append(create('h4','',branch));const row=create('p','ff360-muted',local(c.starts_at)+' — '+local(c.ends_at));row.dataset.ff360OfferWindow='';section.append(row);result.append(section)}
    const mapping=create('section','ff360-module');mapping.dataset.ff360OfferMapping='';
-   const stateLabels={not_started:'لم تبدأ الحملة',expired:'انتهت الحملة',open_window:'ضمن فترة فرع واحدة على الأقل',between_windows:'بين فترات الدوام'};
+   const stateLabels={not_started:'لم تبدأ الحملة',expired:'انتهت الحملة',open_window:'ضمن مدة الحملة المعتمدة',between_windows:'مرجع تشغيلي قديم — راجع مدة الحملة أعلاه'};
    const draftLabels={not_registered:'لا توجد مسودة تشغيلية',registered_inactive:'مسودة مرجعية غير نشطة ومطابقة',reference_changed:'مرجع المسودة تغير ويحتاج مطابقة',manual_name_conflict:'تعارض مع اسم عرض يدوي'};
    const reasonLabels={catalog_unavailable:'مرجع الأصناف التشغيلي غير متاح أو قديم',branch_unmapped:'فرع غير مربوط أو غير نشط',component_unmapped_or_ambiguous:'مكون غير مربوط أو خياراته ملتبسة',component_unavailable:'مكون غير متاح',component_option_requires_review:'خيارات المكون تحتاج مراجعة'};
    mapping.append(create('h4','','مطابقة قاعدة التشغيل'),create('p','',m.status==='mapped_for_inactive_review'?'الربط مطابق للمراجعة غير النشطة':'الربط يحتاج معالجة قبل التسجيل'),create('p','ff360-muted',stateLabels[m.campaign_state]+' · '+draftLabels[m.draft_state]),create('p','ff360-muted','بصمة الربط '+m.mapping_hash.slice(0,16)));
    for(const reason of m.reasons)mapping.append(create('p','ff360-muted',reasonLabels[reason]));
-   for(const b of m.branches){const el=create('p','',b.name+' · '+(b.branch_id?'مرتبط':'غير مرتبط')+' · '+(b.open_now?'ضمن نافذة الدوام':'خارج نافذة الدوام'));el.dataset.ff360OfferMappedBranch=b.code;mapping.append(el)}
-   for(const i of m.components){const el=create('p','',i.sku+' × '+i.qty+' · '+(!i.item_id?'ربط غير متحقق':!i.available?'غير متاح':!i.simple?'خيارات تحتاج مراجعة':'مربوط ومتاح'));el.dataset.ff360OfferMappedComponent=i.sku;mapping.append(el)}
+   for(const b of m.branches){const el=create('p','',b.name+' · '+(b.branch_id?'مرتبط':'غير مرتبط')+' · '+(m.campaign_state==='between_windows'?'حالة الفرع وفق مرجع قديم':b.open_now?'ضمن مدة الحملة':'خارج مدة الحملة'));el.dataset.ff360OfferMappedBranch=b.code;mapping.append(el)}
+   for(const [index,i] of m.components.entries()){const label=i.sku??('مكون شريك: '+c.items[index].name);const el=create('p','',label+' × '+i.qty+' · '+(!i.item_id?'ربط غير متحقق':!i.available?'غير متاح':!i.simple?'خيارات تحتاج مراجعة':'مربوط ومتاح'));el.dataset.ff360OfferMappedComponent=i.sku??('partner-'+index);mapping.append(el)}
    result.append(mapping,create('p','ff360-muted','لا قواعد إضافات خاصة بالعرض وفق المرجع المعتمد. لا تسجيل أو تفعيل أو بيع أو نشر من هذه القراءة.'));
    stamp=Date.now();status.textContent='تمت قراءة المرجع ومطابقة الربط التشغيلي. قراءة فقط.';expiry=setTimeout(()=>{if(seq===ticket)clear('انتهت صلاحية القراءة؛ اقرأ المرجع مرة أخرى.')},60000);
   }catch(e){if(current()){result.replaceChildren();status.textContent='تعذر التحقق من المرجع أو الصلاحية؛ لا تعرض بيانات قديمة.';}}
   finally{if(current()){busy=false;controls()}}
  }
- panel.append(create('h3','','مرجع العروض المعتمدة — قراءة فقط'),create('p','ff360-muted','المصدر المعرفي الموقّع، المكونات وفترات الفروع الكاملة؛ لا تغيير في المنيو العام.'),code,read,status,result);body.append(panel);panel.ff360OfferReferenceReset=reset;reset();
+ panel.append(create('h3','','مرجع العروض المعتمدة — قراءة فقط'),create('p','ff360-muted','المصدر المعرفي الموقّع، المكونات والفروع ومدة الحملة وفق القرار 165؛ لا تغيير في المنيو العام.'),code,read,status,result);body.append(panel);panel.ff360OfferReferenceReset=reset;reset();
 }
 function paintBranchComparison(v,scopeText){
  const panel=home.querySelector('[data-ff360-branch-comparison]');if(!panel)return;
