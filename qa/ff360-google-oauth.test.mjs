@@ -51,3 +51,12 @@ test('menu audit accepts only fixed ordered branches and counts; no arbitrary fi
  const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(),v);assert.equal(a.calls[0].url,O+P+'menu-audit');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});
  for(const bad of [{...v,token:'fixture'},{...v,branches:[v.branches[1],v.branches[0],v.branches[2]]},{...v,branches:v.branches.map(x=>({...x,items:-1}))}])await assert.rejects(transportFixture({reply:bad}).c.menuAudit(),/INVALID_RESPONSE/);
 });
+
+test('D168 comparison is opt-in, strictly validated, never receives raw provider fields',async()=>{
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)})),comparison:[{branch:'sam_mall',content:'match',imageLinkCounts:'different'},{branch:'khamseen',content:'not_comparable',imageLinkCounts:'not_comparable'}]};
+ const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(true),v);assert.deepEqual(JSON.parse(a.calls[0].options.body),{comparison:'d168'});
+ await assert.rejects(a.c.menuAudit(false),/INVALID_RESPONSE/);
+ await assert.rejects(a.c.menuAudit('d168'),/INVALID_REQUEST/);
+ const {comparison,...legacy}=v;await assert.rejects(transportFixture({reply:legacy}).c.menuAudit(true),/INVALID_RESPONSE/);
+ for(const comparison of [[v.comparison[1],v.comparison[0]],[{...v.comparison[0],imageLinkCounts:'not_comparable'},v.comparison[1]],[v.comparison[0],{...v.comparison[1],imageLinkCounts:'match'}],[{...v.comparison[0],raw:'secret'},v.comparison[1]]])await assert.rejects(transportFixture({reply:{...v,comparison}}).c.menuAudit(true),/INVALID_RESPONSE/);
+});
