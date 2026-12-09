@@ -5,6 +5,7 @@ on:
       - 'supabase/ff360-menu-sale-unit-reference.sql'
       - 'supabase/functions/ff360-supplier-sync-worker/**'
       - 'qa/ff360-reference-transport-qa.mjs'
+      - 'qa/ff360-reference-event-e2e.ts'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
@@ -13,6 +14,7 @@ on:
       - 'supabase/ff360-menu-sale-unit-reference.sql'
       - 'supabase/functions/ff360-supplier-sync-worker/**'
       - 'qa/ff360-reference-transport-qa.mjs'
+      - 'qa/ff360-reference-event-e2e.ts'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
@@ -49,3 +51,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/ff360-menu-sale-unit-fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/ff360-menu-sale-unit-reference.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/ff360-menu-sale-unit-qa.sql
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 'v2.4.5'
+      - name: Signed event HTTP through exact handler and real disposable PostgreSQL
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/ff360-menu-sale-unit-event-fixture.sql
+          deno run --allow-net=localhost,127.0.0.1 --allow-env qa/ff360-reference-event-e2e.ts
