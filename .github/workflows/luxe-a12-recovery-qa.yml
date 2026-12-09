@@ -3,7 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ['scripts/luxe-a12-recovery.js','index.html','.github/workflows/luxe-a12-recovery-qa.yml']
+    paths: ['scripts/luxe-a12-recovery.js','index.html','supabase/ff360-f12-reconciliation-inspection-field-cases.sql','supabase/tests/ff360-f12-reconciliation-inspection-field-cases-qa.py','.github/workflows/luxe-a12-recovery-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,3 +53,29 @@ jobs:
                   print(i,e,flush=True);time.sleep(12)
           else: raise SystemExit('Production A12 not verified')
           PY
+  field-catalog-extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ephemeral-ci-only
+          POSTGRES_DB: ff360_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: ff360_qa
+      PGPASSWORD: ephemeral-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact derived field definitions in isolated PostgreSQL
+        run: python3 supabase/tests/ff360-f12-reconciliation-inspection-field-cases-qa.py
