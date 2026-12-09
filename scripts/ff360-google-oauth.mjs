@@ -5,7 +5,7 @@ const ORIGIN='https://freshfriesz.com',PREFIX='/api/google/oauth/',SCOPE='https:
 const fail=code=>Object.assign(new Error(code),{code});
 // Same-origin POST must preserve the browser-generated Origin header.
 // Never send the referrer path or allow cross-origin transport.
-const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED']);
+const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED','MENU_PROVIDER_DENIED','MENU_PROVIDER_UNAVAILABLE','MENU_RESPONSE_INVALID','MENU_RESOURCE_MISMATCH','MENU_INELIGIBLE']);
 async function checkedResponse(res){
  if(!res.ok){let code='OAUTH_REQUEST_FAILED';try{const v=await res.json();if(allowedErrors.has(v?.error))code=v.error;}catch{}throw fail(code);}
  try{return await res.json();}catch{throw fail('INVALID_RESPONSE');}
@@ -45,6 +45,10 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
  return {
   async health(){const v=await json('health');if(Object.keys(v).length!==2||v.service!=='ff360-oauth'||typeof v.configuredForActivation!=='boolean')throw fail('INVALID_RESPONSE');return {serverEnabled:v.configuredForActivation};},
   async prepare(confirmed){if(confirmed!==true)throw fail('CONFIRM_REQUIRED');const v=await json('prepare',{confirm:'prepare_google_oauth'});if(Object.keys(v).length!==1||v.prepared!==true)throw fail('INVALID_RESPONSE');return {prepared:true};},
+  async menuAudit(){const v=await json('menu-audit',{}),fields=['branch','menus','sections','items','options','linkedItems','distinctMedia','sha256'];
+   if(Object.keys(v).length!==2||v.mode!=='read_only'||!Array.isArray(v.branches)||v.branches.length!==3||v.branches.some((r,i)=>!r||typeof r!=='object'||Object.keys(r).length!==fields.length||fields.some(k=>!Object.hasOwn(r,k))||r.branch!==['cairo','sam_mall','khamseen'][i]||fields.slice(1,-1).some(k=>!Number.isSafeInteger(r[k])||r[k]<0)||! /^[a-f0-9]{64}$/.test(r.sha256)))throw fail('INVALID_RESPONSE');
+   return v;
+  },
   async status(){const v=await json('status',{});if(Object.keys(v).length!==1||!['disconnected','connected','stopped','reauthorize','revoke_pending'].includes(v.state))throw fail('INVALID_RESPONSE');return {state:v.state};}
  };
 }
