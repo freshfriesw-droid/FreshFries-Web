@@ -7,6 +7,8 @@ on:
       - 'qa/ff360-reference-transport-qa.mjs'
       - 'qa/ff360-reference-event-e2e.ts'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
+      - 'supabase/ff360-f6-atomic-receipt-integrity.sql'
+      - 'supabase/tests/ff360-atomic-receipt-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -16,6 +18,8 @@ on:
       - 'qa/ff360-reference-transport-qa.mjs'
       - 'qa/ff360-reference-event-e2e.ts'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
+      - 'supabase/ff360-f6-atomic-receipt-integrity.sql'
+      - 'supabase/tests/ff360-atomic-receipt-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -59,3 +63,11 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/ff360-menu-sale-unit-event-fixture.sql
           deno run --allow-net=localhost,127.0.0.1 --allow-env qa/ff360-reference-event-e2e.ts
+
+      - name: F6 atomic receipt integrity using exact live routine definitions in a separate disposable database
+        run: |
+          createdb ff360_atomic_qa
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-atomic-receipt-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-atomic-receipt-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-atomic-receipt-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff49_reservations')" = 0
