@@ -20,7 +20,7 @@ test('health is read-only and carries no bearer; prepare requires explicit confi
  const a=transportFixture();assert.deepEqual(await a.c.health(),{serverEnabled:false});assert.equal(a.reads,0);assert.equal(a.calls[0].options.headers.Authorization,undefined);assert.equal(a.calls[0].options.credentials,'omit');
  await assert.rejects(a.c.prepare(false),/CONFIRM_REQUIRED/);assert.equal(a.calls.length,1);
  assert.deepEqual(await a.c.prepare(true),{prepared:true});
- assert.equal(a.calls[1].url,O+P+'prepare');assert.equal(a.calls[1].options.method,'POST');assert.equal(a.calls[1].options.headers.Authorization,'Bearer '+T);assert.deepEqual(JSON.parse(a.calls[1].options.body),{confirm:'prepare_google_oauth'});
+ assert.equal(a.calls[1].url,O+P+'prepare');assert.equal(a.calls[1].options.method,'POST');assert.equal(a.calls[1].options.referrerPolicy,'strict-origin');assert.equal(a.calls[1].options.mode,'same-origin');assert.equal(a.calls[1].options.headers.Authorization,'Bearer '+T);assert.deepEqual(JSON.parse(a.calls[1].options.body),{confirm:'prepare_google_oauth'});
 });
 test('status accepts only exact known state and rejects arbitrary response fields',async()=>{
  const a=transportFixture();assert.deepEqual(await a.c.status(),{state:'connected'});
@@ -37,4 +37,11 @@ test('wrong origin denied, stale response rejected and no arbitrary action expos
  assert.throws(()=>createOAuthClient({origin:'https://evil.example',current:()=>true,getAccessToken:async()=>T}),/CONFIG_REQUIRED/);
  let alive=true;const c=createOAuthClient({origin:O,current:()=>alive,getAccessToken:async()=>T,fetcher:async()=>{alive=false;return Response.json({prepared:true});}});
  await assert.rejects(c.prepare(true),/SESSION_CHANGED/);assert.equal(c.fetch,undefined);
+});
+
+test('server error codes are allowlisted and arbitrary response data is not exposed',async()=>{
+ for(const [error,expected] of [['FORBIDDEN','FORBIDDEN'],['unexpected-private-detail','OAUTH_REQUEST_FAILED']]){
+  const c=createOAuthClient({origin:O,current:()=>true,getAccessToken:async()=>T,fetcher:async()=>Response.json({error,secret:'fixture'},{status:403})});
+  await assert.rejects(c.prepare(true),e=>e.code===expected&&e.message===expected);
+ }
 });
