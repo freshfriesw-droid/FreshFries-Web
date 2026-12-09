@@ -25,3 +25,38 @@ test('menu 401/403/429/503, oversize, invalid UTF-8 and invalid JSON never apply
 test('supplier signal stays bounded and does not invoke HTTP',async()=>{const f=fake({signalStatus:'coalesced'});assert.equal((await (await f.handler(req({...sign,kind:'supplier-v1'}))).json()).status,'coalesced');assert.equal(f.fetches.length,0);assert.equal(f.calls.length,1);});
 test('supplier valid ticket, single bounded response and redacted result',async()=>{const f=fake({fetchResult:new Response('{"rows":[],"employees":{}}'),finishResult:{status:'applied',revision:7,count:3,private_fixture:'omit'}});const r=await f.handler(req({ticket}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'applied',revision:7,count:3});assert.equal(f.fetches.length,1);assert.equal(f.calls.filter(x=>x.q.includes('sync_finish')).length,1);const denied=fake({token:null});assert.equal((await denied.handler(req({ticket}))).status,401);assert.equal(denied.fetches.length,0);});
 test('supplier HTTP failures, bad JSON and oversized stream record failed once, no repeated dispatch',async()=>{for(const response of [401,403,429,503].map(status=>new Response('{}',{status})).concat([new Response('x'.repeat(2000001)),new Response('bad'),new Error('synthetic network')])){const f=fake({fetchResult:response});const r=await f.handler(req({ticket}));assert.equal(r.status,503);assert.equal(f.fetches.length,1);const finishes=f.calls.filter(x=>x.q.includes('sync_finish'));assert.equal(finishes.length,1);assert(finishes[0].q.includes('null::jsonb'));const body=await r.json();assert.equal(body.status,'sync_failed');assert(!JSON.stringify(body).includes(sig));}});
+
+test('menu responses are projected, exact revision checked, malformed acknowledgements fail',async()=>{
+ const f=fake({applyResult:{status:'applied',revision:3,updated_items:2,private_fixture:'never-return'}});
+ const r=await f.handler(req(sign));assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'applied',revision:3,updated_items:2});
+ const old=fake({applyResult:{status:'unchanged',revision:4,private_fixture:'omit'}});
+ assert.deepEqual(await (await old.handler(req(sign))).json(),{status:'unchanged',revision:4});
+ for(const applyResult of [null,{}, {status:'applied',revision:4,updated_items:2},{status:'unchanged',revision:2},{status:'applied',revision:3,updated_items:-1},{status:'private_fixture',revision:3},{status:'applied',revision:3,updated_items:'2'}]){
+  const f=fake({applyResult});const r=await f.handler(req(sign));assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'menu_sync_failed',diagnostic:'unavailable'});
+  assert.equal(f.calls.filter(x=>x.q.includes('event_apply')).length,1);
+ }
+ for(const claim of [null,0,'true',{}]){
+  const f=fake({claim});assert.equal((await f.handler(req(sign))).status,503);assert.equal(f.fetches.length,0);
+ }
+});
+test('supplier signal and completion cannot expose arbitrary values or claim success on missing result',async()=>{
+ for(const signalStatus of [null,'private_fixture',{},true]){
+  const f=fake({signalStatus});const r=await f.handler(req({...sign,kind:'supplier-v1'}));assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'signal_failed'});
+ }
+ for(const signalStatus of ['already_requested','coalesced','queued']){
+  const f=fake({signalStatus});assert.deepEqual(await (await f.handler(req({...sign,kind:'supplier-v1'}))).json(),{status:signalStatus});
+ }
+ for(const finishResult of [null,{}, {status:'applied',revision:0,count:2},{status:'applied',revision:1,count:5001},{status:'applied',revision:1,count:'2'},{status:'private_fixture',revision:1,count:2}]){
+  const f=fake({finishResult});const r=await f.handler(req({ticket}));assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'sync_failed',stage:'apply',diagnostic:'unspecified'});
+  assert.equal(f.fetches.length,1);assert.equal(f.calls.filter(x=>x.q.includes('sync_finish')).length,2);
+  assert(f.calls.at(-1).q.includes('null::jsonb'));
+ }
+ const f=fake({token:'invalid-fixture'});assert.equal((await f.handler(req({ticket}))).status,503);assert.equal(f.fetches.length,0);
+});
+test('rejected upstream bodies are cancelled and not read or applied',async()=>{
+ for(const body of [sign,{ticket}]){
+  let cancelled=false;
+  const f=fake({fetchResult:new Response(new ReadableStream({cancel(){cancelled=true}}),{status:503})});
+  const r=await f.handler(req(body));assert.equal(r.status,503);assert(cancelled);assert(!f.calls.some(x=>x.q.includes('event_apply')));
+ }
+});
