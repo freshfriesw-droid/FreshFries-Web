@@ -45,3 +45,9 @@ test('server error codes are allowlisted and arbitrary response data is not expo
   await assert.rejects(c.prepare(true),e=>e.code===expected&&e.message===expected);
  }
 });
+
+test('menu audit accepts only fixed ordered branches and counts; no arbitrary fields',async()=>{
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)}))};
+ const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(),v);assert.equal(a.calls[0].url,O+P+'menu-audit');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});
+ for(const bad of [{...v,token:'fixture'},{...v,branches:[v.branches[1],v.branches[0],v.branches[2]]},{...v,branches:v.branches.map(x=>({...x,items:-1}))}])await assert.rejects(transportFixture({reply:bad}).c.menuAudit(),/INVALID_RESPONSE/);
+});
