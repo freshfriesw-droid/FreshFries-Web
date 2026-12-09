@@ -27,7 +27,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright==1.51.0
-      - run: python -m playwright install chromium
       - run: python qa/ff360-google-oauth-browser-qa.py
   public-closed-gate-preflight:
     runs-on: ubuntu-latest
@@ -44,7 +43,7 @@ jobs:
           const origin='https://freshfriesz.com',prefix=origin+'/api/google/oauth/';
           async function get(action,options={}){
             const r=await fetch(prefix+action,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),...options});
-            const data=await r.json();return {status:r.status,data};
+            const data=await r.json();const code=['EXTERNAL_GATE_CLOSED','METHOD_NOT_ALLOWED','AUTH_REQUIRED','OAUTH_UNAVAILABLE','NOT_FOUND','FORBIDDEN'].includes(data?.error)?data.error:'NONE_OR_UNRECOGNIZED';console.log(action+': HTTP '+r.status+' '+code);return {status:r.status,data};
           }
           const h=await get('health');
           assert.equal(h.status,200);assert.equal(h.data.service,'ff360-oauth');assert.equal(typeof h.data.configuredForActivation,'boolean');
