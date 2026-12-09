@@ -5104,6 +5104,7 @@ function paintCenter(){
  home.querySelector('#ff360F8Workspace')?.ff360F8ScopeReset?.();
  home.querySelector('#ff360HrDayWorkspace')?.ff360HrScopeReset?.();
  home.querySelector('#ff360FinancialReport')?.ff360FinancialReportScopeReset?.();
+ home.querySelector('#ff360InspectionPreview')?.ff360InspectionScopeReset?.();
  paintCenterSearch(v);
 }
 
@@ -5995,6 +5996,77 @@ function validHrLeaveResult(r,b){
  refreshScope();
 }
 
+function appendManagerInspectionPreview(body){
+// FF-OPS-INS-01 V1.0, KH record 308 / decision 145. Development-only pure score preview.
+// No detail-item authority, automatic pass, storage, approval, or authorization is implied.
+const INSPECTION_FORM=Object.freeze({record:308,decision:145,version:'V1.0',detail_count:35,axes:Object.freeze([10,10,15,10,10,10,10,10,10,5])});
+const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const safeText=(v,min,max)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+const validId=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const severities=['minor','moderate','major','critical'];
+function previewInspectionScore(input){
+ if(!exact(input,['version','axis_scores','findings'])||input.version!==INSPECTION_FORM.version||!Array.isArray(input.axis_scores)||input.axis_scores.length!==10||!Array.isArray(input.findings)||input.findings.length>100)throw Error('invalid_inspection_draft');
+ // Whole-point draft input only. The approved reference gives integer bands and no rounding policy.
+ if(!Array.from({length:10},(_,i)=>Object.hasOwn(input.axis_scores,i)&&(input.axis_scores[i]===null||(Number.isSafeInteger(input.axis_scores[i])&&input.axis_scores[i]>=0&&input.axis_scores[i]<=INSPECTION_FORM.axes[i]))).every(Boolean))throw Error('invalid_axis_score');
+ const ids=new Set();let critical=0,criticalFood=0;
+ for(const f of input.findings){
+  if(!exact(f,['id','severity','food_safety','description','responsible_ref','corrective_action','deadline'])||!validId(f.id)||ids.has(f.id)||!severities.includes(f.severity)||typeof f.food_safety!=='boolean'||!safeText(f.description,1,1000)||!safeText(f.responsible_ref,1,160)||!safeText(f.corrective_action,1,1000)||typeof f.deadline!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(f.deadline)||!Number.isFinite(Date.parse(f.deadline+'T00:00:00Z'))||new Date(f.deadline+'T00:00:00Z').toISOString().slice(0,10)!==f.deadline)throw Error('invalid_finding');
+  ids.add(f.id);if(f.severity==='critical'){critical++;if(f.food_safety)criticalFood++;}
+ }
+ const complete=input.axis_scores.every(n=>n!==null),total=complete?input.axis_scores.reduce((a,b)=>a+b,0):null;
+ const grade=total===null?null:total>=90?'ممتاز':total>=80?'جيد جدًا':total>=70?'جيد':total>=60?'مقبول':'ضعيف';
+ return {mode:'development_score_preview_only',source_record:308,decision:145,version:INSPECTION_FORM.version,complete,total,max:100,grade,findings:input.findings.length,critical,critical_food_safety:criticalFood,pass_state:criticalFood?'blocked_critical_food_safety':complete?'awaiting_authorized_decision':'incomplete',automatic_pass:false,detail_catalog_verified:false,field_acceptance:false,write_authorized:false};
+}
+
+// Only an ephemeral calculation, never the unverified 35-item digitization.
+function validInspectionPreviewRequest(b){return exact(b,['action','branch_id','payload'])&&b.action==='inspection_score_preview'&&validId(b.branch_id)&&b.payload!==null&&typeof b.payload==='object'&&!Array.isArray(b.payload);}
+
+ const names=["النظافة العامة والصالات والأرضيات والواجهات ودورات المياه","نظافة المطبخ والأدوات والأسطح ومناطق التحضير","جودة الوجبات والطعم والكميات والالتزام بالمواصفات","سلامة الأغذية والتخزين والصلاحيات ودرجات الحرارة","حضور الموظفين والانضباط والزي والنظافة الشخصية والسلوك","خدمة العملاء وسرعة الإنجاز ودقة الطلبات","جاهزية المعدات والأجهزة والصيانة والسلامة المهنية","المخزون وتوفر المواد والهالك وترتيب المستودعات","الكاشير والمبيعات والصندوق والفواتير ووسائل الدفع","الالتزام بالتعليمات الإدارية والهوية والأسعار المعتمدة"];
+ const panel=create('section','ff360-module');panel.id='ff360InspectionPreview';panel.style.overflowWrap='anywhere';
+ const owner=actor,connection=client,epoch=navEpoch;
+ const alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&client===connection&&navEpoch===epoch&&data?.role==='manager'&&view==='module'&&currentModule==='reports';
+ const form=create('form','');form.style.cssText='display:grid;gap:8px;min-width:0';
+ const status=create('p','ff360-muted');status.id='ff360InspectionStatus';status.setAttribute('role','status');
+ const result=create('div','');result.id='ff360InspectionResult';result.setAttribute('aria-live','polite');
+ const branch=create('select','');branch.id='ff360InspectionBranch';branch.required=true;
+ const label=(name,input)=>{const el=create('label','');el.textContent=name;input.style.cssText='display:block;width:100%;min-width:0;box-sizing:border-box';el.append(input);return el};
+ const scores=names.map((name,i)=>{const n=create('input','');n.type='number';n.min='0';n.max=String(INSPECTION_FORM.axes[i]);n.step='1';n.placeholder='غير مراجع';n.dataset.inspectionAxis=String(i);return [label(name+' — من '+INSPECTION_FORM.axes[i],n),n]});
+ const findings=create('div','');findings.id='ff360InspectionFindings';findings.style.cssText='display:grid;gap:8px;min-width:0';
+ const add=create('button','ff360-btn','إضافة مخالفة للمعاينة');add.type='button';add.id='ff360InspectionAdd';
+ const submit=create('button','ff360-btn','احتساب المعاينة خادميًا');submit.type='submit';submit.id='ff360InspectionSubmit';
+ let version=0,busy=false,scopeKey='',ids=[],timer=null;
+ function clear(message='المدخلات غير مُعاينة.'){version++;busy=false;if(timer!==null){clearTimeout(timer);timer=null}result.replaceChildren();status.textContent=message;delete status.dataset.status}
+ function allowed(){const v=centerRead(),selected=$x('ffx-branch')?.value||null;return alive()&&v?v.branch_scope.map(x=>x.branch_id).filter(x=>validId(x)&&(!selected||x===selected)):[]}
+ function controls(){const ok=alive()&&ids.includes(branch.value)&&allowed().includes(branch.value);for(const [,n] of scores)n.disabled=!ok;for(const n of findings.querySelectorAll('input,select,button,textarea'))n.disabled=!ok;add.disabled=!ok||findings.children.length>=100;submit.disabled=!ok||busy;branch.disabled=!ids.length||ids.length===1}
+ function resetInputs(){for(const [,n] of scores)n.value='';findings.replaceChildren();clear('حدد درجات المحاور؛ الفراغ يعني غير مراجع.')}
+ function scopeReset(){const next=allowed(),sel=$x('ffx-branch')?.value||null,k=JSON.stringify([next,sel]);if(k!==scopeKey){scopeKey=k;ids=next;resetInputs();branch.replaceChildren(new Option('اختر الفرع',''),...ids.map(x=>new Option(branchName(x),x)));branch.value=ids.length===1?ids[0]:''}panel.hidden=!alive();panel.classList.toggle('hidden',!alive());controls()}
+ branch.onchange=()=>{resetInputs();controls()};
+ function appendFinding(){const row=create('section','ff360-module');row.dataset.inspectionFinding='';row.dataset.findingId=crypto.randomUUID();row.style.cssText='display:grid;gap:6px;min-width:0';
+  const select=(name,choices)=>{const x=create('select','');x.name=name;x.required=true;x.append(new Option('اختر',''),...choices.map(([v,l])=>new Option(l,v)));return x};
+  const severity=select('severity',[['minor','بسيطة'],['moderate','متوسطة'],['major','جسيمة'],['critical','حرجة']]);
+  const food=select('food_safety',[['yes','نعم'],['no','لا']]);
+  function input(name,max,type='text'){const x=create('input','');x.name=name;x.type=type;x.maxLength=max;x.required=true;return x}
+  const desc=input('description',1000),responsible=input('responsible_ref',160),action=input('corrective_action',1000),deadline=input('deadline',10,'date');
+  const remove=create('button','ff360-btn','حذف المخالفة من المعاينة');remove.type='button';remove.onclick=()=>{row.remove();clear();controls()};
+  row.append(label('تصنيف المخالفة',severity),label('هل تتعلق بسلامة الغذاء؟',food),label('وصف المخالفة',desc),label('مرجع المسؤول دون بيانات شخصية',responsible),label('الإجراء التصحيحي المقترح',action),label('المهلة',deadline),remove);findings.append(row);
+ }
+ add.onclick=()=>{if(!alive()||!ids.includes(branch.value)||findings.children.length>=100)return;appendFinding();clear();controls()};
+ form.oninput=e=>{if(e.target!==branch){clear();controls()}};
+ function payload(){const axis_scores=scores.map(([,n])=>n.value===''?null:/^\d{1,2}$/.test(n.value)?Number(n.value):NaN);const rows=[...findings.children].map(r=>{const f=n=>r.querySelector('[name='+n+']').value.trim();const food=f('food_safety');if(!['yes','no'].includes(food))throw Error('food scope');return {id:r.dataset.findingId,severity:f('severity'),food_safety:food==='yes',description:f('description'),responsible_ref:f('responsible_ref'),corrective_action:f('corrective_action'),deadline:f('deadline')}});return {version:'V1.0',axis_scores,findings:rows}}
+ form.onsubmit=async e=>{e.preventDefault();if(!alive()||busy||!allowed().includes(branch.value)||!form.reportValidity())return;let b,expected;try{b={action:'inspection_score_preview',branch_id:branch.value,payload:payload()};if(!validInspectionPreviewRequest(b))throw Error('request');expected={...previewInspectionScore(b.payload),branch_id:b.branch_id}}catch{clear('تحقق من الدرجات وحقول المخالفات.');status.dataset.status='invalid';controls();return}
+ clear('جارٍ احتساب المعاينة…');const ticket=version,key=scopeKey;busy=true;status.dataset.status='loading';controls();
+ const current=()=>alive()&&version===ticket&&scopeKey===key&&branch.value===b.branch_id&&allowed().includes(b.branch_id);
+ try{const auth=await connection.auth.getSession(),token=auth.data?.session?.access_token;if(!current()||auth.error||!token)throw Error('session');
+  const res=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  const reply=await res.json(),again=await connection.auth.getSession(),v=reply?.result;
+  if(!current()||again.error||again.data?.session?.access_token!==token||!res.ok||reply?.ok!==true||!exact(v,Object.keys(expected))||Object.keys(expected).some(k=>v[k]!==expected[k]))throw Error('unverified');
+  result.append(create('p','',v.complete?'الدرجة: '+v.total+' / 100 · '+v.grade:'الدرجة غير مكتملة — لا تصنيف'),create('p','','المخالفات المدخلة: '+v.findings+' · الحرجة: '+v.critical+' · سلامة الغذاء الحرجة: '+v.critical_food_safety),create('p','',v.pass_state==='blocked_critical_food_safety'?'ممنوع الاجتياز بسبب مخالفة حرجة لسلامة الغذاء.':v.pass_state==='incomplete'?'استكمل درجات المحاور.':'بانتظار قرار مخول؛ لا اجتياز تلقائي.'));status.textContent='معاينة متحققة؛ لا تسجيل أو قبول ميداني.';status.dataset.status='verified';
+  timer=setTimeout(()=>{if(current()){clear('انتهت صلاحية المعاينة؛ أعد الاحتساب.');controls()}},60000);
+ }catch{if(current()){result.replaceChildren();status.textContent='تعذر التحقق من المعاينة أو الجلسة.';status.dataset.status='unavailable'}}finally{if(current()){busy=false;controls()}}};
+ form.append(label('الفرع',branch),...scores.map(x=>x[0]),create('h3','','المخالفات المدخلة للمعاينة فقط'),findings,add,submit);
+ panel.append(create('h2','','معاينة درجات الرقابة الميدانية'),create('p','ff360-muted','القرار 145 · البند 308 · المحاور العشرة المعتمدة. درجات صحيحة فقط في هذه المعاينة؛ لا رقمنة للبنود الـ35 قبل مطابقة المرفق 54، ولا اعتماد أو حفظ أو إغلاق مخالفات.'),form,status,result);body.append(panel);panel.ff360InspectionScopeReset=scopeReset;scopeReset();
+}
+
 function appendManagerFinancialReport(body){
 const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -6671,6 +6743,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  }
  if(m[0]==='human_resources')appendManagerHrDayWorkspace(body);
  if(m[0]==='reports')appendManagerHrDayWorkspace(body,true);
+ if(m[0]==='reports')appendManagerInspectionPreview(body);
  if(m[0]==='accounting'||m[0]==='inventory'){
   appendManagerF8Workspace(body);
   const domain=m[0]==='accounting'?'gl':'warehouse',panel=create('section','ff360-module');panel.dataset.ff360StructuralPreview=domain;
