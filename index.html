@@ -1975,7 +1975,9 @@ const nullableId=v=>v===null||uuid(v);
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const count=v=>Number.isSafeInteger(v)&&v>=0;
 const minor=v=>{if(typeof v!=='string'||!/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/.test(v))return null;const neg=v.startsWith('-'),[a,b='']=v.replace('-','').split('.');return (BigInt(a)*100n+BigInt(b.padEnd(2,'0')))*(neg?-1n:1n);};
-const money=v=>minor(v)!==null&&minor(v)>=0n;
+const money=v=>minor(v)!==null&&minor(v)>=0n&&!v.startsWith('-');
+// Same calendar boundary as SQL's Asia/Aden delivery day, never the browser timezone.
+const deliveryDay=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!day(v.slice(0,10)))return null;const t=Date.parse(v);return Number.isFinite(t)?new Date(t+3*3600000).toISOString().slice(0,10):null;};
 const methods=v=>exact(v,['cash','wallet','bank'])&&Object.values(v).every(money);
 function validDriverReconcileRequest(b){return exact(b,['action','branch_id','driver_id','day'])&&b.action==='driver_settlement_reconcile'&&uuid(b.branch_id)&&uuid(b.driver_id)&&day(b.day);}
 function validDriverReconcileResult(r,b){
@@ -1984,8 +1986,15 @@ function validDriverReconcileResult(r,b){
  if(!exact(s,[...counts,...amounts,'pos_collected','pos_refunded'])||counts.some(k=>!count(s[k]))||s.linked_drafts>s.orders||s.linked_invoices>s.linked_drafts||s.collection_overlap_orders>s.linked_invoices||s.mismatched_orders>s.orders||amounts.some(k=>!money(s[k]))||!methods(s.pos_collected)||!methods(s.pos_refunded))return false;
  if(r.has_more!==(s.orders>100)||!Array.isArray(r.records)||r.records.length!==Math.min(s.orders,100))return false;
  const seen=new Set();let gross=0n,fees=0n,adds=0n,overlap=0,mismatch=0,drafts=0,invoices=0;
- for(const x of r.records){if(!exact(x,['order_id','delivered_at','gross','delivery_fee','additions','draft_id','invoice_id','source_mismatch','collection_overlap'])||!uuid(x.order_id)||seen.has(x.order_id)||typeof x.delivered_at!=='string'||!Number.isFinite(Date.parse(x.delivered_at))||!money(x.gross)||!money(x.delivery_fee)||!money(x.additions)||!nullableId(x.draft_id)||!nullableId(x.invoice_id)||x.invoice_id!==null&&x.draft_id===null||typeof x.source_mismatch!=='boolean'||typeof x.collection_overlap!=='boolean'||x.source_mismatch&&(x.draft_id!==null||x.invoice_id!==null)||x.collection_overlap&&!x.source_mismatch&&x.invoice_id===null)return false;seen.add(x.order_id);gross+=minor(x.gross);fees+=minor(x.delivery_fee);adds+=minor(x.additions);overlap+=Number(x.collection_overlap);mismatch+=Number(x.source_mismatch);drafts+=Number(x.draft_id!==null);invoices+=Number(x.invoice_id!==null);}
- if(!r.has_more&&(gross!==minor(s.gross)||fees!==minor(s.delivery_fees)||adds!==minor(s.additions)||overlap!==s.collection_overlap_orders||mismatch!==s.mismatched_orders||(!mismatch&&(drafts!==s.linked_drafts||invoices!==s.linked_invoices))))return false;
+ for(const x of r.records){if(!exact(x,['order_id','delivered_at','gross','delivery_fee','additions','draft_id','invoice_id','source_mismatch','collection_overlap'])||!uuid(x.order_id)||seen.has(x.order_id)||deliveryDay(x.delivered_at)!==b.day||!money(x.gross)||!money(x.delivery_fee)||!money(x.additions)||!nullableId(x.draft_id)||!nullableId(x.invoice_id)||x.invoice_id!==null&&x.draft_id===null||typeof x.source_mismatch!=='boolean'||typeof x.collection_overlap!=='boolean'||x.source_mismatch&&(x.draft_id!==null||x.invoice_id!==null)||x.collection_overlap&&!x.source_mismatch&&x.invoice_id===null)return false;seen.add(x.order_id);gross+=minor(x.gross);fees+=minor(x.delivery_fee);adds+=minor(x.additions);overlap+=Number(x.collection_overlap);mismatch+=Number(x.source_mismatch);drafts+=Number(x.draft_id!==null);invoices+=Number(x.invoice_id!==null);}
+ // Redacted mismatched records can conceal linked IDs, but never justify impossible counts.
+ const omitted=s.orders-r.records.length;
+ if(gross>minor(s.gross)||fees>minor(s.delivery_fees)||adds>minor(s.additions)||
+ overlap>s.collection_overlap_orders||s.collection_overlap_orders>overlap+omitted||
+ mismatch>s.mismatched_orders||s.mismatched_orders>mismatch+omitted||
+ drafts>s.linked_drafts||s.linked_drafts>drafts+mismatch+omitted||
+ invoices>s.linked_invoices||s.linked_invoices>invoices+mismatch+omitted)return false;
+ if(!r.has_more&&(gross!==minor(s.gross)||fees!==minor(s.delivery_fees)||adds!==minor(s.additions)))return false;
  const z=r.settlement;if(z!==null&&(!exact(z,['id','status','orders','gross','delivery_fees','additions','cash_due','cash_received','difference'])||!uuid(z.id)||!['draft','closed'].includes(z.status)||!count(z.orders)||['gross','delivery_fees','additions','cash_due','cash_received'].some(k=>!money(z[k]))||minor(z.difference)!==minor(z.cash_due)-minor(z.cash_received)))return false;
  const status=s.mismatched_orders?'source_mismatch':z&&(z.orders!==s.orders||minor(z.gross)!==minor(s.gross)||minor(z.delivery_fees)!==minor(s.delivery_fees)||minor(z.additions)!==minor(s.additions))?'stale_settlement':s.collection_overlap_orders?'collection_overlap_review':z===null?'missing_settlement':'manual_evidence_required';
  return r.review_status===status;
@@ -5169,7 +5178,8 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const timestamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
 const approval=v=>text(v,5,300),reason=v=>text(v,5,500),ref=v=>text(v,1,160),unit=v=>text(v,1,40);
 const list=(v,min,max,f)=>Array.isArray(v)&&v.length>=min&&v.length<=max&&v.every(f);
-const journal=v=>list(v,2,100,x=>exact(x,['account_id','debit','credit'])&&uuid(x.account_id)&&money(x.debit)&&money(x.credit)&&(/[1-9]/.test(x.debit)!==/[1-9]/.test(x.credit)));
+const cents=v=>{const [a,b='']=v.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};
+const journal=v=>list(v,2,100,x=>exact(x,['account_id','debit','credit'])&&uuid(x.account_id)&&money(x.debit)&&money(x.credit)&&(/[1-9]/.test(x.debit)!==/[1-9]/.test(x.credit)))&&v.reduce((n,x)=>n+cents(x.debit)-cents(x.credit),0n)===0n;
 const purchase=v=>list(v,1,100,x=>exact(x,['material_id','unit','qty','unit_price'])&&uuid(x.material_id)&&unit(x.unit)&&qty(x.qty)&&money(x.unit_price));
 const lots=v=>list(v,1,100,x=>exact(x,['lot_code','quantity','expiry_on','production_on'])&&text(x.lot_code,1,120)&&qty(x.quantity)&&day(x.expiry_on)&&(x.production_on===null||day(x.production_on)));
 const measurements=v=>v===null||list(v,1,1000,qty);
