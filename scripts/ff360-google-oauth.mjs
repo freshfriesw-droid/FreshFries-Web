@@ -5,7 +5,7 @@ const ORIGIN='https://freshfriesz.com',PREFIX='/api/google/oauth/',SCOPE='https:
 const fail=code=>Object.assign(new Error(code),{code});
 // Same-origin POST must preserve the browser-generated Origin header.
 // Never send the referrer path or allow cross-origin transport.
-const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED','MENU_PROVIDER_DENIED','MENU_PROVIDER_UNAVAILABLE','MENU_RESPONSE_INVALID','MENU_RESOURCE_MISMATCH','MENU_INELIGIBLE']);
+const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','REAUTHORIZATION_REQUIRED','REFRESH_FAILED','INVALID_TOKEN_RESPONSE','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED','MENU_PROVIDER_DENIED','MENU_PROVIDER_UNAVAILABLE','MENU_RESPONSE_INVALID','MENU_RESOURCE_MISMATCH','MENU_INELIGIBLE']);
 async function checkedResponse(res){
  if(!res.ok){let code='OAUTH_REQUEST_FAILED';try{const v=await res.json();if(allowedErrors.has(v?.error))code=v.error;}catch{}throw fail(code);}
  try{return await res.json();}catch{throw fail('INVALID_RESPONSE');}
@@ -34,16 +34,19 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
  async function json(action,body){
   check();
   const options={cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'strict-origin',mode:'same-origin',signal,headers:{Accept:'application/json'}};
-  if(action!=='health'){
+  if(action!=='health'&&action!=='readiness'){
    const token=await getAccessToken();check();
    if(typeof token!=='string'||token.length>16384||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw fail('AUTH_REQUIRED');
    options.method='POST';options.headers['Content-Type']='application/json';options.headers.Authorization='Bearer '+token;options.body=JSON.stringify(body);
   }
   const r=await fetcher(ORIGIN+PREFIX+action,options);check();
+  if(action==='readiness'){let v;try{v=await r.json();}catch{throw fail('INVALID_RESPONSE');}check();const stages=['ready','vault_key_format','runtime_crypto','owner_format','client_id_format','client_secret_format','auth_key_format','runtime_initialization'];if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==2||!stages.includes(v.stage)||typeof v.ready!=='boolean'||v.ready!==(v.stage==='ready')||r.status!==(v.ready?200:503))throw fail('INVALID_RESPONSE');return {ready:v.ready,stage:v.stage};}
   const v=await checkedResponse(r);check();if(!v||typeof v!=='object'||Array.isArray(v))throw fail('INVALID_RESPONSE');return v;
  }
  return {
   async health(){const v=await json('health');if(Object.keys(v).length!==2||v.service!=='ff360-oauth'||typeof v.configuredForActivation!=='boolean')throw fail('INVALID_RESPONSE');return {serverEnabled:v.configuredForActivation};},
+  async readiness(){return json('readiness');},
+  async stop(confirmed){if(confirmed!==true)throw fail('CONFIRM_REQUIRED');const v=await json('stop',{});if(Object.keys(v).length!==1||v.stopped!==true)throw fail('INVALID_RESPONSE');return {stopped:true};},
   async prepare(confirmed){if(confirmed!==true)throw fail('CONFIRM_REQUIRED');const v=await json('prepare',{confirm:'prepare_google_oauth'});if(Object.keys(v).length!==1||v.prepared!==true)throw fail('INVALID_RESPONSE');return {prepared:true};},
   async menuAudit(comparison=false){if(typeof comparison!=='boolean')throw fail('INVALID_REQUEST');const v=await json('menu-audit',comparison?{comparison:'d168'}:{}),fields=['branch','menus','sections','items','options','linkedItems','distinctMedia','sha256'];
    if(Object.keys(v).length!==(comparison?3:2)||v.mode!=='read_only'||!Array.isArray(v.branches)||v.branches.length!==3||v.branches.some((r,i)=>!r||typeof r!=='object'||Object.keys(r).length!==fields.length||fields.some(k=>!Object.hasOwn(r,k))||r.branch!==['cairo','sam_mall','khamseen'][i]||fields.slice(1,-1).some(k=>!Number.isSafeInteger(r[k])||r[k]<0)||! /^[a-f0-9]{64}$/.test(r.sha256)))throw fail('INVALID_RESPONSE');
