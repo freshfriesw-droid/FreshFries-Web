@@ -3,12 +3,16 @@ on:
   pull_request:
     paths:
       - 'supabase/ff360-menu-sale-unit-reference.sql'
+      - 'supabase/functions/ff360-supplier-sync-worker/**'
+      - 'scripts/ff360-reference-transport-qa.mjs'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
     paths:
       - 'supabase/ff360-menu-sale-unit-reference.sql'
+      - 'supabase/functions/ff360-supplier-sync-worker/**'
+      - 'scripts/ff360-reference-transport-qa.mjs'
       - 'supabase/tests/ff360-menu-sale-unit-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
@@ -38,6 +42,8 @@ jobs:
       PGDATABASE: ff360_qa
     steps:
       - uses: actions/checkout@v4
+      - name: Verify bounded private reference worker transport with synthetic HTTP and database boundary
+        run: node --test scripts/ff360-reference-transport-qa.mjs
       - name: Verify exact existing receiver and candidate with disposable PostgreSQL
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/ff360-menu-sale-unit-fixture.sql
