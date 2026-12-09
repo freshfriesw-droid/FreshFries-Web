@@ -4956,6 +4956,52 @@ function validOfferMappingResult(r,b,ref){
 }
 
 return {validOfferReferenceRequest,validOfferReferenceResult,validOfferMappingRequest,validOfferMappingResult};})();
+// F1 owner-bound Google OAuth controls; no provider access before both server gates.
+function appendGoogleOAuth(body){
+ const panel=create('section','ff360-module');panel.dataset.ff360GoogleOauth='';
+ const owner=actor,epoch=navEpoch,connection=client;
+ const current=()=>window.location.origin==='https://freshfriesz.com'&&panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&client===connection&&view==='module'&&currentModule==='integration'&&centerRead()?.branch_id===null&&!$x('ffx-branch')?.value;
+ const status=create('p','ff360-muted','افحص الخادم أولاً؛ لا اتصال تلقائي مع Google.');status.setAttribute('role','status');
+ const check=create('input');check.type='checkbox';const label=create('label','',' أوافق على تهيئة مخزن OAuth لأول مرة دون فتح الاتصال الخارجي.');label.prepend(check);
+ let module=null,active=null,server=null;
+ const inspect=btn('فحص حالة خادم الربط',()=>void run('health'));
+ const prepare=btn('تهيئة مخزن الربط',()=>void run('prepare'));
+ const connect=btn('ربط حساب Google',()=>void run('connect'));
+ const controls=()=>{const allowed=current()&&!!module&&!active;inspect.disabled=!allowed;check.disabled=!allowed||server!==false;prepare.disabled=!allowed||server!==false||!check.checked;connect.disabled=!allowed||server!==true;};
+ check.onchange=controls;
+ const reset=()=>{if(!current()){active?.abort();check.checked=false;server=null;status.textContent='متاح للمدير العام في النطاق العام بعد قراءة مؤشرات حديثة.';}controls();};
+ async function run(action){
+  if(!current()||!module||active||action==='prepare'&&(server!==false||!check.checked)||action==='connect'&&server!==true)return;
+  const controller=new AbortController();active=controller;controls();
+  const valid=()=>current()&&active===controller&&!controller.signal.aborted;
+  const getAccessToken=async()=>{if(!valid())throw Error('session');const r=await connection.auth.getSession();const ses=r.data?.session;if(!valid()||r.error||ses?.user?.id!==owner||!ses.access_token)throw Error('session');return ses.access_token;};
+  const resetSession=()=>controller.abort();window.addEventListener('ff-luxe-session-reset',resetSession,{once:true});
+  const timer=setInterval(()=>{if(!current())controller.abort();},500);
+  const timeout=setTimeout(()=>controller.abort(),action==='connect'?310000:30000);
+  try{
+   const transport=module.createOAuthClient({getAccessToken,current:valid,signal:controller.signal});
+   if(action==='connect'){
+    status.textContent='أكمل التفويض في نافذة Google الرسمية.';
+    await module.beginOAuthPopup({getAccessToken,signal:controller.signal});
+    const result=await transport.status();if(!valid()||result.state!=='connected')throw Error('unverified');
+    status.textContent='تم ربط الحساب والتحقق من حالة الاتصال. لم تُقرأ أو تُعدّل ملفات الفروع بعد.';
+   }else if(action==='prepare'){
+    const confirmation=check.checked;check.checked=false;
+    const h=await transport.health();if(h.serverEnabled!==false)throw Error('gate');
+    await transport.prepare(confirmation);if(!valid())throw Error('session');
+    status.textContent='تمت تهيئة مخزن الربط؛ بوابة الاتصال الخارجي لا تزال مغلقة.';
+   }else{
+    const h=await transport.health();if(!valid())throw Error('session');server=h.serverEnabled;
+    if(server===false){status.textContent='الخادم يستجيب؛ بوابة الاتصال الخارجي مغلقة.';}
+    else{const r=await transport.status();if(!valid())throw Error('session');const labels={connected:'متصل',disconnected:'غير متصل',stopped:'متوقف',reauthorize:'يتطلب تفويضًا جديدًا',revoke_pending:'إلغاء معلق'};status.textContent='حالة المصادقة: '+labels[r.state]+'؛ صلاحيات ملفات الفروع لم تُختبر بعد.';}
+   }
+  }catch{if(current()){server=null;check.checked=false;status.textContent='تعذر تأكيد العملية أو الجلسة. افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
+  finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller)active=null;controls();}
+ }
+ panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),status,inspect,label,prepare,connect);body.append(panel);
+ panel.ff360OAuthReset=reset;controls();
+ void import('./scripts/ff360-google-oauth.mjs').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
+}
 function appendOfferReference(body){
  const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
  const code=create('input');code.type='text';code.maxLength=19;code.placeholder='FF-OFR-001';code.setAttribute('aria-label','رمز العرض المرجعي');
@@ -5037,6 +5083,7 @@ function paintCenter(){
  paintReferenceSync(v);
  paintIntegrationServiceReference(v);
  home.querySelector('[data-ff360-offer-reference]')?.ff360OfferReferenceReset?.();
+ home.querySelector('[data-ff360-google-oauth]')?.ff360OAuthReset?.();
  paintDevelopmentProgress(v);
  paintInvoiceReview(v,scopeText);
  paintFinancialDev(v,scopeText);
@@ -6718,7 +6765,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   const dev=create('section','ff360-module');dev.dataset.ff360InstitutionalDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
  if(m[0]==='governance'){body.append(create('h2','','مركز متابعة تطوير المشروع'),create('p','ff360-muted','لوحة رقابة للمدير العام من سجل الإنجاز المعتمد. لا تنفذ معاملات ولا تفعل بوابات التشغيل.'));const progress=create('section','ff360-module');progress.dataset.ff360ProgressPanel='';progress.append(create('p','ff360-muted','بانتظار البيانات'));body.append(progress,btn('تحديث سجل الإنجاز',()=>{if(guard())void refreshDailyKpi(true)}));}
- if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);const serviceRef=create('section','ff360-module');serviceRef.dataset.ff360ServiceReference='';body.append(serviceRef);const refSync=create('section','ff360-module');refSync.dataset.ff360ReferenceSyncPanel='';body.append(refSync);appendOfferReference(body);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
+ if(m[0]==='integration'){body.append(create('h2','','مركز التكاملات'),create('p','ff360-muted','حالة الأهلية من السجل المركزي، وليست إثبات اتصال أو تفويض كتابة.'));const list=create('div','ff360-grid');for(const [key,label] of FF360_DESTINATIONS){const card=create('article','ff360-module');card.dataset.ff360Destination=key;card.append(create('h3','',label),create('p','ff360-muted','بانتظار قراءة سجل التكاملات'));if(key==='digital_menu'){const health=create('small','ff360-muted','حالة المزامنة غير متاحة');health.dataset.ff360SyncHealth='';card.append(health)}list.append(card)}body.append(list);const serviceRef=create('section','ff360-module');serviceRef.dataset.ff360ServiceReference='';body.append(serviceRef);const refSync=create('section','ff360-module');refSync.dataset.ff360ReferenceSyncPanel='';body.append(refSync);appendGoogleOAuth(body);appendOfferReference(body);body.append(create('h2','','ملخص سجل التدقيق'),create('p','ff360-muted','الأحداث المرتبطة بالفروع التشغيلية المحددة خلال آخر سبعة أيام تقويمية. لا يشمل الأحداث العامة دون فرع.'));const auditBox=create('section','ff360-module');auditBox.dataset.ff360Audit='';auditBox.append(create('p','ff360-muted','بانتظار البيانات'));body.append(auditBox);if(permitted('data_center'))body.append(btn('مركز البيانات والتدقيق الحالي',()=>showRoute('data_center')));}
  if(m[0]==='digital_menu'||m[0]==='knowledge'){
   const a=create('a','ff360-btn','فتح المنيو العام في صفحة مستقلة');a.href='https://menu.freshfriesz.com/';a.target='_blank';a.rel='noopener noreferrer';body.append(a);
   const title=create('h2','','الأصناف الرسمية — المصدر المركزي');body.append(title);

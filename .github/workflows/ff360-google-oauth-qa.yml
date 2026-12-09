@@ -1,0 +1,58 @@
+name: FF360 Google OAuth QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ff360-google-oauth.mjs'
+      - 'qa/ff360-google-oauth*'
+      - '.github/workflows/ff360-google-oauth-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ff360-google-oauth.mjs'
+      - 'qa/ff360-google-oauth*'
+      - '.github/workflows/ff360-google-oauth-qa.yml'
+permissions:
+  contents: read
+jobs:
+  oauth-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test qa/ff360-google-oauth.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python qa/ff360-google-oauth-browser-qa.py
+  public-closed-gate-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify published first-party routes without credentials or provider requests
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://freshfriesz.com',prefix=origin+'/api/google/oauth/';
+          async function get(action,options={}){
+            const r=await fetch(prefix+action,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),...options});
+            const data=await r.json();const code=['EXTERNAL_GATE_CLOSED','METHOD_NOT_ALLOWED','AUTH_REQUIRED','OAUTH_UNAVAILABLE','NOT_FOUND','FORBIDDEN'].includes(data?.error)?data.error:'NONE_OR_UNRECOGNIZED';console.log(action+': HTTP '+r.status+' '+code);return {status:r.status,data};
+          }
+          const h=await get('health');
+          assert.equal(h.status,200);assert.equal(h.data.service,'ff360-oauth');assert.equal(typeof h.data.configuredForActivation,'boolean');
+          if(h.data.configuredForActivation!==false){console.log('SKIP: live server gate is enabled; closed-gate acceptance not performed');process.exit(0);}
+          const c=await get('callback');
+          assert.equal(c.status,503);assert.deepEqual(c.data,{error:'EXTERNAL_GATE_CLOSED'});
+          const p=await get('prepare');
+          assert.equal(p.status,405);assert.deepEqual(p.data,{error:'METHOD_NOT_ALLOWED'});
+          const a=await get('prepare',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+          assert.equal(a.status,401);assert.deepEqual(a.data,{error:'AUTH_REQUIRED'});
+          console.log('PASS: public health, closed callback, configured preparation route, anonymous denial; no Google calls');
+          JS
