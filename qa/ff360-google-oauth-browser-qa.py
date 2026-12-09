@@ -9,7 +9,7 @@ module=(root/'scripts/ff360-google-oauth.mjs').read_text()
 assert html.count("appendGoogleOAuth(body);appendOfferReference(body);")==1
 assert "[data-ff360-google-oauth]')?.ff360OAuthReset?.()" in html
 # Test the exact production component and module, with all requests intercepted.
-fixture="""<!doctype html><html dir="rtl"><body><main id="home"></main><script>
+fixture="""<!doctype html><html dir="rtl"><head><meta charset="utf-8"></head><body><main id="home"></main><script>
 let actor='owner-fixture',navEpoch='fixture-epoch',view='module',currentModule='integration',valid=true,globalScope=true;
 const home=document.getElementById('home');
 const client={auth:{getSession:async()=>({data:{session:{user:{id:actor},access_token:'fixture.header.signature'}},error:null})}};
@@ -29,7 +29,7 @@ with sync_playwright() as p:
  def respond(route):
   req=route.request; url=req.url
   if url=='https://freshfriesz.com/':
-   return route.fulfill(status=200,content_type='text/html',body=fixture)
+   return route.fulfill(status=200,content_type='text/html; charset=utf-8',body=fixture)
   if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs':
    return route.fulfill(status=200,content_type='text/javascript',body=module)
   if url.startswith('https://freshfriesz.com/api/google/oauth/'):
@@ -42,6 +42,7 @@ with sync_playwright() as p:
     assert json.loads(req.post_data)=={'confirm':'prepare_google_oauth'}
     return route.fulfill(json={'prepared':True})
   return route.abort()
+ page.on('pageerror',lambda error:print('FIXTURE SCRIPT ERROR:',str(error)[:200]))
  page.route('**/*',respond)
  page.goto('https://freshfriesz.com/')
  inspect=page.get_by_role('button',name='فحص حالة خادم الربط')
