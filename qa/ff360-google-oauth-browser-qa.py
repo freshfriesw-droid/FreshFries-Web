@@ -1,0 +1,71 @@
+from pathlib import Path
+import json
+from playwright.sync_api import sync_playwright, expect
+root=Path(__file__).resolve().parents[1]
+html=(root/'index.html').read_text()
+start=html.index('function appendGoogleOAuth(body){')
+end=html.index('function appendOfferReference(body){',start)
+module=(root/'scripts/ff360-google-oauth.mjs').read_text()
+assert html.count("appendGoogleOAuth(body);appendOfferReference(body);")==1
+assert "[data-ff360-google-oauth]')?.ff360OAuthReset?.()" in html
+# Test the exact production component and module, with all requests intercepted.
+fixture="""<!doctype html><html dir="rtl"><body><main id="home"></main><script>
+let actor='owner-fixture',navEpoch='fixture-epoch',view='module',currentModule='integration',valid=true,globalScope=true;
+const home=document.getElementById('home');
+const client={auth:{getSession:async()=>({data:{session:{user:{id:actor},access_token:'fixture.header.signature'}},error:null})}};
+const identity=()=>valid?actor:null;
+const centerRead=()=>({branch_id:globalScope?null:'b1'});
+const $x=()=>({value:globalScope?'':'b1'});
+const create=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const btn=(txt,fn)=>{const b=create('button','',txt);b.type='button';b.onclick=fn;return b};
+"""+html[start:end]+"""
+appendGoogleOAuth(home);
+window.fixtureScope=()=>{globalScope=false;home.querySelector('[data-ff360-google-oauth]').ff360OAuthReset();};
+</script></body></html>"""
+requests=[]
+with sync_playwright() as p:
+ browser=p.chromium.launch(headless=True)
+ page=browser.new_page()
+ def respond(route):
+  req=route.request; url=req.url
+  if url=='https://freshfriesz.com/':
+   return route.fulfill(status=200,content_type='text/html',body=fixture)
+  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs':
+   return route.fulfill(status=200,content_type='text/javascript',body=module)
+  if url.startswith('https://freshfriesz.com/api/google/oauth/'):
+   action=url.rsplit('/',1)[1]
+   requests.append((action,req.method,req.headers.get('authorization'),req.post_data))
+   if action=='health':
+    return route.fulfill(json={'service':'ff360-oauth','configuredForActivation':False})
+   if action=='prepare':
+    assert req.method=='POST' and req.headers.get('authorization')=='Bearer fixture.header.signature'
+    assert json.loads(req.post_data)=={'confirm':'prepare_google_oauth'}
+    return route.fulfill(json={'prepared':True})
+  return route.abort()
+ page.route('**/*',respond)
+ page.goto('https://freshfriesz.com/')
+ inspect=page.get_by_role('button',name='فحص حالة خادم الربط')
+ prepare=page.get_by_role('button',name='تهيئة مخزن الربط')
+ connect=page.get_by_role('button',name='ربط حساب Google')
+ check=page.get_by_role('checkbox')
+ expect(inspect).to_be_enabled()
+ expect(prepare).to_be_disabled()
+ expect(connect).to_be_disabled()
+ assert not requests
+ inspect.click()
+ expect(page.get_by_role('status')).to_contain_text('بوابة الاتصال الخارجي مغلقة')
+ expect(prepare).to_be_disabled()
+ check.check()
+ expect(prepare).to_be_enabled()
+ prepare.click()
+ expect(page.get_by_role('status')).to_contain_text('تمت تهيئة مخزن الربط')
+ expect(check).not_to_be_checked()
+ expect(connect).to_be_disabled()
+ assert [x[0] for x in requests]==['health','health','prepare']
+ assert requests[0][2] is None and requests[1][2] is None
+ page.evaluate('window.fixtureScope()')
+ expect(inspect).to_be_disabled()
+ expect(prepare).to_be_disabled()
+ expect(connect).to_be_disabled()
+ browser.close()
+print('PASS: actual integration component, explicit confirmation, no live request and scope denial')
