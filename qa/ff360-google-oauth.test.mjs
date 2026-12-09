@@ -60,3 +60,18 @@ test('D168 comparison is opt-in, strictly validated, never receives raw provider
  const {comparison,...legacy}=v;await assert.rejects(transportFixture({reply:legacy}).c.menuAudit(true),/INVALID_RESPONSE/);
  for(const comparison of [[v.comparison[1],v.comparison[0]],[{...v.comparison[0],imageLinkCounts:'not_comparable'},v.comparison[1]],[v.comparison[0],{...v.comparison[1],imageLinkCounts:'match'}],[{...v.comparison[0],raw:'secret'},v.comparison[1]]])await assert.rejects(transportFixture({reply:{...v,comparison}}).c.menuAudit(true),/INVALID_RESPONSE/);
 });
+
+test('closed readiness is unauthenticated and accepts only exact safe stages/status',async()=>{
+ for(const [data,status,ok] of [[{ready:true,stage:'ready'},200,true],[{ready:false,stage:'vault_key_format'},503,true],[{ready:true,stage:'owner_format'},200,false],[{ready:false,stage:'private fixture'},503,false],[{ready:false,stage:'owner_format',secret:'fixture'},503,false],[{ready:false,stage:'owner_format'},200,false]]){
+  let calls=0;const c=createOAuthClient({origin:O,current:()=>true,getAccessToken:async()=>{throw Error('must not read token');},fetcher:async(u,opts)=>{calls++;assert.equal(u,O+P+'readiness');assert.equal(opts.headers.Authorization,undefined);assert.equal(opts.method,undefined);return Response.json(data,{status});}});
+  if(ok)assert.deepEqual(await c.readiness(),data);else await assert.rejects(c.readiness(),/INVALID_RESPONSE/);
+  assert.equal(calls,1);
+ }
+});
+test('stop requires confirmation, current bearer and exact sanitized result',async()=>{
+ const a=transportFixture({reply:{stopped:true}});
+ await assert.rejects(a.c.stop(false),/CONFIRM_REQUIRED/);assert.equal(a.calls.length,0);
+ assert.deepEqual(await a.c.stop(true),{stopped:true});assert.equal(a.calls[0].url,O+P+'stop');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});assert.equal(a.calls[0].options.headers.Authorization,'Bearer '+T);
+ await assert.rejects(transportFixture({reply:{stopped:true,token:'fixture'}}).c.stop(true),/INVALID_RESPONSE/);
+ a.invalidate();await assert.rejects(a.c.stop(true),/SESSION_CHANGED/);assert.equal(a.calls.length,1);
+});

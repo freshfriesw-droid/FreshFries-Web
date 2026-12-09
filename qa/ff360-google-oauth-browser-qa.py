@@ -24,22 +24,33 @@ window.fixtureScope=()=>{globalScope=false;home.querySelector('[data-ff360-googl
 </script></body></html>"""
 requests=[]
 server_open=False
+stopped=False
+ready=False
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome',headless=True)
  page=browser.new_page()
  def respond(route):
+  global stopped
   req=route.request; url=req.url
   if url=='https://freshfriesz.com/':
    return route.fulfill(status=200,content_type='text/html; charset=utf-8',body=fixture)
-  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=507b7c5a':
+  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=42bb49e1':
    return route.fulfill(status=200,content_type='text/javascript',body=module)
   if url.startswith('https://freshfriesz.com/api/google/oauth/'):
    action=url.rsplit('/',1)[1]
    requests.append((action,req.method,req.headers.get('authorization'),req.post_data))
    if action=='health':
     return route.fulfill(json={'service':'ff360-oauth','configuredForActivation':server_open})
+   if action=='readiness':
+    assert req.method=='GET' and req.headers.get('authorization') is None
+    return route.fulfill(status=200 if ready else 503,json={'ready':ready,'stage':'ready' if ready else 'vault_key_format'})
    if action=='status':
-    return route.fulfill(json={'state':'connected'})
+    return route.fulfill(json={'state':'stopped' if stopped else 'connected'})
+   if action=='stop':
+    assert req.method=='POST' and req.all_headers().get('origin')=='https://freshfriesz.com'
+    assert req.headers.get('authorization')=='Bearer fixture.header.signature' and json.loads(req.post_data)=={}
+    stopped=True
+    return route.fulfill(json={'stopped':True})
    if action=='menu-audit':
     assert req.all_headers().get('origin')=='https://freshfriesz.com'
     assert req.all_headers().get('authorization')=='Bearer fixture.header.signature'
@@ -65,7 +76,9 @@ with sync_playwright() as p:
  connect=page.get_by_role('button',name='ربط حساب Google')
  audit=page.get_by_role('button',name='فحص قوائم الفروع الثلاثة — قراءة فقط')
  compare=page.get_by_role('button',name='مقارنة المنيو وفق القرار 168 — قراءة فقط')
- check=page.get_by_role('checkbox')
+ check=page.get_by_role('checkbox',name='أوافق على تهيئة مخزن OAuth لأول مرة دون فتح الاتصال الخارجي.')
+ stop_check=page.get_by_role('checkbox',name='أؤكد إيقاف استخدام الربط داخل النظام دون إلغاء تفويض Google نفسه.')
+ stop=page.get_by_role('button',name='إيقاف استخدام الربط')
  expect(inspect).to_be_enabled()
  expect(prepare).to_be_disabled()
  expect(connect).to_be_disabled()
@@ -75,13 +88,18 @@ with sync_playwright() as p:
  inspect.click()
  expect(page.get_by_role('status')).to_contain_text('بوابة الاتصال الخارجي مغلقة')
  expect(prepare).to_be_disabled()
+ expect(check).to_be_disabled()
+ expect(page.get_by_role('status')).to_contain_text('إعداد مفتاح الخزنة غير صالح')
+ ready=True
+ inspect.click()
+ expect(page.get_by_role('status')).to_contain_text('تهيئة الخادم سليمة')
  check.check()
  expect(prepare).to_be_enabled()
  prepare.click()
  expect(page.get_by_role('status')).to_contain_text('تمت تهيئة مخزن الربط')
  expect(check).not_to_be_checked()
  expect(connect).to_be_disabled()
- assert [x[0] for x in requests]==['health','health','prepare']
+ assert [x[0] for x in requests]==['health','readiness','health','readiness','health','readiness','prepare']
  assert requests[0][2] is None and requests[1][2] is None
  server_open=True
  inspect.click()
@@ -96,6 +114,15 @@ with sync_playwright() as p:
  expect(page.get_by_text('شارع الخمسين — المحتوى: غير قابل للمقارنة؛ عدد روابط الصور: غير قابل للمقارنة',exact=True)).to_be_visible()
  expect(page.get_by_text('ولا تثبت تطابق الصور نفسها',exact=False)).to_be_visible()
  assert json.loads(requests[-1][3])=={'comparison':'d168'}
+ expect(stop).to_be_disabled()
+ stop_check.check()
+ expect(stop).to_be_enabled()
+ stop.click()
+ expect(page.get_by_role('status')).to_contain_text('تم إيقاف استخدام الربط داخل النظام')
+ assert [x[0] for x in requests][-2:]==['stop','status']
+ expect(audit).to_be_disabled()
+ expect(compare).to_be_disabled()
+ expect(stop).to_be_disabled()
  page.evaluate('window.fixtureScope()')
  expect(page.get_by_text('سام مول — المحتوى: مطابق؛ عدد روابط الصور: مختلف',exact=True)).to_have_count(0)
  expect(inspect).to_be_disabled()
@@ -103,5 +130,6 @@ with sync_playwright() as p:
  expect(connect).to_be_disabled()
  expect(audit).to_be_disabled()
  expect(compare).to_be_disabled()
+ expect(stop).to_be_disabled()
  browser.close()
 print('PASS: actual integration component, explicit confirmation, no live request and scope denial')
