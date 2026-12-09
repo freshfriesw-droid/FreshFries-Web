@@ -4974,7 +4974,7 @@ function appendGoogleOAuth(body){
   if(!current()||!module||active||action==='prepare'&&(server!==false||!check.checked)||action==='connect'&&server!==true)return;
   const controller=new AbortController();active=controller;controls();
   const valid=()=>current()&&active===controller&&!controller.signal.aborted;
-  const getAccessToken=async()=>{if(!valid())throw Error('session');const r=await connection.auth.getSession();const ses=r.data?.session;if(!valid()||r.error||ses?.user?.id!==owner||!ses.access_token)throw Error('session');return ses.access_token;};
+  const getAccessToken=async()=>{if(!valid())throw Error('session');const r=await connection.auth.getSession();const ses=r.data?.session;if(!valid()||r.error||ses?.user?.id!==owner||!ses.access_token)throw Object.assign(new Error('SESSION_CHANGED'),{code:'SESSION_CHANGED'});return ses.access_token;};
   const resetSession=()=>controller.abort();window.addEventListener('ff-luxe-session-reset',resetSession,{once:true});
   const timer=setInterval(()=>{if(!current())controller.abort();},500);
   const timeout=setTimeout(()=>controller.abort(),action==='connect'?310000:30000);
@@ -4995,7 +4995,7 @@ function appendGoogleOAuth(body){
     if(server===false){status.textContent='الخادم يستجيب؛ بوابة الاتصال الخارجي مغلقة.';}
     else{const r=await transport.status();if(!valid())throw Error('session');const labels={connected:'متصل',disconnected:'غير متصل',stopped:'متوقف',reauthorize:'يتطلب تفويضًا جديدًا',revoke_pending:'إلغاء معلق'};status.textContent='حالة المصادقة: '+labels[r.state]+'؛ صلاحيات ملفات الفروع لم تُختبر بعد.';}
    }
-  }catch{if(current()){server=null;check.checked=false;status.textContent='تعذر تأكيد العملية أو الجلسة. افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
+  }catch(e){if(current()){server=null;check.checked=false;const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
   finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller)active=null;controls();}
  }
  panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),status,inspect,label,prepare,connect);body.append(panel);
