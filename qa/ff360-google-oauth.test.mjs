@@ -40,7 +40,7 @@ test('wrong origin denied, stale response rejected and no arbitrary action expos
 });
 
 test('server error codes are allowlisted and arbitrary response data is not exposed',async()=>{
- for(const [error,expected] of [['FORBIDDEN','FORBIDDEN'],['unexpected-private-detail','OAUTH_REQUEST_FAILED']]){
+ for(const [error,expected] of [['FORBIDDEN','FORBIDDEN'],['PREPARE_ORIGIN_DENIED','PREPARE_ORIGIN_DENIED'],['PREPARE_AUTH_CHECK_FAILED','PREPARE_AUTH_CHECK_FAILED'],['OWNER_MISMATCH','OWNER_MISMATCH'],['unexpected-private-detail','OAUTH_REQUEST_FAILED']]){
   const c=createOAuthClient({origin:O,current:()=>true,getAccessToken:async()=>T,fetcher:async()=>Response.json({error,secret:'fixture'},{status:403})});
   await assert.rejects(c.prepare(true),e=>e.code===expected&&e.message===expected);
  }
