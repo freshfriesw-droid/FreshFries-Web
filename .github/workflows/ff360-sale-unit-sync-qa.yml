@@ -29,6 +29,8 @@ on:
       - 'supabase/tests/ff360-settlement-snapshot-*.sql'
       - 'supabase/ff360-f11-notification-diagnostics-session.sql'
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
+      - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
+      - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -60,6 +62,8 @@ on:
       - 'supabase/tests/ff360-settlement-snapshot-*.sql'
       - 'supabase/ff360-f11-notification-diagnostics-session.sql'
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
+      - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
+      - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -187,3 +191,10 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-notification-diagnostics-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff39_messages')" = 0
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff48_client_diagnostics')" = 0
+
+      - name: F6 F7 customer portal, invoice and cancellation session integrity
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-customer-invoice-cancel-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-customer-invoice-cancel-sessions.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-customer-invoice-cancel-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_orders')" = 0
