@@ -43,13 +43,14 @@ self.addEventListener('push', event => {
   }
   // Only non-sensitive metadata appears on the lock screen.
   const kinds=new Set(['new','assigned','driver_assigned','offer','ready','cancelled','late','message','employee_notice','addition']);
-  const kind=kinds.has(payload.kind)?payload.kind:'general';
-  const title=kind==='message'?'✉️ رسالة داخلية جديدة':typeof payload.title==='string'&&payload.title.length<=90
-    ?payload.title:'🍟 فريش فرايز — تنبيه جديد';
-  const body=kind==='message'?'افتح نظام فريش فرايز للاطلاع على الرسالة.':typeof payload.body==='string'&&payload.body.length<=180
-    ?payload.body:'افتح تطبيق فريش فرايز للاطلاع على التفاصيل.';
-  const tag=typeof payload.tag==='string'&&/^[a-zA-Z0-9_-]{1,90}$/.test(payload.tag)
-    ?payload.tag:'fresh-fries-luxe-alert';
+  const kind=kinds.has(payload.kind)?payload.kind:payload.type==='test'?'test':'general';
+  // Never display sender-provided text (even for old clients or older server jobs).
+  // Event category alone determines the public lock-screen wording.
+  const title=kind==='message'?'✉️ رسالة داخلية جديدة':kind==='test'?'🔔 اختبار إشعارات فريش فرايز':'🍟 فريش فرايز — تنبيه جديد';
+  const body=kind==='message'?'افتح نظام فريش فرايز للاطلاع على الرسالة.':kind==='test'?'تم الاتصال بخادم إشعارات المطعم بنجاح.':'افتح تطبيق فريش فرايز للاطلاع على التفاصيل.';
+  // Keep the existing server-generated numeric job tags for deduplication.
+  const tag=typeof payload.tag==='string'&&/^ff-luxe-push-[0-9]{1,20}$/.test(payload.tag)
+    ?payload.tag:kind==='test'?'ff-luxe-test':'fresh-fries-luxe-alert';
   event.waitUntil((async()=>{
     await self.registration.showNotification(title,{
       body,
@@ -82,13 +83,13 @@ self.addEventListener('notificationclick', event => {
     if (existing) {
       // Background ringtone must stop when the user opens the notification,
       // without requiring a second "accept order" tap after returning to the app.
-      if (existing.visibilityState !== 'visible' && event.notification.data?.kind!=='message') {
+      if (existing.visibilityState !== 'visible' && !['message','test'].includes(event.notification.data?.kind)) {
         existing.postMessage({type:'FF_LUXE_NOTIFICATION_OPENED'});
       }
       return existing.focus();
     }
     const target=new URL('./index.html',self.registration.scope);
-    if(event.notification.data?.kind!=='message')target.searchParams.set('ff_push_opened','1');
+    if(!['message','test'].includes(event.notification.data?.kind))target.searchParams.set('ff_push_opened','1');
     return self.clients.openWindow(target.href);
   })());
 });
