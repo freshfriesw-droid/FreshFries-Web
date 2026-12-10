@@ -24,7 +24,10 @@ jobs:
         with:
           node-version: '22'
       - name: Validate frontend scripts, auth entry points and PWA icons
-        run: node scripts/luxe-static-ci.mjs
+        run: |
+          node scripts/luxe-static-ci.mjs
+          node scripts/step11-service-worker-qa.cjs
+          node scripts/step12-push-endpoint-qa.mjs
       - name: Install browser test driver
         run: python -m pip install playwright==1.51.0
       - name: Record P0 role and control binding evidence in Chrome
