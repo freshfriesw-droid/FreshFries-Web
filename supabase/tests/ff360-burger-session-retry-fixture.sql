@@ -8,6 +8,7 @@ CREATE TABLE ff_private.ff360_menu_sync_map(option_id text PRIMARY KEY,sku text,
 CREATE TABLE ff_private.ff360_menu_sync_state(singleton boolean PRIMARY KEY,snapshot jsonb,snapshot_hash text,source_at timestamptz,last_status text);
 CREATE TABLE public.ff_burger_presence(user_id uuid PRIMARY KEY,branch_id uuid,online boolean,last_seen_at timestamptz);
 CREATE TABLE public.ff_burger_tickets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),client_token uuid NOT NULL UNIQUE,branch_id uuid,order_kind text,delivery_order_id uuid,invoice_ref text DEFAULT '',cashier_id uuid,cashier_name text,kitchen_id uuid,kitchen_name text,items jsonb,notes text DEFAULT '',status text DEFAULT 'sent',sent_at timestamptz DEFAULT now(),accepted_at timestamptz,ready_at timestamptz,acknowledged_at timestamptz,acknowledged_by uuid,notes_confirmed_at timestamptz,notes_confirmed_by uuid);
+CREATE TABLE public.ff_offers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,active boolean DEFAULT true);
 DROP FUNCTION ff_private.ff360_validate_menu_rows(jsonb,text);
 CREATE OR REPLACE FUNCTION ff_private.ff360_inactive_offer_name(p_name text)
  RETURNS boolean
