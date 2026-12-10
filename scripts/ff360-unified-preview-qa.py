@@ -91,6 +91,36 @@ def main():
   area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
   area('ff50RequestSave').click();page.wait_for_function('submits.length===1')
   assert page.evaluate("submits[0].p_order==='order1'&&submits[0].p_items[0].price===2")
+  # The same physical editor can be reused for another order or branch.
+  # A stale open menu must not apply its tiles or undo to that destination.
+  page.evaluate("""() => {
+   window.rpc=async name=>name==='ff49_catalog'?[{id:'fixture',name:'fixture',price:1,active:true}]:null;
+   window.ff49ParseItemsAndNotes=t=>({items:t.trim()?[{name:'fixture',qty:Number(t.split(' ')[0])||1,price:1}]:[],errors:[]});
+   window.ffLuxePhotoMenu={categories(){},normalize:s=>s,category:()=> 'الكل',createTile(i,c){const element=document.createElement('button');element.id='fixtureMenuTile';element.textContent=i.name;element.onclick=c.onAdd;return {element}}};
+  }""")
+  area(change).fill('1 fixture');page.evaluate("ff50RequestOrderId='order1'")
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  area('fixtureMenuTile').wait_for()
+  page.evaluate("ff50RequestOrderId='order2';document.getElementById('fixtureMenuTile').click()")
+  assert area(change).input_value()=='1 fixture' and not area('ffUnifiedMenuDialog').is_visible()
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  area('fixtureMenuTile').wait_for();area('fixtureMenuTile').click()
+  assert area(change).input_value()=='2 fixture'
+  page.evaluate("ff50RequestOrderId='order1';document.getElementById('ffUnifiedMenuUndo').click()")
+  assert area(change).input_value()=='2 fixture' and not area('ffUnifiedMenuDialog').is_visible()
+  assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('ff50RequestItems'))")
+  area(reserve).fill('1 fixture')
+  area(reserve).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  area('fixtureMenuTile').wait_for()
+  page.evaluate("document.getElementById('ff49ReserveBranch').value='b1';document.getElementById('fixtureMenuTile').click()")
+  assert area(reserve).input_value()=='1 fixture' and not area('ffUnifiedMenuDialog').is_visible()
+  page.evaluate("""() => {window.rpc=()=>new Promise(r=>window.resolveMenu=()=>r([{id:'late',name:'late',price:1,active:true}]));window.resolveMenu=null;ff49Catalog=[]}""")
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  page.wait_for_function('typeof resolveMenu==="function"')
+  page.evaluate("ff50RequestOrderId='order2';resolveMenu()")
+  page.wait_for_function("!document.getElementById('ffUnifiedMenuDialog').open")
+  assert page.evaluate('ff49Catalog.length')==0
+  print("PASS F6 stale menu tile, cross-order undo, branch change and delayed catalog denial",flush=True)
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)
 if __name__=="__main__":main()
