@@ -108,6 +108,7 @@ def section(start,end):
 reservations=section('function ff49ReserveStages','async function ff49LoadTransfers')
 history=section('async function ff51CustomerNotes(phone)',"document.addEventListener('click',e=>{const b=e.target.closest('[data-ff51-customer]')")
 photo=(root/'scripts/luxe-shared-photo-menu-20261123.js').read_text(encoding='utf-8')
+unified=(root/'scripts/luxe-unified-order-inputs-20261123.js').read_text(encoding='utf-8')
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel='chrome')
     for width in (390,1280):
@@ -130,22 +131,28 @@ with sync_playwright() as pw:
         var ff51NotesSeq=0,ff51SelectedPhone=null,ff51Viewer=roles=>roles.includes(data.role)?user.id:null;
         var esc=x=>String(x??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
         var amount=x=>String(x),time=x=>String(x),branchName=x=>x,ffLuxeDial=x=>esc(x),toast=x=>window.lastToast=x;
-        var ff49LoadCatalog=async()=>true,ff49ParseItemsAndNotes=()=>({items:[{name:'تشكن فرايز',qty:2,price:1500,item_notes:'بدون شطة'}],notes:'ملاحظة',meta:{}});
+        var ff49Catalog=[],ff49CatalogActor=null,ff49CatalogAt=0;
+        var ff49LoadCatalog=async()=>true,ff49ParseItemsAndNotes=()=>({items:[{name:'تشكن فرايز',qty:2,price:1500,item_notes:'بدون شطة'}],notes:'ملاحظة',meta:{},errors:[]});
+        window.ff75RenderReview=parsed=>'<p class="synthetic-reviewed">'+parsed.items.length+'</p>';
         window.submissions=[];var ff27Submit=async(kind,args)=>{submissions.push({kind,args});return {ok:true}};
         var rpc=async(name,args)=>{
-          if(name==='ff49_reservations_list')return [];
+          if(name==='ff49_catalog'||name==='ff49_reservations_list')return [];
           if(name==='ff51_customer_notes_list')return [{note:args.p_phone==='A'?'private A':'private B',added_at:'today'}];
           if(name==='ff_a02_customer_history'){
             if(args.p_phone==='A')return await new Promise(resolve=>window.resolveA=resolve);
             return {orders:[{order_number:222,area:'<script>',address:'B',total:1200,rating:5,edit_count:0}],complaints:[{subject:'شكوى B',status:'open'}]};
           }throw Error(name);
         };""")
-        for code in (reservations,history,photo):
+        for code in (reservations,history,photo,unified):
             page.add_script_tag(content=code)
         page.locator('#ff49ReserveName').fill('عميل')
         page.locator('#ff49ReservePhone').fill('777123456')
         page.locator('#ff49ReserveItems').fill('2 تشكن')
         page.locator('#ff49ReservePickup').fill('2099-02-03T14:30')
+        review=page.locator('#ff49ReserveItems').locator('xpath=following-sibling::*[1]').locator('.ff-unified-review .synthetic-reviewed')
+        page.locator('#ff49ReserveSave').click()
+        review.wait_for()
+        assert page.evaluate('submissions.length')==0
         page.locator('#ff49ReserveSave').click()
         page.wait_for_function('submissions.length===1')
         args=page.evaluate('submissions[0]')
@@ -156,6 +163,9 @@ with sync_playwright() as pw:
         page.locator('#ff49ReserveName').fill('عميل تجريبي')
         page.locator('#ff49ReservePhone').fill('777000001')
         page.locator('#ff49ReserveItems').fill('1 تشكن')
+        page.locator('#ff49ReserveSave').click()
+        review.wait_for()
+        assert page.evaluate('submissions.length')==1
         page.evaluate("()=>{ff49LoadCatalog=()=>new Promise(resolve=>window.resolveCatalog=resolve);}")
         page.locator('#ff49ReserveSave').click()
         page.wait_for_function("typeof window.resolveCatalog==='function'")
