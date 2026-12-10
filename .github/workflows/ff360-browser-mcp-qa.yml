@@ -1,0 +1,31 @@
+name: FF360 D169 browser MCP compatibility
+on:
+  pull_request:
+    paths:
+      - 'scripts/ff360-playwright-mcp-smoke.py'
+      - '.github/workflows/ff360-browser-mcp-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ff360-playwright-mcp-smoke.py'
+      - '.github/workflows/ff360-browser-mcp-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mcp-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm standard runner and installed Chrome
+        run: |
+          test "$RUNNER_OS" = Linux
+          google-chrome --version
+      - name: Verify isolated browser MCP transport without credentials
+        run: python scripts/ff360-playwright-mcp-smoke.py
