@@ -42,5 +42,24 @@ async function response(req){let p;handlers.fetch({request:req,respondWith:r=>p=
  assert.equal(opened.at(-1),scope+'index.html?ff_push_opened=1');
  await wait('push',{data:{json(){throw Error('bad payload')}}});
  assert.equal(notifications.at(-1).options.data.kind,'general');
- console.log('PASS STEP11 SW lifecycle, cache isolation, offline shell, generic message privacy, safe click and order-ring separation');
+ // Verify every category including malformed/unknown data, not messages alone.
+ const {safePushPayload}=await import('../supabase/functions/ff-push/push-payload.mjs');
+ for(const kind of ['new','assigned','driver_assigned','offer','ready','cancelled','late','message','employee_notice','addition','PRIVATE']){
+  const original={id:123,kind,title:'PRIVATE customer name',body:'PRIVATE phone 123456789',tag:'PRIVATE',path:'https://evil.example',user_id:'PRIVATE'};
+  const outgoing=safePushPayload(original);assert.ok(!JSON.stringify(outgoing).includes('PRIVATE'));
+  assert.equal(outgoing.tag,'ff-luxe-push-123');
+  await wait('push',{data:{json:()=>original}});
+  assert.ok(!JSON.stringify(notifications.at(-1)).includes('PRIVATE'));
+  assert.equal(notifications.at(-1).options.tag,'fresh-fries-luxe-alert');
+  await wait('push',{data:{json:()=>outgoing}});
+  assert.equal(notifications.at(-1).options.tag,'ff-luxe-push-123');
+  assert.equal(notifications.at(-1).options.requireInteraction,['cancelled','late'].includes(kind));
+ }
+ assert.throws(()=>safePushPayload({id:'PRIVATE',kind:'message'}),/INVALID_PUSH_JOB/);
+ await wait('push',{data:{json:()=>({type:'test',title:'PRIVATE',body:'PRIVATE',tag:'PRIVATE'})}});
+ assert.equal(notifications.at(-1).title,'🔔 اختبار إشعارات فريش فرايز');
+ assert.ok(!JSON.stringify(notifications.at(-1)).includes('PRIVATE'));
+ await wait('notificationclick',{notification:{close(){},data:{kind:'test'}}});
+ assert.equal(opened.at(-1),scope+'index.html');
+ console.log('PASS STEP11 SW lifecycle, cache isolation, offline shell, provider payload and all lock-screen categories, safe click and order-ring separation');
 })().catch(e=>{console.error(e);process.exitCode=1});
