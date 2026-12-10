@@ -123,7 +123,16 @@ with sync_playwright() as pw:
         draft.evaluate('(el)=>{el.value="ملاحظة: اختبار";el.dispatchEvent(new Event("input",{bubbles:true}))}')
         page.locator('#ff360MainPicker').click(); dialog=page.locator('#ff360PickerDialog');dialog.wait_for(state='visible')
         pick=page.frame_locator('#ff360PickerDialog iframe').locator('#choose');pick.wait_for();page.wait_for_function("document.getElementById('ff360PickerDialog').open")
-        pick.click();page.wait_for_function("document.getElementById('newItems').value.includes('إكسترا فرايز')")
+        # Native launcher above; the cross-origin child is a synthetic fixture.
+        # Wait for both ends of the handshake before invoking its real handler.
+        page.wait_for_function("!document.getElementById('ff360PickerConfirm').disabled")
+        requests=pick.evaluate("b=>{if(b.disabled)throw Error('fixture context missing');b.click();return b.ownerDocument.querySelector('#result').dataset.requests}")
+        assert requests=='1', 'fixture must emit exactly one selection'
+        try:
+            page.wait_for_function("document.getElementById('newItems').value.includes('إكسترا فرايز')")
+        except PlaywrightTimeoutError:
+            print(json.dumps(dict(width=width,stage='initial-transfer',host_status=dialog.locator('[role=status]').text_content(timeout=1000),requests=requests,page_errors=errors),ensure_ascii=False),flush=True)
+            raise
         parsed=page.evaluate("ff49ParseItemsAndNotes(document.querySelector('#newItems').value)");assert not parsed['errors']
         assert len(parsed['items'])==4 and sum(i['qty']*i['price'] for i in parsed['items'])==2350
         for name in ('قطعتين خبز أبيض','قطعتين خبز أسمر'):
@@ -140,7 +149,7 @@ with sync_playwright() as pw:
         assert dialog.locator('iframe').count()==1
         # The fixture-only button sends a native cross-origin postMessage. Wait for
         # both sides of the handshake, then invoke its actual click handler without
-        # coordinate hit-testing (the ordinary first picker click above stays native).
+        # coordinate hit-testing (the application launcher above stays native).
         page.wait_for_function("!document.getElementById('ff360PickerConfirm').disabled")
         frame.locator('#choose').evaluate("b=>{if(b.disabled)throw Error('fixture context missing');b.click()}")
         assert frame.locator('#result').get_attribute('data-requests')=='1', 'fixture must emit exactly one selection'
