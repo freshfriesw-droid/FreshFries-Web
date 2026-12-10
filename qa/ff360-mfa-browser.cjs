@@ -74,8 +74,18 @@ async function run({ tamper = false, scenario } = {}) {
     return page;
   };
   const setSession = (page, value) => page.evaluate(([k, v]) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }, [KEY, value === null ? null : JSON.stringify(value)]);
-  const secretGone = page => page.waitForFunction(() => document.getElementById('secret').textContent === '' && !document.getElementById('qr').hasAttribute('src') && document.getElementById('verify').hidden && document.getElementById('code').value === '');
-  const statusMatches = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('status').textContent), re.source);
+  // Playwright's wait-for-function helper re-evaluates its predicate from a string, which
+  // the page's own CSP (no 'unsafe-eval') rightly refuses in Chrome. Poll with evaluate.
+  const waitUntil = async (page, fn, arg, timeout = 10000) => {
+    const end = Date.now() + timeout;
+    for (;;) {
+      if (await page.evaluate(fn, arg)) return;
+      if (Date.now() > end) throw new Error('waitUntil timed out: ' + fn.toString().slice(0, 120));
+      await new Promise(r => setTimeout(r, 50));
+    }
+  };
+  const secretGone = page => waitUntil(page, () => document.getElementById('secret').textContent === '' && !document.getElementById('qr').hasAttribute('src') && document.getElementById('verify').hidden && document.getElementById('code').value === '');
+  const statusMatches = (page, re) => waitUntil(page, r => new RegExp(r).test(document.getElementById('status').textContent), re.source);
   const toQr = async page => {
     await page.locator('#begin').waitFor({ state: 'visible' });
     await page.fill('#device', 'هاتف QA');
@@ -123,7 +133,7 @@ async function run({ tamper = false, scenario } = {}) {
     await a.locator('#begin').waitFor({ state: 'visible' });
     const release = hold('enroll');
     await a.click('#begin');
-    await a.waitForFunction(() => document.querySelector('#begin').disabled);
+    await waitUntil(a, () => document.querySelector('#begin').disabled);
     await setSession(b, null);                                      // sign-out in another tab
     await statusMatches(a, /سجّل الدخول/);
     release();
@@ -138,7 +148,7 @@ async function run({ tamper = false, scenario } = {}) {
     await a.fill('#code', '246810');
     const release = hold('verify');
     await a.click('#confirm');
-    await a.waitForFunction(() => document.querySelector('#confirm').disabled);
+    await waitUntil(a, () => document.querySelector('#confirm').disabled);
     await setSession(b, null);
     await secretGone(a);                                           // cleared synchronously, before the reply
     release();
