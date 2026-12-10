@@ -1,0 +1,79 @@
+name: FF360 D169 local agent compatibility
+on:
+  pull_request:
+    paths:
+      - 'scripts/ff360-local-browser-agent-qa.py'
+      - '.github/workflows/ff360-local-agent-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned local agent package in temporary virtual environment
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/ff360-agent-venv"
+          "$RUNNER_TEMP/ff360-agent-venv/bin/python" -m pip install --no-cache-dir 'browser-use==1.0.12'
+          "$RUNNER_TEMP/ff360-agent-venv/bin/python" -m pip check
+      - name: Download verified Ollama release and local model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ff360-ollama" "$RUNNER_TEMP/ff360-models" "$RUNNER_TEMP/ff360-agent-home"
+          curl -fsSL --retry 2 https://api.github.com/repos/ollama/ollama/releases/tags/v0.40.21 > "$RUNNER_TEMP/ollama-release.json"
+          python - "$RUNNER_TEMP/ollama-release.json" > "$RUNNER_TEMP/ollama-asset.txt" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1]))
+          asset = next(a for a in release["assets"] if a["name"] == "ollama-linux-amd64.tar.zst")
+          digest = asset["digest"]
+          assert digest.startswith("sha256:") and len(digest) == 71
+          print(asset["browser_download_url"])
+          print(digest.split(":")[1])
+          PY
+          mapfile -t asset < "$RUNNER_TEMP/ollama-asset.txt"
+          curl -fsSL --retry 2 "${asset[0]}" -o "$RUNNER_TEMP/ollama.tar.zst"
+          printf '%s  %s\n' "${asset[1]}" "$RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ff360-ollama"
+          rm "$RUNNER_TEMP/ollama.tar.zst"
+          export OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$RUNNER_TEMP/ff360-models" HOME="$RUNNER_TEMP/ff360-agent-home"
+          OLLAMA="$RUNNER_TEMP/ff360-ollama/bin/ollama"
+          "$OLLAMA" serve > "$RUNNER_TEMP/ollama-download.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/version
+          "$OLLAMA" pull qwen3:4b-instruct
+          "$OLLAMA" list
+      - name: Run agent with no external network, no keys, and a synthetic fixture
+        run: |
+          set -euo pipefail
+          # After model/package download, the entire inference + browser process has only loopback.
+          # The subprocess does not inherit GitHub credentials or the runner's ordinary home.
+          sudo unshare --net -- bash -eu -c '
+            ip link set lo up
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            exec runuser -u "$1" -- env -i PATH=/usr/local/bin:/usr/bin:/bin \
+              HOME="$2/ff360-agent-home" OLLAMA_MODELS="$2/ff360-models" \
+              OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 \
+              OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_NUM_PARALLEL=1 \
+              ANONYMIZED_TELEMETRY=false FF360_ISOLATED_RUNTIME=1 \
+              bash -eu -c '\''
+                cd "$HOME"
+                "$1/ff360-ollama/bin/ollama" serve > "$HOME/ollama.log" 2>&1 &
+                pid=$!
+                trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+                for i in {1..30}; do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
+                curl -fsS http://127.0.0.1:11434/api/version
+                timeout 540 "$1/ff360-agent-venv/bin/python" "$2"
+              '\'' bash "$2" "$3"
+          ' bash "$(id -un)" "$RUNNER_TEMP" "$GITHUB_WORKSPACE/scripts/ff360-local-browser-agent-qa.py"

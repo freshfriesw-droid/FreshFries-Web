@@ -44,7 +44,8 @@ BEGIN
  IF public.ff_burger_transition(t,'ready')->>'action' IS DISTINCT FROM 'ready' THEN RAISE EXCEPTION 'ready failed';END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',c,'session_id',sc,'role','authenticated')::text,true);
  IF public.ff_burger_online_status()#>>'{0,online_count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'presence aggregation failed';END IF;
- IF public.ff_burger_transition(t,'skip')->>'action' IS DISTINCT FROM 'skip' OR (SELECT status FROM public.ff_burger_tickets WHERE id=t) IS DISTINCT FROM 'acknowledged' THEN RAISE EXCEPTION 'ack failed';END IF;
+ r:=public.ff_burger_transition(t,'skip');
+ IF r->>'action' IS DISTINCT FROM 'skip' OR (SELECT status FROM public.ff_burger_tickets WHERE id=t) IS DISTINCT FROM 'acknowledged' THEN RAISE EXCEPTION 'ack failed: %',r;END IF;
  INSERT INTO ff_private.step12_staff_session_cutoffs(user_id,not_before) VALUES(c,now()+interval '1 minute');
  BEGIN PERFORM public.ff_burger_send(b,'local',null,'',rows1,'',tok);RAISE EXCEPTION 'cutoff retry accepted' USING ERRCODE='XX000';EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'جلسة غير صالحة' THEN RAISE;END IF;END;
  IF (SELECT count(*) FROM public.ff_burger_tickets)<>1 OR EXISTS(SELECT FROM public.ff_orders) THEN RAISE EXCEPTION 'ticket created order/financial mutation';END IF;
