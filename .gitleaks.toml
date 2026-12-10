@@ -1,0 +1,56 @@
+# FF360 secrets-scan configuration (gitleaks 8.30.0).
+# Extends the upstream default rules. Each exception below is limited to one rule
+# (generic-api-key), one value shape and the files where it was verified on
+# 2026-12-10 against the full history (52 findings, none of them a secret).
+# Add an exception only for a value that is public by design, and say why.
+title = "FF360 gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Supabase publishable key: meant for browsers (a sb_secret_ key is never allowed)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^sb_publishable_[A-Za-z0-9_-]+$''']
+paths = ['''^(index\.html|Index\.html|supabase/functions/[a-z0-9-]+/(handler\.mjs|index\.ts))$''']
+
+[[allowlists]]
+description = "Dotted content identifiers such as section.group.item1 in the content studio and its inventory"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$''']
+paths = ['''^(scripts/luxe-content-studio\.js|docs/implementation/STEP06-content-inventory-[0-9]+\.json)$''']
+
+[[allowlists]]
+description = "snake_case test and category identifiers in field-acceptance SQL and the training catalog"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^[a-z0-9]{1,12}(_[a-z0-9]{1,24}){1,6}$''']
+paths = ['''^(supabase/ff360-[a-z0-9-]+\.sql|docs/implementation/FF360-field-training-catalog-[0-9]+\.json)$''']
+
+[[allowlists]]
+description = "Schema-qualified SQL identifiers (schema.function_name) in SQL regression tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$''']
+paths = ['''^supabase/tests/[a-z0-9_]+\.sql$''']
+
+[[allowlists]]
+description = "Commit d940781 only: the latency page's localStorage name (ff360.latency.runs.v1), renamed in the next commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["d940781ab75ffd5e146866004d889857b90eb64c"]
+paths = ['''^tools/latency/app\.mjs$''']
+
+# Supabase secret API keys are server-only. Match the prefix itself, since the default
+# rules may miss a value with no "key" or "token" keyword next to it.
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret API key (server-only)"
+regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]
