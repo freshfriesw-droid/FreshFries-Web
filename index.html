@@ -5012,7 +5012,7 @@ function appendGoogleOAuth(body){
  const status=create('p','ff360-muted','افحص الخادم أولاً؛ لا اتصال تلقائي مع Google.');status.setAttribute('role','status');
  const check=create('input');check.type='checkbox';const label=create('label','',' أوافق على تهيئة مخزن OAuth لأول مرة دون فتح الاتصال الخارجي.');label.prepend(check);
  const stopCheck=create('input');stopCheck.type='checkbox';const stopLabel=create('label','',' أؤكد إيقاف استخدام الربط داخل النظام دون إلغاء تفويض Google نفسه.');stopLabel.prepend(stopCheck);
- let module=null,active=null,server=null,connected=false,connectionState=null,ready=false;
+ let module=null,active=null,server=null,connected=false,connectionState=null,ready=false,previewState=null,previewActive=false;
  const inspect=btn('فحص حالة خادم الربط',()=>void run('health'));
  const prepare=btn('تهيئة مخزن الربط',()=>void run('prepare'));
  const connect=btn('ربط حساب Google',()=>void run('connect'));
@@ -5020,23 +5020,49 @@ function appendGoogleOAuth(body){
  const compare=btn('مقارنة المنيو وفق القرار 168 — قراءة فقط',()=>void run('compare'));
  const stop=btn('إيقاف استخدام الربط',()=>void run('stop'));
  const evidence=create('div','ff360-muted');
- const controls=()=>{const allowed=current()&&!!module&&!active;inspect.disabled=!allowed;check.disabled=!allowed||server!==false||!ready;prepare.disabled=!allowed||server!==false||!ready||!check.checked;connect.disabled=!allowed||server!==true;audit.disabled=!allowed||server!==true||!connected;compare.disabled=audit.disabled;stopCheck.disabled=!allowed||server!==true||!['connected','reauthorize'].includes(connectionState);stop.disabled=stopCheck.disabled||!stopCheck.checked;};
+ const target=create('select');target.setAttribute('aria-label','الفرع المستهدف لجرد الصور');
+ for(const [value,title] of [['sam_mall','سام مول'],['khamseen','شارع الخمسين']]){const o=create('option','',title);o.value=value;target.append(o);}
+ const previewStart=btn('بدء جرد الصور — قراءة فقط',()=>void run('preview-start'));
+ const previewNext=btn('متابعة جرد الصور',()=>void run('preview-next'));
+ const previewCancel=btn('إلغاء الجرد المحلي',()=>{previewState=null;active?.abort();evidence.replaceChildren();status.textContent='أُلغي الجرد المحلي؛ لا تعديل خارجي.';controls();});
+ const clearPreview=()=>{previewState=null;};
+ target.onchange=()=>{clearPreview();evidence.replaceChildren();controls();};
+ const controls=()=>{const allowed=current()&&!!module&&!active;inspect.disabled=!allowed;check.disabled=!allowed||server!==false||!ready;prepare.disabled=!allowed||server!==false||!ready||!check.checked;connect.disabled=!allowed||server!==true;audit.disabled=!allowed||server!==true||!connected;compare.disabled=audit.disabled;target.disabled=audit.disabled;previewStart.disabled=audit.disabled;previewNext.disabled=audit.disabled||!previewState||previewState.target!==target.value||previewState.phase==='complete';previewCancel.disabled=!current()||!previewActive;stopCheck.disabled=!allowed||server!==true||!['connected','reauthorize'].includes(connectionState);stop.disabled=stopCheck.disabled||!stopCheck.checked;};
  check.onchange=controls;stopCheck.onchange=controls;
- const reset=()=>{if(!current()){active?.abort();check.checked=false;stopCheck.checked=false;server=null;connected=false;connectionState=null;ready=false;evidence.replaceChildren();status.textContent='متاح للمدير العام في النطاق العام بعد قراءة مؤشرات حديثة.';}controls();};
+ const reset=()=>{if(!current()){active?.abort();clearPreview();check.checked=false;stopCheck.checked=false;server=null;connected=false;connectionState=null;ready=false;evidence.replaceChildren();status.textContent='متاح للمدير العام في النطاق العام بعد قراءة مؤشرات حديثة.';}controls();};
  async function run(action){
-  if(!current()||!module||active||action==='prepare'&&(server!==false||!ready||!check.checked)||action==='stop'&&(server!==true||!stopCheck.checked||!['connected','reauthorize'].includes(connectionState))||action==='connect'&&server!==true||['audit','compare'].includes(action)&&(server!==true||!connected))return;
-  const controller=new AbortController();active=controller;controls();
+  if(!current()||!module||active||action==='prepare'&&(server!==false||!ready||!check.checked)||action==='stop'&&(server!==true||!stopCheck.checked||!['connected','reauthorize'].includes(connectionState))||action==='connect'&&server!==true||['audit','compare','preview-start','preview-next'].includes(action)&&(server!==true||!connected)||action==='preview-next'&&(!previewState||previewState.target!==target.value||previewState.phase==='complete'))return;
+  const controller=new AbortController();active=controller;previewActive=action.startsWith('preview-');if(!previewActive)clearPreview();controls();
   const valid=()=>current()&&active===controller&&!controller.signal.aborted;
   const getAccessToken=async()=>{if(!valid())throw Error('session');const r=await connection.auth.getSession();const ses=r.data?.session;if(!valid()||r.error||ses?.user?.id!==owner||!ses.access_token)throw Object.assign(new Error('SESSION_CHANGED'),{code:'SESSION_CHANGED'});return ses.access_token;};
-  const resetSession=()=>controller.abort();window.addEventListener('ff-luxe-session-reset',resetSession,{once:true});
+  const resetSession=()=>{clearPreview();controller.abort();};window.addEventListener('ff-luxe-session-reset',resetSession,{once:true});
   const timer=setInterval(()=>{if(!current())controller.abort();},500);
-  const timeout=setTimeout(()=>controller.abort(),action==='connect'?310000:['audit','compare'].includes(action)?120000:30000);
+  const timeout=setTimeout(()=>controller.abort(),action==='connect'?310000:['audit','compare','preview-start','preview-next'].includes(action)?120000:30000);
   try{
    const transport=module.createOAuthClient({getAccessToken,current:valid,signal:controller.signal});
    if(action==='stop'){
     const confirmation=stopCheck.checked;stopCheck.checked=false;evidence.replaceChildren();connected=false;connectionState=null;
     await transport.stop(confirmation);const r=await transport.status();if(!valid()||!['stopped','revoke_pending'].includes(r.state))throw Error('unverified');
     connectionState=r.state;status.textContent=r.state==='stopped'?'تم إيقاف استخدام الربط داخل النظام؛ لم يُلغَ تفويض Google.':'استخدام الربط متوقف؛ إلغاء التفويض معلق ولم يتأكد اكتماله.';
+   }else if(previewActive){
+    if(action==='preview-start')clearPreview();
+    const selected=target.value;
+    evidence.replaceChildren();status.textContent='جرد مرحلي لبصمات الصور؛ قراءة فقط.';
+    for(let i=0;i<4;i++){
+     if(!valid()||target.value!==selected)throw Object.assign(Error('session'),{code:'SESSION_CHANGED'});
+     const input=previewState?{target:selected,action:'advance',scanId:previewState.scanId,revision:previewState.revision}:{target:selected,action:'start'};
+     const result=await transport.menuCopyPreview(input);
+     if(!valid()||target.value!==selected)throw Object.assign(Error('session'),{code:'SESSION_CHANGED'});
+     previewState=result;evidence.replaceChildren();
+     evidence.append(create('p','','صور القاهرة: '+result.sourcePhotos+'؛ صور الفرع المستهدف: '+result.targetPhotos+'؛ صور مفحوصة: '+result.checkedPhotos));
+     if(result.phase==='complete'){
+      const states={different:'توجد فروق',unchanged:'لا فروق وفق الجرد',blocked_media:'توجد صور تحتاج مراجعة'};
+      evidence.append(create('p','',states[result.result]+'؛ مفقودة: '+result.missingPhotos+'؛ ملتبسة: '+result.ambiguousPhotos+'؛ مطابقة: '+result.matchedPhotos));
+      evidence.append(create('p','ff360-muted','نتيجة تشخيصية مؤقتة وليست اعتمادًا للكتابة أو دليلًا على استمرار التطابق بعد الجرد.'));
+      status.textContent='اكتمل جرد الصور للمعاينة فقط؛ لم تُعدّل أي قائمة.';break;
+     }
+     status.textContent='جرد جزئي؛ تابع الجرد لاستكمال الفحص.';
+    }
    }else if(['audit','compare'].includes(action)){
     evidence.replaceChildren();status.textContent='قراءة القوائم الحالية من Google؛ لا تعديل.';
     const r=await transport.menuAudit(action==='compare');if(!valid())throw Error('session');
@@ -5064,12 +5090,12 @@ function appendGoogleOAuth(body){
     if(server===false){const d=await transport.readiness();if(!valid())throw Error('session');ready=d.ready;const stages={ready:'تهيئة الخادم سليمة',vault_key_format:'إعداد مفتاح الخزنة غير صالح',runtime_crypto:'تعذر تهيئة التشفير',owner_format:'إعداد هوية المالك غير صالح',client_id_format:'إعداد عميل Google غير صالح',client_secret_format:'إعداد سر العميل غير صالح',auth_key_format:'إعداد مصادقة النظام غير صالح',runtime_initialization:'تعذر تهيئة الخدمة'};status.textContent='الخادم يستجيب؛ بوابة الاتصال الخارجي مغلقة. '+stages[d.stage]+'؛ لا يعني ذلك تهيئة مخزن الربط أو المصادقة الفعلية.';}
     else{const r=await transport.status();if(!valid())throw Error('session');connectionState=r.state;connected=r.state==='connected';const labels={connected:'متصل',disconnected:'غير متصل',stopped:'متوقف',reauthorize:'يتطلب تفويضًا جديدًا',revoke_pending:'إلغاء معلق'};status.textContent='حالة المصادقة: '+labels[r.state]+'؛ صلاحيات ملفات الفروع لم تُختبر بعد.';}
    }
-  }catch(e){if(current()){server=null;connected=false;connectionState=null;ready=false;check.checked=false;stopCheck.checked=false;evidence.replaceChildren();const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',REAUTHORIZATION_REQUIRED:'انتهى التفويض أو أُلغي؛ يلزم تفويض جديد من المالك.',REFRESH_FAILED:'تعذر تجديد رمز الوصول؛ لم تُقرأ القوائم.',INVALID_TOKEN_RESPONSE:'استجابة تجديد المصادقة غير مطابقة؛ لم تُقرأ القوائم.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.',MENU_PROVIDER_DENIED:'رفضت Google قراءة القائمة.',MENU_PROVIDER_UNAVAILABLE:'تعذر الوصول إلى Google.',MENU_RESPONSE_INVALID:'استجابة قائمة الطعام غير مطابقة.',MENU_RESOURCE_MISMATCH:'تعذر تأكيد هوية الملف التجاري.',MENU_INELIGIBLE:'أحد الملفات غير مؤهل لقائمة الطعام.',INVALID_REQUEST:'هذا الطلب غير متاح في إصدار الخادم الحالي.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة',audit:'قراءة القوائم',compare:'مقارنة القوائم',stop:'إيقاف الربط'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
-  finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller)active=null;controls();}
+  }catch(e){clearPreview();if(current()){server=null;connected=false;connectionState=null;ready=false;check.checked=false;stopCheck.checked=false;evidence.replaceChildren();const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',REAUTHORIZATION_REQUIRED:'انتهى التفويض أو أُلغي؛ يلزم تفويض جديد من المالك.',REFRESH_FAILED:'تعذر تجديد رمز الوصول؛ لم تُقرأ القوائم.',INVALID_TOKEN_RESPONSE:'استجابة تجديد المصادقة غير مطابقة؛ لم تُقرأ القوائم.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.',MENU_PROVIDER_DENIED:'رفضت Google قراءة القائمة.',MENU_PROVIDER_UNAVAILABLE:'تعذر الوصول إلى Google.',MENU_RESPONSE_INVALID:'استجابة قائمة الطعام غير مطابقة.',MENU_RESOURCE_MISMATCH:'تعذر تأكيد هوية الملف التجاري.',MENU_INELIGIBLE:'أحد الملفات غير مؤهل لقائمة الطعام.',INVALID_REQUEST:'هذا الطلب غير متاح في إصدار الخادم الحالي.',NOT_FOUND:'مسار الجرد غير منشور في الخادم الحالي.',MENU_PREVIEW_STALE:'انتهت أو تغيرت نقطة الجرد؛ ابدأ جردًا جديدًا.',MENU_PLAN_CHANGED:'تغيرت بيانات المصدر أو الوجهة أثناء الجرد.',MENU_MEDIA_INVENTORY_INCOMPLETE:'تعذر إكمال جرد الصور ضمن الحدود.',MENU_REQUEST_BUDGET:'بلغ الطلب الحد المسموح للاتصالات الخارجية.',MENU_WRITE_DENIED:'رفضت الخدمة صلاحية الجرد.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة',audit:'قراءة القوائم',compare:'مقارنة القوائم','preview-start':'جرد الصور','preview-next':'متابعة الجرد',stop:'إيقاف الربط'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
+  finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller){active=null;previewActive=false;}controls();}
  }
- panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),create('p','ff360-muted','إصدار واجهة الربط F1.5'),status,inspect,label,prepare,connect,audit,compare,stopLabel,stop,evidence);body.append(panel);
+ panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),create('p','ff360-muted','إصدار واجهة الربط F1.6'),status,inspect,label,prepare,connect,audit,compare,target,previewStart,previewNext,previewCancel,stopLabel,stop,evidence);body.append(panel);
  panel.ff360OAuthReset=reset;controls();
- void import('./scripts/ff360-google-oauth.mjs?v=42bb49e1').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
+ void import('./scripts/ff360-google-oauth.mjs?v=82e89352').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
 }
 function appendOfferReference(body){
  const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
