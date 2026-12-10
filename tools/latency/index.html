@@ -6,14 +6,15 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.freshfriesz.com https://dmduuidfvqpvmcwgoffi.supabase.co https://bnlwciukxfpsmdbjhclr.supabase.co https://dynamodb.ap-south-1.amazonaws.com https://dynamodb.eu-central-1.amazonaws.com https://dynamodb.ap-southeast-1.amazonaws.com https://dynamodb.ap-southeast-2.amazonaws.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <title>قياس زمن الاستجابة — Fresh Fries 360</title>
+  <title>قياس زمن الوصول — Fresh Fries 360</title>
   <link rel="stylesheet" href="./latency.css">
 </head>
 <body>
   <main>
     <header>
-      <h1>قياس زمن الاستجابة من شبكة الفرع</h1>
-      <p class="lead">تقيس الصفحة زمن الذهاب والعودة من هذا الجهاز إلى خوادم النظام وإلى مناطق استضافة مرجعية. لا ترسل الصفحة أي بيانات إلى النظام، ولا تقرأ حسابك، وتحفظ النتائج في هذا المتصفح فقط.</p>
+      <h1>قياس زمن الوصول من شبكة الفرع</h1>
+      <p class="lead">تقيس الصفحة الزمن حتى يتلقى المتصفح ردًا من خوادم النظام ومن مناطق استضافة مرجعية. لا ترسل الصفحة أي بيانات إلى النظام، ولا تقرأ حسابك، وتحفظ النتائج في هذا المتصفح فقط.</p>
+      <p class="note"><strong>ما الذي يقيسه:</strong> زمن الوصول من هذا الجهاز إلى الخادم بطلب مبهم. لا يثبت نجاح الطلب ولا صحة قاعدة البيانات أو المصادقة، ولا يقيس فقد الحزم؛ «تعذر الوصول» يعني فشل الطلب أو تجاوزه المهلة. ولا يُعد قبولًا ميدانيًا حتى يُكرر في الفروع الثلاثة في فترتي الذروة.</p>
     </header>
 
     <form id="setup" class="card" autocomplete="off">
@@ -44,11 +45,12 @@
           <option value="late">آخر الليل</option>
         </select>
       </label>
-      <p class="hint">لكل هدف: طلبان للتهيئة لا يُحسبان، ثم 30 طلبًا متتاليًا. الطلب الذي يتجاوز 5 ثوانٍ يُحسب فاقدًا. تستغرق التجربة عادة بين دقيقة وثلاث دقائق؛ أبقِ الصفحة مفتوحة.</p>
+      <p class="hint">لكل هدف: طلبان للتهيئة لا يُحسبان، ثم 30 طلبًا متتاليًا. الطلب الذي يفشل أو يتجاوز 5 ثوانٍ يُحسب «تعذر الوصول». تُثبَّت اختيارات الفرع والشبكة والفترة طوال القياس. تستغرق التجربة عادة بين دقيقة وثلاث دقائق؛ أبقِ الصفحة مفتوحة.</p>
       <div class="actions">
         <button type="submit" id="start">ابدأ القياس</button>
         <button type="button" id="stop" disabled>إيقاف</button>
       </div>
+      <p id="context" class="hint"></p>
       <p id="status" role="status" aria-live="polite"></p>
     </form>
 
@@ -57,7 +59,7 @@
       <div class="table-wrap">
         <table id="results">
           <thead>
-            <tr><th>الهدف</th><th>الوسيط (ملي ثانية)</th><th>P95</th><th>التذبذب</th><th>الفاقد</th><th>التقدم</th></tr>
+            <tr><th>الهدف</th><th>زمن الوصول — الوسيط (ملي ثانية)</th><th>P95</th><th>التذبذب</th><th>تعذر الوصول</th><th>التقدم</th></tr>
           </thead>
           <tbody></tbody>
         </table>

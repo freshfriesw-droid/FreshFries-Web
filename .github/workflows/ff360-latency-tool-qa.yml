@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - name: Statistics and target list tests (no network)
-        run: node --test tools/latency/stats.test.mjs
+        run: node --test tools/latency/stats.test.mjs tools/latency/history.test.mjs
       - name: Page loads only local scripts and the listed endpoints
         run: |
           set -euo pipefail

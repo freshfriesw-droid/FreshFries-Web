@@ -7,5 +7,5 @@ Read `docs/governance/FF360-EXECUTION-PROTOCOL.md` at the start of every session
 - Branches start with `claude/`. One GitHub Issue per package with a single owner. Check open PRs and avoid files they touch.
 - Shared GitHub identity: record reviews as PR comments with reviewer, commit SHA and PASS/FAIL/BLOCKED. Never bypass a required check or branch protection.
 - Owner approval is required for spending, upgrades, destructive migrations, new or wider access, policy/price/spec changes, real balances, activating financial or stock posting, launch, and enforcing MFA.
-- Do not record execution in the Knowledge Hub (decisions 163 and 166).
-- Checks: `node --test tools/latency/stats.test.mjs`; the secrets scan uses `.gitleaks.toml`.
+- Do not record execution in the Knowledge Hub (decisions 163 and 166). Ownership follows decision 170; automated database backup is cancelled by decision 171.
+- Checks: `node --test tools/latency/*.test.mjs`; the secrets scan uses `.gitleaks.toml` (gitleaks 8.30.0) and `tools/secrets-scan/negative-control.sh`.

@@ -23,12 +23,12 @@ test('jitter is the mean absolute successive difference', () => {
   assert.equal(jitter([50]), null);
 });
 
-test('summarize counts nulls and invalid values as loss', () => {
+test('summarize counts nulls and invalid values as failures', () => {
   const s = summarize([100, null, 120, Number.NaN, 110, -1]);
   assert.equal(s.sent, 6);
   assert.equal(s.ok, 3);
   assert.equal(s.lost, 3);
-  assert.equal(s.lossPct, 50);
+  assert.equal(s.failPct, 50);
   assert.equal(s.median, 110);
   assert.equal(s.min, 100);
   assert.equal(s.max, 120);
@@ -37,13 +37,13 @@ test('summarize counts nulls and invalid values as loss', () => {
 
 test('summarize of all-lost run has null statistics', () => {
   const s = summarize([null, null]);
-  assert.equal(s.lossPct, 100);
+  assert.equal(s.failPct, 100);
   assert.equal(s.median, null);
   assert.equal(s.p95, null);
   assert.equal(s.jitter, null);
 });
 
-test('measureTarget drops warm-ups, times requests and treats failures and timeouts as loss', async () => {
+test('measureTarget drops warm-ups, times requests and treats failures and timeouts as unreachable', async () => {
   let clock = 0;
   const durations = [999, 999, 40, 60, 'fail', 6000, 50];
   let call = 0;

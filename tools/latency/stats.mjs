@@ -1,5 +1,7 @@
 // FF360 latency statistics. Pure functions, no I/O, so they run in the browser and under node --test.
-// A sample is a round-trip time in milliseconds, or null when the request failed or timed out.
+// A sample is the time until the browser settles an opaque (no-cors) request, in milliseconds,
+// or null when the request failed or timed out. It shows reachability and response timing from
+// the device, not HTTP success, packet loss or database health.
 
 export function successful(samples) {
   return samples.filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
@@ -39,7 +41,7 @@ export function summarize(samples) {
     sent,
     ok: ok.length,
     lost,
-    lossPct: sent ? round1((lost / sent) * 100) : null,
+    failPct: sent ? round1((lost / sent) * 100) : null,
     min: ok.length ? round1(Math.min(...ok)) : null,
     median: round1(median(ok)),
     p95: round1(percentile(ok, 95)),

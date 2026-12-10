@@ -18,3 +18,4 @@ th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: sta
 td.group { font-weight: 700; padding-top: 14px; }
 .bad { color: var(--accent); font-weight: 700; }
 #history li { margin-bottom: 6px; }
+.note { border-inline-start: 4px solid var(--accent); padding: 6px 10px; font-size: .92rem; }
