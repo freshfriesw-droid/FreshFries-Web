@@ -296,6 +296,24 @@ with sync_playwright() as pw:
  page.locator('#ff76CSV').click()
  page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''",timeout=20000)
  assert page.locator('#ff76Download').is_disabled() and page.locator('#ff76Excel').is_disabled()
+ # A refreshed report has its own auxiliary control state, including same-user resets.
+ page.evaluate("""()=>{
+   window.a10Revoked=false;const previous=rpc;window.auxPending=[];
+   rpc=async(name,args)=>['ff_a10_report_grants','ff_report_preset_list'].includes(name)?new Promise(resolve=>auxPending.push({name,resolve})):previous(name,args);
+   window.auxOriginal=previous;
+   window.dispatchEvent(new Event('ff-luxe-session-reset'));window.ff76OpenReports();
+ }""")
+ page.wait_for_function("auxPending.length===2")
+ assert page.locator('#ffA10GrantSave').is_disabled() and page.locator('#ff76SavePreset').is_disabled() and page.locator('#ff76UsePreset').is_disabled()
+ assert page.locator('#ffA10GrantUser option').count()==1 and page.locator('#ff76PresetList option').count()==1
+ assert page.locator('#ff76PresetName').input_value()==''
+ page.evaluate("""()=>{window.dispatchEvent(new Event('ff-luxe-session-reset'));rpc=auxOriginal;window.ff76OpenReports()}""")
+ page.locator('#ff76Body [data-report-section=finance]').wait_for()
+ page.wait_for_function("!document.getElementById('ffA10GrantSave').disabled&&!document.getElementById('ff76SavePreset').disabled")
+ page.evaluate("""()=>{for(const entry of auxPending)entry.resolve(entry.name==='ff_a10_report_grants'?{accounts:[{id:'obsolete',name:'obsolete fixture'}],grants:[]}:[{title:'obsolete fixture',sections:['items'],trend:'daily'}])}""")
+ page.wait_for_timeout(100)
+ assert page.locator('#ffA10GrantUser option[value=obsolete]').count()==0 and page.locator('#ff76PresetList option[value="obsolete fixture"]').count()==0
+ print('PASS F11 current report auxiliary controls, same-account reset and obsolete replies',flush=True)
  page.evaluate("()=>{window.a10Revoked=false;data.role='supervisor';user={id:'qa-supervisor'};window.dispatchEvent(new Event('ff-luxe-session-reset'));window.ff76OpenReports()}")
  page.locator('#ff76Body [data-report-section=items]').wait_for()
  assert page.locator('#ff76Body [data-report-section=finance]').count()==0 and page.locator('#ffA10Grants').is_hidden()
