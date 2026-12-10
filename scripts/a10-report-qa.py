@@ -308,7 +308,8 @@ with sync_playwright() as pw:
  assert page.locator('#ffA10GrantUser option').count()==1 and page.locator('#ff76PresetList option').count()==1
  assert page.locator('#ff76PresetName').input_value()==''
  page.evaluate("""()=>{window.dispatchEvent(new Event('ff-luxe-session-reset'));rpc=auxOriginal;window.ff76OpenReports()}""")
- page.locator('#ff76Body [data-report-section=finance]').wait_for()
+ page.locator('#ff76Body [data-report-section=finance]').wait_for(state='attached')
+ # Lifecycle assertion only; the earlier real navigation checks retain visibility coverage.
  page.wait_for_function("!document.getElementById('ffA10GrantSave').disabled&&!document.getElementById('ff76SavePreset').disabled")
  page.evaluate("""()=>{for(const entry of auxPending)entry.resolve(entry.name==='ff_a10_report_grants'?{accounts:[{id:'obsolete',name:'obsolete fixture'}],grants:[]}:[{title:'obsolete fixture',sections:['items'],trend:'daily'}])}""")
  page.wait_for_timeout(100)
