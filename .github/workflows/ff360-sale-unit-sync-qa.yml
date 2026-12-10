@@ -13,6 +13,8 @@ on:
       - 'supabase/tests/ff360-reservation-worklist-*.sql'
       - 'supabase/ff360-f6-reservation-transition-integrity.sql'
       - 'supabase/tests/ff360-reservation-transition-*.sql'
+      - 'supabase/ff360-f6-late-addition-integrity.sql'
+      - 'supabase/tests/ff360-late-addition-integrity-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -28,6 +30,8 @@ on:
       - 'supabase/tests/ff360-reservation-worklist-*.sql'
       - 'supabase/ff360-f6-reservation-transition-integrity.sql'
       - 'supabase/tests/ff360-reservation-transition-*.sql'
+      - 'supabase/ff360-f6-late-addition-integrity.sql'
+      - 'supabase/tests/ff360-late-addition-integrity-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -93,3 +97,10 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-reservation-transition-integrity.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-reservation-transition-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff49_reservations')" = 0
+
+      - name: F6 late addition actual lifecycle guard and rollback fixture
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-late-addition-integrity-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-late-addition-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-late-addition-integrity-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff38_order_additions')" = 0
