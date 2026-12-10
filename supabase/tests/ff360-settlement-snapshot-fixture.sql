@@ -1,7 +1,7 @@
 -- Reuse existing isolated reports schema; add the exact settlement contract fields only.
 DO $$ BEGIN IF current_database()<>'ff360_atomic_qa' THEN RAISE EXCEPTION 'disposable database only'; END IF; END $$;
 ALTER TABLE public.ff42_driver_settlements ADD COLUMN id uuid DEFAULT gen_random_uuid() PRIMARY KEY,ADD COLUMN driver_id uuid,ADD COLUMN delivered_orders integer,ADD COLUMN delivered_order_value numeric,ADD COLUMN delivered_delivery_fees numeric,ADD COLUMN invoiced_additions numeric,ADD COLUMN notes text,ADD COLUMN created_by uuid,ADD COLUMN updated_by uuid,ADD COLUMN updated_at timestamptz DEFAULT now(),ADD COLUMN closed_by uuid,ADD COLUMN closed_at timestamptz;
-ALTER TABLE public.ff42_driver_settlements ALTER COLUMN status SET DEFAULT 'open';
+ALTER TABLE public.ff42_driver_settlements ALTER COLUMN status SET DEFAULT 'draft', ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE public.ff42_driver_settlements ADD UNIQUE(settlement_date,branch_id,driver_id);
 CREATE TABLE public.ff42_settlement_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,settlement_id uuid,actor_id uuid,action text,before_data jsonb,after_data jsonb,note text,created_at timestamptz DEFAULT now());
 CREATE OR REPLACE FUNCTION public.ff42_settlement_close(p_settlement uuid, p_note text DEFAULT ''::text)
