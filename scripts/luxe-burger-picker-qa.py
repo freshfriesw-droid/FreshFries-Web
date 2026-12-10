@@ -131,7 +131,7 @@ try:
                 source = (root / "index.html").read_text(encoding="utf-8")
                 unified = (root / "scripts/luxe-unified-order-inputs-20261123.js").read_text(encoding="utf-8")
                 parser = source[source.index("const ff49NormalizeInput="):source.index("// Prevent older create callback")]
-                editor = unified[unified.index("function itemRows("):unified.index("window.ffLuxeOrderText=")]
+                editor = unified[unified.index("function previewScope("):unified.index("window.ffLuxeOrderText=")]
                 cart_source = source[source.index(" function change(item,by,line=null){"):source.index(" function fillFromParsed(parsed){")]
                 fixture = """
                 (() => {
