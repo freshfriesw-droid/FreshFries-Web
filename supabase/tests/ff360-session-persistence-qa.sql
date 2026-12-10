@@ -1,6 +1,6 @@
 -- Tests exercise the exact candidate functions and the existing session validity function in a disposable database.
 BEGIN;
-CREATE FUNCTION ff_private.qa_corrupt_route() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('qa.corrupt_route',true)='yes' THEN NEW.active:=NOT NEW.active;END IF;RETURN NEW;END $$;
+CREATE FUNCTION ff_private.qa_corrupt_route() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('qa.corrupt_route',true)='yes' THEN NEW.active:=true;END IF;RETURN NEW;END $$;
 CREATE TRIGGER qa_corrupt_route BEFORE INSERT OR UPDATE ON public.ff52_priority_routes FOR EACH ROW EXECUTE FUNCTION ff_private.qa_corrupt_route();
 CREATE FUNCTION ff_private.qa_corrupt_rating() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('qa.corrupt_rating',true)='yes' THEN NEW.stars:=1;END IF;RETURN NEW;END $$;
 CREATE TRIGGER qa_corrupt_rating BEFORE INSERT ON public.ff51_driver_ratings FOR EACH ROW EXECUTE FUNCTION ff_private.qa_corrupt_rating();
