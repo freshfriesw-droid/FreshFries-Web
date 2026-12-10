@@ -1,8 +1,10 @@
 """F12: cross-file training kit consistency, offline only (not field acceptance)."""
 from pathlib import Path
 from collections import Counter
+import argparse
 import copy
 import csv
+from datetime import datetime, timedelta
 import hashlib
 import io
 import json
@@ -59,11 +61,122 @@ def verify(j, rows, md):
     assert j["catalog_digest"] in md and f'{j["active"]} تعريفًا نشطًا' in md
     assert "القرار 171" in md
 
+def verify_evidence(j, rows):
+    """Local worksheet shape only. Never certifies observations or writes results."""
+    if not rows or rows[0] != HEADER:
+        raise ValueError("invalid worksheet header")
+    catalog = {r["key"]: r for r in j["cases"]}
+    counts = Counter()
+    covered = set()
+    seen = set()
+    for index, row in enumerate(rows[1:], 2):
+        def reject(reason):
+            # Deliberately report row number and fixed reason only, not cell values.
+            raise ValueError(f"row {index}: {reason}")
+        if len(row) != len(HEADER):
+            reject("invalid column count")
+        item = catalog.get(row[0])
+        if item is None or row[:6] != [item["key"], str(item["sort_order"]), item["category"],
+                                      item["title"], item["priority"], item["expected"]]:
+            reject("source definition mismatch")
+        state, revision, branch, role, device, platform, when, observed, evidence, reason = row[6:]
+        if state not in ("not_tested", "passed", "failed", "blocked"):
+            reject("invalid local status")
+        if state == "not_tested":
+            if observed.strip() or evidence.strip() or reason.strip():
+                reject("untested row contains outcome evidence")
+        else:
+            if not re.fullmatch(r"[a-f0-9]{40}", revision):
+                reject("missing or invalid tested commit SHA")
+            if not all(x.strip() for x in (branch, role, device, platform, when)):
+                reject("missing execution scope or time")
+            try:
+                stamp = datetime.fromisoformat(when)
+                if stamp.utcoffset() != timedelta(hours=3) or "T" not in when:
+                    reject("time must be ISO 8601 with Sana'a offset +03:00")
+            except ValueError:
+                reject("time must be ISO 8601 with Sana'a offset +03:00")
+            # Failed observations also need a redacted evidence reference.
+            # A blocked row may have no observed output when the prerequisite is absent.
+            if state in ("passed", "failed") and not (observed.strip() and evidence.strip()):
+                reject("missing observation or redacted evidence reference")
+            if state in ("failed", "blocked") and not reason.strip():
+                reject("missing failure or blocker reason")
+            identity = (row[0], revision, branch.strip(), role.strip(), device.strip(),
+                        platform.strip(), stamp.isoformat())
+            if identity in seen:
+                reject("duplicate recorded observation")
+            seen.add(identity)
+        counts[state] += 1
+        covered.add(row[0])
+    missing = len(catalog.keys() - covered)
+    return {state: counts[state] for state in ("not_tested", "passed", "failed", "blocked")} | {
+        "missing_catalog_keys": missing, "rows": len(rows)-1,
+        "field_acceptance": False, "commercial_launch": False}
+
+def test_evidence_validator(j, rows):
+    initial = verify_evidence(j, rows)
+    assert initial["not_tested"] == j["active"] and initial["missing_catalog_keys"] == 0
+    base = copy.deepcopy(rows)
+    base[1][6:] = ["passed", "a"*40, "synthetic-branch", "synthetic-role", "synthetic-device",
+                   "synthetic-platform", "2026-12-11T10:00:00+03:00", "synthetic observation",
+                   "synthetic redacted reference", ""]
+    valid = verify_evidence(j, base)
+    assert valid["passed"] == 1 and valid["not_tested"] == j["active"]-1
+    assert valid["field_acceptance"] is False and valid["commercial_launch"] is False
+    blocked = copy.deepcopy(base)
+    blocked[1][6] = "blocked"
+    blocked[1][13:16] = ["", "", "synthetic missing prerequisite"]
+    assert verify_evidence(j, blocked)["blocked"] == 1
+    failed = copy.deepcopy(base)
+    failed[1][6] = "failed"
+    failed[1][15] = "synthetic failure"
+    assert verify_evidence(j, failed)["failed"] == 1
+    repeated = copy.deepcopy(base)
+    second = base[1].copy()
+    second[10] = "synthetic-other-device"
+    repeated.append(second)
+    assert verify_evidence(j, repeated)["passed"] == 2
+    assert verify_evidence(j, base[:-1])["missing_catalog_keys"] == 1
+    def deny(label, data):
+        try:
+            verify_evidence(j, data)
+        except ValueError:
+            return
+        raise AssertionError("evidence negative control accepted: " + label)
+    for column, value in [(0,"unknown"), (5,"altered"), (6,"approved"), (7,"short"),
+                          (8,""), (12,"2026-12-11T07:00:00Z"), (13,""), (14,"")]:
+        x = copy.deepcopy(base); x[1][column] = value
+        deny("invalid column "+str(column), x)
+    x = copy.deepcopy(failed); x[1][15] = ""; deny("missing failure reason", x)
+    x = copy.deepcopy(blocked); x[1][15] = ""; deny("missing blocker reason", x)
+    x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
+    deny("duplicate exact observation", base + [base[1].copy()])
+    deny("header mismatch", [HEADER[:-1]] + base[1:])
+    print("PASS F12 local worksheet validator: source, scope, evidence, duplicates, and no acceptance claim",flush=True)
+
 def main():
     j = json.loads((DOC / (PREFIX + "catalog-20261206.json")).read_text(encoding="utf-8"))
     rows = list(csv.reader(io.StringIO((DOC / (PREFIX + "kit-20261206.csv")).read_text(encoding="utf-8-sig"), newline="")))
     md = (DOC / (PREFIX + "kit-20261206.md")).read_text(encoding="utf-8")
     verify(j, rows, md)
+    parser = argparse.ArgumentParser(description="Validate the unfilled training kit or inspect a local evidence CSV without storing results.")
+    parser.add_argument("--evidence", type=Path, help="Local worksheet file; never commit or upload actual evidence.")
+    args = parser.parse_args()
+    if args.evidence is not None:
+        try:
+            with args.evidence.open(encoding="utf-8-sig", newline="") as stream:
+                local = list(csv.reader(stream, strict=True))
+            report = verify_evidence(j, local)
+        except (OSError, UnicodeError, csv.Error):
+            parser.exit(1, "Invalid or unreadable local worksheet.\n")
+        except ValueError as error:
+            parser.exit(1, str(error)+"\n")
+        print(json.dumps(report, ensure_ascii=False))
+        if report["missing_catalog_keys"]:
+            parser.exit(1, "Worksheet does not cover every catalog key.\n")
+        return
+    test_evidence_validator(j, rows)
     def reject(label, mutate):
         a,b,c = copy.deepcopy(j), copy.deepcopy(rows), md
         a,b,c = mutate(a,b,c)
