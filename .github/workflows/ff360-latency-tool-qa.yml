@@ -1,0 +1,37 @@
+name: FF360 latency tool QA
+on:
+  pull_request:
+    paths:
+      - 'tools/latency/**'
+      - '.github/workflows/ff360-latency-tool-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/latency/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Statistics and target list tests (no network)
+        run: node --test tools/latency/stats.test.mjs tools/latency/history.test.mjs
+      - name: Page loads only local scripts and the listed endpoints
+        run: |
+          set -euo pipefail
+          html=tools/latency/index.html
+          grep -q "script-src 'self'" "$html"
+          if grep -Eq '<script[^>]*src="https?:' "$html"; then echo "External script found" >&2; exit 1; fi
+          for host in $(grep -oE 'https://[a-z0-9.-]+' tools/latency/targets.mjs | sort -u); do
+            grep -q "$host" "$html" || { echo "CSP connect-src misses $host" >&2; exit 1; }
+          done
