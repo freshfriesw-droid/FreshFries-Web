@@ -121,6 +121,32 @@ def main():
   page.wait_for_function("!document.getElementById('ffUnifiedMenuDialog').open")
   assert page.evaluate('ff49Catalog.length')==0
   print("PASS F6 stale menu tile, cross-order undo, branch change and delayed catalog denial",flush=True)
+  # Opening the same area twice has distinct leases even when scope matches.
+  page.evaluate("""() => {
+   window.menuReplies=[];window.rpc=()=>new Promise(r=>menuReplies.push(r));
+  }""")
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  page.wait_for_function('menuReplies.length===1')
+  area('ffUnifiedMenuClose').click()
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  page.wait_for_function('menuReplies.length===2')
+  page.evaluate("menuReplies[1]([{id:'fixture',name:'fixture',price:1,active:true}])")
+  area('fixtureMenuTile').wait_for()
+  page.evaluate("menuReplies[0]([{id:'obsolete',name:'obsolete',price:1,active:true}])")
+  page.wait_for_timeout(100)
+  assert area('ffUnifiedMenuDialog').is_visible() and area('fixtureMenuTile').inner_text()=='fixture'
+  assert 'تعذر' not in area('ffUnifiedMenuStatus').inner_text()
+  page.evaluate("window.oldMenuTile=document.getElementById('fixtureMenuTile')")
+  area('ffUnifiedMenuClose').click()
+  area(change).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  page.wait_for_function('menuReplies.length===3')
+  page.evaluate("menuReplies[2]([{id:'fixture',name:'fixture',price:1,active:true}])")
+  area('fixtureMenuTile').wait_for()
+  before=area(change).input_value()
+  page.evaluate('oldMenuTile.click()')
+  assert area(change).input_value()==before and area('ffUnifiedMenuDialog').is_visible()
+  area('ffUnifiedMenuClose').click()
+  print("PASS F6 same-context reopen, obsolete response and stale detached control",flush=True)
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)
 if __name__=="__main__":main()
