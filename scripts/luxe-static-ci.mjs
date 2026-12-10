@@ -426,7 +426,7 @@ assert.match(get('scripts/luxe-unified-order-inputs-20261123.js').toString('utf8
 
 // A02: real parser + shared picker quantity logic, with no database mutations.
 const unifiedSource=get('scripts/luxe-unified-order-inputs-20261123.js').toString('utf8');
-const pickerSource=unifiedSource.slice(unifiedSource.indexOf('function itemRows('),unifiedSource.indexOf('window.ffLuxeOrderText='));
+const pickerSource=unifiedSource.slice(unifiedSource.indexOf('function previewScope('),unifiedSource.indexOf('window.ffLuxeOrderText='));
 const a02Picker=vm.runInNewContext(parserSource+'\n'+pickerSource+'\n({itemRows,appendText,undo,canUndo,clearUndo})',{
  ff49Catalog:menuNames.map((name,id)=>({id:id+1,name,price:1000})),
  Event:class {constructor(type){this.type=type}}
