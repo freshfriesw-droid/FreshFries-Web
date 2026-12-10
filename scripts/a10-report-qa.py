@@ -114,7 +114,7 @@ with sync_playwright() as pw:
  branch_rows:[{branch_name:'القاهرة',orders:window.a10SourceDrift==='branch_rows'?4:3,delivered:2,cancelled:1,net:money?4000:undefined}],
  offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
- cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],comparison:{today:{orders:3,delivered:2,net:money?4000:undefined}},
+ cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
  reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
  }
  if(name==='ff_report_preset_list')return window.a10Presets;
@@ -139,6 +139,39 @@ with sync_playwright() as pw:
  assert "جلسة مفتوحة" in page.locator('#ff76Body [data-report-section=attendance]').inner_text()
  assert "خروج مسجل فعليًا" in page.locator('#ff76Body [data-report-section=attendance]').inner_text()
  assert "PRIVATE-QA" in page.locator('#ff76Body').inner_text()
+
+ # Exact renderer: missing, real zero and partial groups must remain distinct.
+ page.evaluate("window.a10MetricEvidence=true")
+ page.locator('#ff76Run').click()
+ page.wait_for_function("document.querySelector('#ff76Body [data-report-section=analytics] .r-bars .r-barcol:last-child span:last-child')?.textContent==='2026-11-25'")
+ chart=page.locator('#ff76Body [data-report-section=analytics] .r-bars')
+ def chart_values(i):
+  return chart.nth(i).locator('.r-barcol').evaluate_all("nodes=>nodes.map(n=>[n.firstElementChild.textContent,n.lastElementChild.textContent,n.querySelector('.r-bar').style.height,n.querySelector('.r-bar').style.visibility])")
+ daily_orders=chart_values(0);daily_net=chart_values(1);hourly=chart_values(2)
+ assert daily_orders[0][0]!='—' and daily_orders[0][2]!='0px'
+ assert daily_orders[1][0]!='—' and daily_orders[1][2:] == ['0px','hidden']
+ assert daily_orders[2][0]=='—' and daily_orders[2][2:] == ['0px','hidden']
+ assert daily_net[0][0]=='—' and daily_net[1][0]!='—' and daily_net[1][2]=='0px'
+ assert hourly[0][0]=='—' and hourly[1][0]!='—' and hourly[1][2]=='0px'
+ comparisons=page.locator('#ff76Body [data-report-section=comparisons] .r-kpi b').all_text_contents()
+ assert comparisons==['لا تتوفر مقارنة']*4,comparisons
+ assert 'بعض المؤشرات غير مكتملة' in page.locator('#ff76Body').inner_text()
+ for mode in ('weekly','monthly'):
+  page.locator('#ff76Trend').select_option(mode)
+  assert len(chart_values(0))==1 and chart_values(0)[0][0]=='—'
+  assert len(chart_values(1))==1 and chart_values(1)[0][0]=='—'
+ page.locator('#ff76Trend').select_option('daily')
+ with page.expect_download(timeout=30000) as metric_csv:page.locator('#ff76CSV').click()
+ metric_csv.value.save_as(out/'metric-evidence.csv')
+ import csv as csv_reader
+ with (out/'metric-evidence.csv').open(encoding='utf-8-sig',newline='') as csv_file:
+  metric_rows=list(csv_reader.reader(csv_file))
+ assert ['—','2026-11-25'] in metric_rows and ['—','2026-11-23'] in metric_rows
+ assert not any('NaN' in cell for row in metric_rows for cell in row)
+ print('PASS F11 daily/weekly/monthly/hourly null vs zero, missing comparisons and CSV evidence',flush=True)
+ page.evaluate("window.a10MetricEvidence=false")
+ page.locator('#ff76Run').click()
+ page.locator('#ff76Body [data-report-section=finance]').wait_for()
  page.locator('#ff76Branch').select_option('b1');page.locator('#ff76Run').click()
  page.locator('#ff76Body [data-report-section=finance]').wait_for()
  for field,val in [('ff76Driver','d1'),('ffA10Staff','s1'),('ffA10Area','منطقة اختبار'),('ffA10Item','صنف اختبار'),('ffA10Status','delivered')]:page.locator('#'+field).select_option(val)

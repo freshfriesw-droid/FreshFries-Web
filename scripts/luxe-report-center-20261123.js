@@ -3,8 +3,14 @@
 'use strict';
 const el = id => document.getElementById(id);
 const safe = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = value => value === null || value === undefined ? '—' : Number(value).toLocaleString('ar-YE',{maximumFractionDigits:2});
-const cash = value => value === null || value === undefined ? '—' : fmt(value)+' ر.ي';
+// A missing/invalid sample is not a measured zero. Accept decimal JSON strings as well as numbers.
+function metricNumber(value){
+ if(typeof value==='string'&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()))value=Number(value);
+ return typeof value==='number'&&Number.isFinite(value)?value:null;
+}
+function sumEvidence(values){if(!values.length)return null;let total=0;for(const value of values){const n=metricNumber(value);if(n===null)return null;total+=n;}return Number.isFinite(total)?total:null;}
+const fmt = value => {const n=metricNumber(value);return n===null?'—':n.toLocaleString('ar-YE',{maximumFractionDigits:2});};
+const cash = value => metricNumber(value)===null?'—':fmt(value)+' ر.ي';
 const stamp = date => date ? new Date(date).toLocaleString('ar-YE',{timeZone:'Asia/Aden',dateStyle:'short',timeStyle:'short'}) : '—';
 const headings = {summary:'الملخص اليومي',finance:'المبالغ المسجلة ورسوم التوصيل',orders:'الطلبات والإلغاءات',branches:'الفروع',drivers:'أداء الموصلين',staff:'موظفو خدمة العملاء',areas:'العملاء والمناطق',items:'الأصناف الأكثر طلباً',ratings:'التقييمات',cases:'الشكاوى والتظلمات',attendance:'الدوام والاستراحات',analytics:'التحليلات المتقدمة',comparisons:'المقارنات',approval:'اعتماد المدير'};
 let result=null,identity='',pdf=null,pdfURL=null,fileName='',pending=false,pdfPromise=null,libPromise=null,previewed=false;
@@ -69,17 +75,21 @@ rows.map(x=>'<tr>'+cols.map(c=>'<td>'+safe(c[1](x)??'—')+'</td>').join('')+'</
 function cards(rows){return '<div class="r-kpis">'+rows.map(x=>'<div class="r-kpi"><small>'+safe(x[0])+'</small><b>'+safe(x[1])+'</b></div>').join('')+'</div>'}
 function renderSection(key,html,content){return '<section class="r-section" data-report-section="'+safe(key)+'"><h3>'+safe(reportHeading(key,content))+'</h3>'+html+'</section>'}
 function weekly(date){const x=new Date(date+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-((x.getUTCDay()+6)%7));return x.toISOString().slice(0,10)}
-function trend(){const groups=new Map();(result.days||[]).forEach(row=>{const name=el('ff76Trend').value==='monthly'?row.work_day.slice(0,7):el('ff76Trend').value==='weekly'?weekly(row.work_day):row.work_day;const x=groups.get(name)||{label:name,orders:0,net:0};x.orders+=Number(row.orders||0);x.net+=Number(row.net||0);groups.set(name,x)});return Array.from(groups.values()).sort((a,b)=>a.label.localeCompare(b.label))}
-function barChart(rows,key){if(!rows.length)return '<p class="r-muted">بيانات الرسم غير متوفرة.</p>';const max=Math.max(1,...rows.map(x=>Number(x[key]||0)));
-return '<div class="r-scroll"><div class="r-bars">'+rows.map(x=>'<div class="r-barcol"><span>'+safe(fmt(x[key]))+'</span><div class="r-bar" style="height:'+Math.max(2,Math.round(105*Number(x[key]||0)/max))+'px"></div><span>'+safe(x.label)+'</span></div>').join('')+'</div></div>'}
-function percentage(a,b){return b==null||Number(b)===0?'لا تتوفر مقارنة':(Number(a)>=Number(b)?'+':'')+fmt((Number(a)-Number(b))/Number(b)*100)+'%'}
-function recommendations(t){const n=[];if(Number(t.cancellation_rate||0)>10)n.push('تحليل أسباب الإلغاء المرتفعة ومعالجة المتكرر منها.');
-if(Number(t.late||0)>0)n.push('مراجعة الطلبات التي تجاوزت 60 دقيقة، خاصة ساعات الذروة.');
-if(Number(t.low_ratings||0)>0)n.push('متابعة التقييمات المنخفضة وتعليقاتها واتخاذ إجراء تصحيحي.');
-if(Number(t.free_delivery||0)>0)n.push('مراجعة حالات التوصيل المجاني مقابل العروض المعتمدة.');
-if(allowed('attendance')&&!(result.attendance||[]).length)n.push('تفعيل توثيق فترات الدوام لمعرفة ساعات العمل الصافية.');
-if(!n.length)n.push('لا تظهر مؤشرات استثنائية في القواعد الحالية؛ واصل المتابعة.');
-return n}
+function trend(){const groups=new Map();(result.days||[]).forEach(row=>{const name=el('ff76Trend').value==='monthly'?row.work_day.slice(0,7):el('ff76Trend').value==='weekly'?weekly(row.work_day):row.work_day;const x=groups.get(name)||{label:name,orders:[],net:[]};x.orders.push(row.orders);x.net.push(row.net);groups.set(name,x)});return Array.from(groups.values(),x=>({label:x.label,orders:sumEvidence(x.orders),net:sumEvidence(x.net)})).sort((a,b)=>a.label.localeCompare(b.label))}
+function barChart(rows,key){if(!rows.length)return '<p class="r-muted">بيانات الرسم غير متوفرة.</p>';const values=rows.map(x=>metricNumber(x[key])),max=Math.max(1,...values.filter(x=>x!==null&&x>0));
+return '<div class="r-scroll"><div class="r-bars">'+rows.map((x,i)=>{const n=values[i],height=n!==null&&n>0?Math.max(2,Math.round(105*n/max)):0;return '<div class="r-barcol"><span>'+safe(fmt(n))+'</span><div class="r-bar" style="height:'+height+'px'+(height===0?';visibility:hidden':'')+'"></div><span>'+safe(x.label)+'</span></div>'}).join('')+'</div></div>'+(values.some(x=>x===null)?'<p class="r-muted">— تعني قيمة غير متاحة أو مجموعة غير مكتملة، وليس صفرًا.</p>':'')+(values.some(x=>x!==null&&x<0)?'<p class="r-muted">القيم السالبة معروضة رقميًا دون عمود موجب.</p>':'')}
+function percentage(a,b){const x=metricNumber(a),y=metricNumber(b);if(x===null||y===null||y===0)return 'لا تتوفر مقارنة';const p=(x-y)/y*100;return Number.isFinite(p)?(p>=0?'+':'')+fmt(p)+'%':'لا تتوفر مقارنة'}
+function recommendations(t){const n=[],rules=[
+ [t.cancellation_rate,10,'تحليل أسباب الإلغاء المرتفعة ومعالجة المتكرر منها.'],
+ [t.late,0,'مراجعة الطلبات التي تجاوزت 60 دقيقة، خاصة ساعات الذروة.'],
+ [t.low_ratings,0,'متابعة التقييمات المنخفضة وتعليقاتها واتخاذ إجراء تصحيحي.'],
+ [t.free_delivery,0,'مراجعة حالات التوصيل المجاني مقابل العروض المعتمدة.']
+ ];let incomplete=false;
+ for(const [raw,limit,message] of rules){const value=metricNumber(raw);if(value===null)incomplete=true;else if(value>limit)n.push(message);}
+ if(allowed('attendance')&&!(result.attendance||[]).length)n.push('تفعيل توثيق فترات الدوام لمعرفة ساعات العمل الصافية.');
+ if(incomplete)n.push('بعض المؤشرات غير مكتملة أو غير متاحة؛ لا يمكن الجزم بعدم وجود استثناءات.');
+ if(!n.length)n.push('لا تظهر مؤشرات استثنائية في القواعد الحالية؛ واصل المتابعة.');
+ return n}
 function compose(keys,content=reportContent){
 if(!result)return '';const section=(key,html)=>renderSection(key,html,content);const r=result,t=r.totals||{},selectedSet=new Set(keys),html=[];
 if(selectedSet.has('summary'))html.push(section('summary',cards([
@@ -103,17 +113,17 @@ if(selectedSet.has('orders'))html.push(section('orders',cards([
  (!r.partial_order_filter&&!r.filters?.driver&&['manager','supervisor','customer_service'].includes(r.role)?'<h4>حجوزات الاستلام المستقلة</h4>'+cards([['الحجوزات',fmt(r.reservation_summary?.total)],['تم الاستلام',fmt(r.reservation_summary?.collected)],['ملغاة',fmt(r.reservation_summary?.cancelled)],['قيد المتابعة',fmt(r.reservation_summary?.pending)]])+'<p class="r-muted">لا تدخل الحجوزات في توزيع الموصلين أو رسوم التوصيل.</p>':'')));
 if(selectedSet.has('branches'))html.push(section('branches',table([['الفرع',x=>x.branch_name],['الكل',x=>fmt(x.orders)],['مسلّمة',x=>fmt(x.delivered)],['ملغاة',x=>fmt(x.cancelled)],...(allowed('finance')?[['قيمة الفواتير المسجلة',x=>cash(x.net)],['متوسط الفاتورة',x=>cash(x.average_order)]]:[])],r.branch_rows)));
 if(selectedSet.has('drivers')){
- const top=(r.drivers||[]).slice().sort((a,b)=>Number(b.delivered)-Number(a.delivered))[0];
+ const top=(r.drivers||[]).filter(d=>metricNumber(d.delivered)>0).sort((a,b)=>Number(b.delivered)-Number(a.delivered))[0];
  // Balanced score is shown ONLY when attendance, internal reviews, and at least 3 completed jobs exist.
  const candidates=(r.drivers||[]).map(d=>({
   ...d,internal:(r.internal_driver_ratings||[]).find(x=>x.driver_id===d.driver_id),
-  hours:(r.attendance||[]).filter(x=>x.driver_id===d.driver_id).reduce((a,x)=>a+Number(x.work_hours||0),0)
- })).filter(d=>d.delivered>=3&&Number(d.internal?.ratings)>=1&&d.hours>0&&d.average_minutes>0);
+  hours:sumEvidence((r.attendance||[]).filter(x=>x.driver_id===d.driver_id).map(x=>x.work_hours))
+ })).filter(d=>metricNumber(d.delivered)>=3&&metricNumber(d.internal?.ratings)>=1&&metricNumber(d.internal?.average_stars)>=1&&metricNumber(d.internal?.average_stars)<=5&&d.hours>0&&metricNumber(d.average_minutes)>0);
  const maxJobs=Math.max(1,...candidates.map(d=>Number(d.delivered)));
  const maxHours=Math.max(1,...candidates.map(d=>d.hours));
  const evaluated=candidates.map(d=>({name:d.driver_name,score:Math.round(100*(.25*Number(d.delivered)/maxJobs+.25*Math.min(1,30/Number(d.average_minutes))+.25*Number(d.internal.average_stars)/5+.25*d.hours/maxHours))})).sort((a,b)=>b.score-a.score);
  const champion=evaluated.length>=2?evaluated[0]:null;
- const fast=(r.drivers||[]).filter(x=>Number(x.delivered)>=2&&x.average_minutes!=null).sort((a,b)=>Number(a.average_minutes)-Number(b.average_minutes))[0];
+ const fast=(r.drivers||[]).filter(x=>metricNumber(x.delivered)>=2&&metricNumber(x.average_minutes)!==null&&metricNumber(x.average_minutes)>=0).sort((a,b)=>Number(a.average_minutes)-Number(b.average_minutes))[0];
  html.push(section('drivers','<p class="r-muted">الأكثر إنجازاً: '+safe(top?.driver_name||'غير متاح')+' | الأسرع بالمتوسط (طلبان على الأقل): '+safe(fast?.driver_name||'بيانات غير كافية')+'. تصنيف الأداء الشامل: '+safe(champion?champion.name+' — '+champion.score+'/100':'لا توجد بيانات كافية للترتيب العادل')+'. طريقة الترتيب عند توفر البيانات لموصلين اثنين على الأقل: 25% إنجاز، 25% سرعة، 25% تقييم داخلي، 25% ساعات عمل، بحد أدنى 3 طلبات وتقييم موثق ودوام.</p>'+
  table([['الموصل',x=>x.driver_name],['المسندة',x=>fmt(x.assigned)],['المنجزة',x=>fmt(x.delivered)],...(allowed('finance')||r.role==='driver'?[['رسوم مستحقة',x=>cash(x.delivery_fees_due)],['قيمة الفواتير المسجلة',x=>cash(x.invoice_value)],['متوسط الفاتورة',x=>cash(x.average_order)]]:[]),['متوسط التوصيل بالدقائق',x=>fmt(x.average_minutes)],...(allowed('ratings')?[['متوسط تقييم الطلب',x=>fmt(x.average_rating)]]:[])],r.drivers)+
 (allowed('ratings')?'<h4>تقييمات الموصلين الداخلية</h4>'+table([['الموصل',x=>x.driver_name],['مرات التقييم',x=>fmt(x.ratings)],['متوسط النجوم',x=>fmt(x.average_stars)],['التقييمات المنخفضة',x=>fmt(x.low_ratings)]],r.internal_driver_ratings):'')+
@@ -135,7 +145,7 @@ if(selectedSet.has('cases'))html.push(section('cases','<h4>الشكاوى الم
 if(selectedSet.has('attendance'))html.push(section('attendance','<p class="r-muted">صافي الحضور = مجموع فترات الحضور في اليوم التشغيلي بعد طرح الاستراحات. أوقات الدخول والخروج المسجلة قد تقع خارج حدود اليوم التشغيلي؛ الساعات المحتسبة مقيدة بتلك الحدود. لا يُفترض خروج لجلسة مفتوحة. البيانات القديمة غير الموثقة لا يمكن استرجاعها.</p>'+
  table([['اليوم',x=>x.report_day],['الموصل',x=>x.driver_name],['فترات الحضور',x=>fmt(x.sessions)],['دخول مسجل فعليًا',x=>stamp(x.actual_first_checkin)],['خروج مسجل فعليًا',x=>x.open_session?'جلسة مفتوحة':stamp(x.actual_last_checkout)],['بداية الوقت المحتسب',x=>stamp(x.first_checkin)],['نهاية الوقت المحتسب',x=>stamp(x.last_checkout)],['صافي الساعات',x=>fmt(x.work_hours)]],r.attendance)));
 if(selectedSet.has('analytics'))html.push(section('analytics','<h4>الطلبات '+safe(el('ff76Trend').selectedOptions[0]?.textContent)+'</h4>'+barChart(trend(),'orders')+(allowed('finance')?'<h4>الفواتير المسلّمة</h4>'+barChart(trend(),'net'):'')+
-'<h4>أوقات الذروة</h4>'+barChart((r.hourly||[]).map(x=>({label:String(x.hour_of_day).padStart(2,'0')+':00',orders:Number(x.orders)})),'orders')+
+'<h4>أوقات الذروة</h4>'+barChart((r.hourly||[]).map(x=>({label:String(x.hour_of_day).padStart(2,'0')+':00',orders:x.orders})),'orders')+
 '<p class="r-muted">نسبة الطلبات «المؤجلة» لا تُحسب دون حالة تأجيل مستقلة موثقة في قاعدة البيانات.</p>'));
 if(selectedSet.has('comparisons')){
  const c=r.comparison||{},today=c.today||{},old=c.yesterday||{},week=c.last_week||{},avgWeek=c.previous_week_average||{};
