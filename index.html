@@ -3509,26 +3509,30 @@ $('ff51RatingsBtn').onclick=()=>{
 $('ff51RatingsRefresh').onclick=ff51LoadRatings;
 $('ff51RatingsClose').onclick=()=>{ff51RatingsSeq++;$('ff51RatingsPanel').classList.add('hidden');$('ff51RatingsList').replaceChildren()};
 $('ff51BreakBtn').onclick=async()=>{
- const b=$('ff51BreakBtn');b.disabled=true;try{const x=await rpc('ff51_driver_set_break',{p_on_break:data?.my_presence!=='paused'});toast(x.state==='paused'?'بدأت الاستراحة؛ لا تعرض عليك طلبات':'انتهت الاستراحة؛ عدت جاهزًا');await reload(true)}catch(e){toast(e.message)}finally{b.disabled=false}
+ const b=$('ff51BreakBtn'),current=ff360OperationalContext();if(!current()||data?.role!=='driver'||b.disabled)return;
+ const release=ff360OperationalLease('driver-break');if(!release)return;const pause=data?.my_presence!=='paused';b.disabled=true;
+ try{const x=await rpc('ff51_driver_set_break',{p_on_break:pause});if(!current())return;ff360RequireOperationalAck(x,{state:pause?'paused':'ready'});toast(pause?'بدأت الاستراحة؛ لا تعرض عليك طلبات':'انتهت الاستراحة؛ عدت جاهزًا');await reload(true)}catch(e){if(current())toast('تعذر تأكيد الاستراحة: '+e.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
 };
 // Cashier can rate at the moment the order is handed over; rating remains optional.
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-cashier][data-stage="handed_over"]');if(!b)return;
- e.stopImmediatePropagation();e.preventDefault();b.disabled=true;
- try{await rpc('ff38_cashier_set_stage',{p_order:b.dataset.cashier,p_stage:'handed_over'});toast('تم تسليم الطلب للموصل');
-  const rating=await window.ffLuxeStarPrompt('تقييم الموصل بعد تسليم الطلب');
-  if(rating){try{await rpc('ff_luxe_rate_driver_cashier',{p_order:b.dataset.cashier,p_stars:rating.stars,p_note:rating.note});toast('تم حفظ تقييم الموصل');}catch(rateError){toast('تم تسليم الطلب بنجاح، لكن تعذر حفظ تقييم الموصل: '+rateError.message);}}
-  await reload(true);
- }catch(err){toast('تعذر الإجراء: '+err.message)}finally{b.disabled=false}
+ e.stopImmediatePropagation();e.preventDefault();const current=ff360OperationalContext(),role=data?.role,orderId=b.dataset.cashier;
+ if(!current()||!['cashier','manager'].includes(role)||!orderId||b.disabled)return;
+ const release=ff360OperationalLease('handover:'+orderId);if(!release)return;b.disabled=true;
+ try{const x=await rpc('ff38_cashier_set_stage',{p_order:orderId,p_stage:'handed_over'});if(!current())return;ff360RequireOperationalAck(x,{stage:'handed_over',order_id:orderId});toast('تم تسليم الطلب للموصل');
+  const rating=await window.ffLuxeStarPrompt('تقييم الموصل بعد تسليم الطلب');if(!current())return;
+  if(rating){try{const y=await rpc('ff_luxe_rate_driver_cashier',{p_order:orderId,p_stars:rating.stars,p_note:rating.note});if(!current())return;ff360RequireOperationalAck(y,{saved:true,role});toast('تم حفظ تقييم الموصل');}catch(rateError){if(current())toast('تم تسليم الطلب بنجاح، لكن تعذر تأكيد حفظ تقييم الموصل: '+rateError.message);}}
+  if(current())await reload(true);
+ }catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
 },true);
 </script>
 <script>
 'use strict';
-let ff52LateOrderId=null,ff52Routes=[];
+let ff52LateOrderId=null,ff52Routes=[],ff52RoutesSeq=0;
 const ff52PrevDraw=draw;
 draw=function(){ff52PrevDraw();$('ff52RoutesBtn').classList.toggle('hidden',data?.role!=='manager')};
 const ff52PrevReset=resetUI;
-resetUI=function(){ff52PrevReset();ff52LateOrderId=null;for(const id of ['ff52RoutesBtn','ff52LatePanel','ff52RoutesPanel'])$(id).classList.add('hidden')};
+resetUI=function(){ff52PrevReset();ff52LateOrderId=null;ff52Routes=[];ff52RoutesSeq++;$('ff52RoutesList').replaceChildren();$('ff52RouteAreas').value='';$('ff52RouteBranch').replaceChildren();$('ff52RouteDriver').replaceChildren();$('ff52RouteStart').value='';$('ff52RouteEnd').value='';$('ff52RouteActive').value='true';$('ff52RouteSave').disabled=false;$('ff51BreakBtn').disabled=false;for(const id of ['ff52RoutesBtn','ff52LatePanel','ff52RoutesPanel'])$(id).classList.add('hidden')};
 $('ff52LateClose').onclick=()=>{$('ff52LatePanel').classList.add('hidden');ff52LateOrderId=null};
 $('ff52LateSave').onclick=async()=>{
  const b=$('ff52LateSave'),current=ff360OperationalContext(),orderId=ff52LateOrderId,raw=$('ff52LateItems').value;
@@ -3553,19 +3557,31 @@ function ff52RouteSelections(){
  if((data?.drivers||[]).some(x=>x.id===oldD&&x.branch_id===b.value))d.value=oldD;
 }
 $('ff52RouteBranch').onchange=ff52RouteSelections;
-async function ff52LoadRoutes(){
- try{ff52Routes=await rpc('ff52_admin_route_list');ff52RouteSelections();
+async function ff52LoadRoutes(expected=null){
+ const current=ff360OperationalContext(),panel=$('ff52RoutesPanel'),seq=++ff52RoutesSeq;
+ const active=()=>current()&&data?.role==='manager'&&!panel.classList.contains('hidden')&&seq===ff52RoutesSeq;
+ if(!active())return false;
+ try{const rows=await rpc('ff52_admin_route_list');if(!active())return false;
+ if(!Array.isArray(rows))throw Error('استجابة قواعد التوجيه غير صالحة');
+ if(expected){const {id,args}=expected,matches=rows.filter(r=>r?.id===id&&r.branch_id===args.p_branch&&r.driver_id===args.p_driver&&r.active===args.p_active&&JSON.stringify(r.area_terms)===JSON.stringify(args.p_terms)&&String(r.start_local).slice(0,5)===args.p_start&&String(r.end_local).slice(0,5)===args.p_end);if(matches.length!==1)throw Error('لم تؤكد القراءة اللاحقة قاعدة التوجيه المطلوبة');}
+ ff52Routes=rows;ff52RouteSelections();
  $('ff52RoutesList').innerHTML=ff52Routes.length?ff52Routes.map(r=>`<div class="item"><b>${esc(r.driver_name)}</b> — ${esc(branchName(r.branch_id))} <span class="tag ${r.active?'ready':'offline'}">${r.active?'مفعّل':'موقوف'}</span><p class="tiny">المناطق: ${esc((r.area_terms||[]).join('، '))} | ${esc(r.start_local)} – ${esc(r.end_local)}</p><button class="outline" data-ff52-route-edit="${esc(r.id)}">تعديل القاعدة</button></div>`).join(''):'<div class="empty">لا توجد قواعد توجيه محفوظة؛ اختر الفرع والموصل واحفظ.</div>';
- }catch(e){toast('تعذر تحميل قواعد التوجيه: '+e.message)}
+ return true;
+ }catch(e){if(active()){ff52Routes=[];$('ff52RoutesList').textContent='تعذر تحميل أو تأكيد قواعد التوجيه: '+e.message;}if(expected)throw e;return false;}
 }
-$('ff52RoutesBtn').onclick=()=>{$('ff52RoutesPanel').classList.remove('hidden');$('ff52RoutesPanel').scrollIntoView({block:'start'});void ff52LoadRoutes()};
-$('ff52RoutesClose').onclick=()=>$('ff52RoutesPanel').classList.add('hidden');
+$('ff52RoutesBtn').onclick=()=>{if(data?.role!=='manager'||!user?.id)return;$('ff52RoutesPanel').classList.remove('hidden');$('ff52RoutesPanel').scrollIntoView({block:'start'});void ff52LoadRoutes()};
+$('ff52RoutesClose').onclick=()=>{ff52RoutesSeq++;ff52Routes=[];$('ff52RoutesList').replaceChildren();$('ff52RoutesPanel').classList.add('hidden')};
 $('ff52RouteSave').onclick=async()=>{
- const b=$('ff52RouteSave');b.disabled=true;try{
-  const terms=$('ff52RouteAreas').value.split(/[,،\n]/).map(x=>x.trim()).filter(Boolean);
-  await rpc('ff52_admin_route_save',{p_branch:$('ff52RouteBranch').value,p_driver:$('ff52RouteDriver').value,p_terms:terms,p_start:$('ff52RouteStart').value,p_end:$('ff52RouteEnd').value,p_active:$('ff52RouteActive').value==='true'});
-  toast('تم تحديث قواعد التوجيه');await ff52LoadRoutes();
- }catch(e){toast('تعذر حفظ التوجيه: '+e.message)}finally{b.disabled=false}
+ const b=$('ff52RouteSave'),current=ff360OperationalContext(),panel=$('ff52RoutesPanel');
+ if(!current()||data?.role!=='manager'||panel.classList.contains('hidden')||b.disabled)return;
+ const terms=$('ff52RouteAreas').value.split(/[,،\n]/).map(x=>x.trim()).filter(Boolean);
+ const args={p_branch:$('ff52RouteBranch').value,p_driver:$('ff52RouteDriver').value,p_terms:terms,p_start:$('ff52RouteStart').value,p_end:$('ff52RouteEnd').value,p_active:$('ff52RouteActive').value==='true'};
+ if(!args.p_branch||!args.p_driver)return toast('حدد الفرع والموصل');
+ const release=ff360OperationalLease('route-save:'+args.p_branch+':'+args.p_driver);if(!release)return;b.disabled=true;
+ try{const x=await rpc('ff52_admin_route_save',args);if(!current())return;
+ if(typeof x?.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.id))throw Error('لم يؤكد الخادم معرف قاعدة التوجيه');
+ ff360RequireOperationalAck(x,{id:x.id,saved:true});if(await ff52LoadRoutes({id:x.id,args})&&current())toast('تم تحديث قواعد التوجيه');
+ }catch(e){if(current()&&!panel.classList.contains('hidden'))toast('تعذر تأكيد حفظ التوجيه: '+e.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
 };
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-ff52-late],[data-ff52-accept],[data-ff52-reject],[data-ff52-invoice],[data-ff52-pickup],[data-ff52-reassign],[data-ff52-route-edit]');
@@ -8718,7 +8734,8 @@ return new Promise(resolve=>{
  dialog.innerHTML='<h2></h2><p>حدد من نجمة إلى خمس نجوم، ويمكنك إضافة تعليق.</p><div class="ff-luxe-stars" role="group" aria-label="عدد نجوم التقييم"></div><textarea maxlength="500" placeholder="ملاحظة أو تعليق (اختياري)"></textarea><div class="actions"><button type="button" class="primary" data-save>حفظ التقييم</button><button type="button" class="outline" data-skip>تخطي</button></div>';
  dialog.querySelector('h2').textContent=title||'تقييم الموصل';
  const stars=dialog.querySelector('.ff-luxe-stars');let picked=0;let closed=false;
- const done=v=>{if(closed)return;closed=true;dialog.close();dialog.remove();resolve(v)};
+ const done=v=>{if(closed)return;closed=true;window.removeEventListener('ff-luxe-session-reset',reset);dialog.close();dialog.remove();resolve(v)};
+ const reset=()=>done(null);window.addEventListener('ff-luxe-session-reset',reset);
  for(let n=1;n<=5;n++){const b=document.createElement('button');b.type='button';b.textContent='★';b.title=n+' نجوم';b.setAttribute('aria-label',n+' نجوم');b.onclick=()=>{picked=n;stars.querySelectorAll('button').forEach((x,i)=>x.setAttribute('aria-pressed',String(i<n)))};stars.append(b)}
  dialog.querySelector('[data-save]').onclick=()=>picked?done({stars:picked,note:dialog.querySelector('textarea').value}):alert('اختر عدد النجوم أولاً');
  dialog.querySelector('[data-skip]').onclick=()=>done(null);

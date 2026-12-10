@@ -204,6 +204,43 @@ with sync_playwright() as pw:
          }finally{host.remove();rpc=original.rpc;toast=original.toast;reload=original.reload;ff49RefreshReservations=original.ff49RefreshReservations;window.confirm=original.confirm;window.prompt=original.prompt;}
         }""")
         assert outcome=={'requests':5,'refreshes':2,'stale':True},outcome
+        # Confirm handover, optional rating, break and route save against actual UI handlers.
+        followup=page.evaluate("""async()=>{
+         const original={rpc,toast,reload,star:window.ffLuxeStarPrompt,role:data.role,branches:data.branches,drivers:data.drivers,presence:data.my_presence};
+         const host=document.createElement('div');document.body.append(host);
+         const messages=[],requests=[];let reply={},pending=null,prompted=0,refreshes=0;
+         const settle=()=>new Promise(r=>setTimeout(r,0));
+         toast=s=>messages.push(String(s));reload=async()=>{refreshes++};
+         const id='00000000-0000-4000-8000-000000000002',driver='00000000-0000-4000-8000-000000000003',branch='00000000-0000-4000-8000-000000000004';
+         const routeRow={id,branch_id:branch,driver_id:driver,driver_name:'fixture',active:true,area_terms:['fixture'],start_local:'09:00:00',end_local:'10:00:00'};
+         rpc=async(name,args)=>{requests.push({name,args});if(pending)return pending;if(name==='ff52_admin_route_list')return structuredClone(reply.rows??[]);return structuredClone(reply[name]??{});};
+         window.ffLuxeStarPrompt=async()=>{prompted++;return {stars:4,note:'fixture'}};
+         const hand=()=>{const b=document.createElement('button');b.dataset.cashier=id;b.dataset.stage='handed_over';host.append(b);return b};
+         try{
+          data.role='cashier';const a=hand(),b=hand();
+          reply={ff38_cashier_set_stage:{stage:'ready',order_id:id}};a.click();await settle();
+          if(prompted||messages.some(s=>s==='تم تسليم الطلب للموصل'))throw Error('contradictory handover acknowledged');
+          messages.length=0;reply={ff38_cashier_set_stage:{stage:'handed_over',order_id:id},ff_luxe_rate_driver_cashier:{saved:true,role:'manager'}};a.click();await settle();
+          if(prompted!==1||messages.some(s=>s==='تم حفظ تقييم الموصل')||!messages.some(s=>s==='تم تسليم الطلب للموصل'))throw Error('rating role not checked');
+          messages.length=0;reply.ff_luxe_rate_driver_cashier={saved:true,role:'cashier'};a.click();await settle();
+          if(!messages.some(s=>s==='تم حفظ تقييم الموصل'))throw Error('valid rating rejected');
+          messages.length=0;let resolve;pending=new Promise(r=>resolve=r);const n=requests.length;a.click();b.click();await settle();if(requests.length!==n+1)throw Error('duplicate handover');
+          ff28Epoch++;resolve({stage:'handed_over',order_id:id});await settle();pending=null;if(messages.length||prompted!==2)throw Error('stale handover exposed');
+          data.role='driver';data.my_presence='ready';const br=$('ff51BreakBtn');br.disabled=false;
+          reply={ff51_driver_set_break:{state:'ready'}};br.click();await settle();if(messages.some(s=>s.includes('بدأت الاستراحة')||s.includes('انتهت الاستراحة')))throw Error('wrong break ack');
+          messages.length=0;reply.ff51_driver_set_break={state:'paused'};br.click();await settle();if(!messages.some(s=>s.includes('بدأت الاستراحة')))throw Error('valid break rejected');
+          data.role='manager';data.branches=[{id:branch,name:'fixture'}];data.drivers=[{id:driver,branch_id:branch,name:'fixture'}];
+          $('ff52RoutesPanel').classList.remove('hidden');ff52RouteSelections();$('ff52RouteAreas').value='fixture';$('ff52RouteStart').value='09:00';$('ff52RouteEnd').value='10:00';$('ff52RouteActive').value='true';
+          const save=$('ff52RouteSave');save.disabled=false;messages.length=0;
+          reply={ff52_admin_route_save:{id,saved:true},rows:[{...routeRow,active:false}]};save.click();await settle();
+          if(messages.some(s=>s==='تم تحديث قواعد التوجيه'))throw Error('wrong route readback accepted');
+          messages.length=0;reply.rows=[routeRow];save.click();await settle();if(!messages.some(s=>s==='تم تحديث قواعد التوجيه'))throw Error('valid route readback rejected');
+          messages.length=0;let routeResolve;pending=new Promise(r=>routeResolve=r);const q=ff52LoadRoutes();ff28Epoch++;routeResolve([routeRow]);await q;pending=null;
+          if(messages.length)throw Error('stale route read exposed');
+          return {handover:true,breakState:true,routeReadback:true};
+         }finally{host.remove();$('ff52RoutesPanel').classList.add('hidden');rpc=original.rpc;toast=original.toast;reload=original.reload;window.ffLuxeStarPrompt=original.star;data.role=original.role;data.branches=original.branches;data.drivers=original.drivers;data.my_presence=original.presence;}
+        }""")
+        assert followup=={'handover':True,'breakState':True,'routeReadback':True},followup
         assert not errors,errors
         print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
         ctx.close()
