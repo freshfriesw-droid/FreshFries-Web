@@ -1,0 +1,36 @@
+name: FF360 offline queue QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ff360-offline-queue.mjs'
+      - 'qa/ff360-offline-queue*'
+      - '.github/workflows/ff360-offline-queue-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ff360-offline-queue.mjs'
+      - 'qa/ff360-offline-queue*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Queue scenarios (synthetic, no network)
+        run: node --test qa/ff360-offline-queue.test.mjs
+      - name: Install browser test driver (system Chrome, no browser download)
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.0
+      - name: Real IndexedDB persistence and two-tab lock in Chrome
+        env:
+          PW_CHANNEL: chrome
+        run: node qa/ff360-offline-queue-browser.cjs
