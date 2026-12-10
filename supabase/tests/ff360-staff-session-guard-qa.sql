@@ -49,6 +49,7 @@ BEGIN
  x:=public.ff_luxe_set_cashier_desk(c,'qa-a');IF x->>'desk' IS DISTINCT FROM 'qa-a' THEN RAISE EXCEPTION 'manager desk assignment failed';END IF;
  x:=public.ff68_admin_staff_set_role(c,'assembly',ARRAY[b]);
  IF x->>'saved' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT FROM public.ff_profiles WHERE user_id=c AND role='assembly') OR NOT EXISTS(SELECT FROM public.ff_v9_assembly_access WHERE user_id=c AND branch_id=b AND enabled) OR EXISTS(SELECT FROM public.ff_luxe_cashier_staff_desks WHERE user_id=c) THEN RAISE EXCEPTION 'assembly conversion failed';END IF;
+ IF NOT EXISTS(SELECT FROM public.ff_audit_log WHERE actor_id=m AND action='a05_cashier_desk_reset' AND entity_id=c::text AND details->>'old_desk'='qa-a' AND details->>'new_role'='assembly') THEN RAISE EXCEPTION 'assembly desk removal audit missing';END IF;
  x:=public.ff62_assembly_set_branch(c,b2,true);
  IF x->>'enabled' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM public.ff_v9_assembly_access WHERE user_id=c AND enabled)<>1 OR NOT EXISTS(SELECT FROM public.ff_v9_assembly_access WHERE user_id=c AND branch_id=b2 AND enabled) OR EXISTS(SELECT FROM public.ff_user_branches WHERE user_id=c AND branch_id=b) THEN RAISE EXCEPTION 'assembly transfer failed';END IF;
  x:=public.ff68_admin_staff_set_role(c,'cashier',ARRAY[b]);
