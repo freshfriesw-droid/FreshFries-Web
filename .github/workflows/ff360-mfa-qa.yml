@@ -36,7 +36,8 @@ jobs:
           page=account/mfa.html
           grep -q "default-src 'none'" "$page"
           if grep -Eq "unsafe-inline|unsafe-eval" "$page"; then echo "unsafe CSP source" >&2; exit 1; fi
-          if grep -Eq '<script>|on[a-z]+="' "$page"; then echo "inline script or handler" >&2; exit 1; fi
+          if grep -Eiq '[[:space:]]on[a-z]+[[:space:]]*=' "$page"; then echo "inline event handler" >&2; exit 1; fi
+          if grep -Eio '<script[^>]*>' "$page" | grep -viq 'src='; then echo "inline script" >&2; exit 1; fi
           grep -q 'supabase-js@2.48.1/dist/umd/supabase.js" integrity="sha384-' "$page"
           if grep -Eqi "require_mfa|aal2.*(raise|exception)" scripts/ff360-mfa.mjs scripts/ff360-mfa-page.mjs; then echo "enforcement code found" >&2; exit 1; fi
       - name: Library bytes match the SRI pin (from the npm tarball, no install scripts)
