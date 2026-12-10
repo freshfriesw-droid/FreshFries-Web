@@ -16,11 +16,12 @@ staff=section('function drawOrders()', 'function drawCashier()')
 driver=section('function drawDriver()', 'function drawRoster()')
 review=re.search(r'<script id="ff75-unified-parser-ux">(.*?)</script>',html,re.S).group(1)
 clicks=section("document.addEventListener('click',async ev=>{let b=ev.target.closest('button[data-auto]", 'initialize().catch')
+operational_ack=section('// D129: positive server acknowledgement', 'function ff49ReserveStages')
 late_save=section("$('ff52LateSave').onclick=async()=>{", 'function ff52RouteSelections()')
 menu=(root/'scripts/luxe-unified-order-inputs-20261123.js').read_text(encoding='utf-8')
 photo=(root/'scripts/luxe-shared-photo-menu-20261123.js').read_text(encoding='utf-8')
 fixture="""
-var user={id:'cs-fixture'},activeAdditionForm='a',additionDraft='',additionReady=true,additionData=[],lastOfferKey='',rejectPermissionReady=false,ff52LateOrderId='b';
+var ff28Epoch=1;var user={id:'cs-fixture'},activeAdditionForm='a',additionDraft='',additionReady=true,additionData=[],lastOfferKey='',rejectPermissionReady=false,ff52LateOrderId='b';
 var $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 var amount=x=>String(x),time=x=>String(x),branchName=x=>x,driverName=x=>x,canAction=()=>true;
 var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',ffLuxeOrderStaffMeta=()=>'',ffLuxeDial=()=>'',ff27DriverCall=()=>'',rejectControl=()=>'',itemLines=()=>'',ding=()=>{},notify=()=>{},toast=m=>window.lastToast=m,confirm=()=>true;
@@ -28,7 +29,7 @@ var ff49CatalogAt=0,ff49CatalogActor='',ff49Catalog=[{id:'chicken',name:'تشك�
 var data={role:'customer_service',orders:[{id:'a',number:1,driver_id:'driver',status:'sent',phase:'assigned',cashier_stage:'ready',total:2000,delivery_fee:500,branch_id:'cairo'},{id:'b',number:2,driver_id:'driver',status:'sent',phase:'on_way',cashier_stage:'handed_over',total:2500,delivery_fee:500,branch_id:'cairo'}],offers:[]};
 window.calls=[];
 var ff49LoadCatalog=async()=>{};
-var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});return {addition_id:'fixture'}};
+var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});if(name==='ff52_late_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000001',state:'awaiting_driver',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};return {addition_id:'fixture'}};
 var reload=async()=>{},ffOfferSecondsLeft=()=>0,rejectAllowed=()=>false;
 $('ff52LateClose').onclick=()=>{ff52LateOrderId=null};
 """
@@ -39,7 +40,7 @@ with sync_playwright() as pw:
         ctx.route('**/*',lambda route:route.abort())
         page=ctx.new_page()
         page.set_content('<div id="staffOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
-        for code in (fixture,parser,cards,staff,driver,review,clicks,late_save,photo):
+        for code in (fixture,parser,cards,staff,driver,review,clicks,operational_ack,late_save,photo):
             page.add_script_tag(content=code)
         page.evaluate('drawOrders()')
         page.add_script_tag(content=menu)
@@ -93,6 +94,16 @@ with sync_playwright() as pw:
         page.locator('#ff52LateSave').click()
         page.wait_for_function("calls.some(c=>c.name==='ff52_late_addition_create')")
         assert page.evaluate("calls.find(c=>c.name==='ff52_late_addition_create').args.p_items[0].quantity")==2
+        page.wait_for_function("ff52LateOrderId===null && lastToast.includes('تم إرسال الإضافة')")
+        # A contradictory server amount must not clear the draft or claim success.
+        page.evaluate("""ff52LateOrderId='b';const previousRpc=rpc;rpc=async(name,args)=>{const r=await previousRpc(name,args);return name==='ff52_late_addition_create'?{...r,amount:r.amount+1}:r}""")
+        late.fill('1 جبن ذرة')
+        page.locator('#ff75LatePreview').click()
+        page.wait_for_function("window.ff75LateAdditionReview?.items[0].quantity===1")
+        page.locator('#ff52LateSave').click()
+        page.wait_for_function("lastToast.includes('لم يؤكد الخادم')")
+        assert page.evaluate("ff52LateOrderId==='b' && ff75LateAdditionReview===null")
+        assert late.input_value()=='1 جبن ذرة' and page.locator('#ff52LateSave').is_hidden()
         page.evaluate("""data.role='driver';data.orders[0].cashier_stage='handed_over';
           additionData=[{id:'add',order_id:'a',status:'pending',amount:4800,items:[{quantity:3,item_name:'تشكن فرايز',line_total:4800,item_notes:'بدون شطة <script>'}],addition_notes:'اتصال بالعميل'}, {id:'late',order_id:'b',status:'invoiced',amount:600,late_state:'invoiced',items:[]}];
           drawDriver()""")
