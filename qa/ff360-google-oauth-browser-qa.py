@@ -34,7 +34,7 @@ with sync_playwright() as p:
   req=route.request; url=req.url
   if url=='https://freshfriesz.com/':
    return route.fulfill(status=200,content_type='text/html; charset=utf-8',body=fixture)
-  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=42bb49e1':
+  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=82e89352':
    return route.fulfill(status=200,content_type='text/javascript',body=module)
   if url.startswith('https://freshfriesz.com/api/google/oauth/'):
    action=url.rsplit('/',1)[1]
@@ -51,6 +51,16 @@ with sync_playwright() as p:
     assert req.headers.get('authorization')=='Bearer fixture.header.signature' and json.loads(req.post_data)=={}
     stopped=True
     return route.fulfill(json={'stopped':True})
+   if action=='menu-copy-preview':
+    payload=json.loads(req.post_data)
+    assert req.headers.get('authorization')=='Bearer fixture.header.signature'
+    assert payload['target']=='sam_mall'
+    scan='12345678-1234-4234-8234-123456789abc'
+    rev=0 if payload['action']=='start' else payload['revision']+1
+    if rev: assert payload==dict(target='sam_mall',action='advance',scanId=scan,revision=rev-1)
+    result=dict(mode='preview_only',target='sam_mall',scanId=scan,revision=rev,phase='inventory' if rev==0 else 'photos',sourcePhotos=2,targetPhotos=0 if rev==0 else 2,checkedPhotos=min(rev,4))
+    if rev==4: result.update(phase='complete',result='different',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
+    return route.fulfill(json=result)
    if action=='menu-audit':
     assert req.all_headers().get('origin')=='https://freshfriesz.com'
     assert req.all_headers().get('authorization')=='Bearer fixture.header.signature'
@@ -114,6 +124,18 @@ with sync_playwright() as p:
  expect(page.get_by_text('شارع الخمسين — المحتوى: غير قابل للمقارنة؛ عدد روابط الصور: غير قابل للمقارنة',exact=True)).to_be_visible()
  expect(page.get_by_text('ولا تثبت تطابق الصور نفسها',exact=False)).to_be_visible()
  assert json.loads(requests[-1][3])=={'comparison':'d168'}
+ start_preview=page.get_by_role('button',name='بدء جرد الصور — قراءة فقط')
+ next_preview=page.get_by_role('button',name='متابعة جرد الصور')
+ expect(start_preview).to_be_enabled()
+ expect(next_preview).to_be_disabled()
+ start_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('جرد جزئي')
+ expect(next_preview).to_be_enabled()
+ assert [x[0] for x in requests][-4:]==['menu-copy-preview']*4
+ next_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
+ expect(next_preview).to_be_disabled()
+ expect(page.get_by_text('توجد فروق؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
  expect(stop).to_be_disabled()
  stop_check.check()
  expect(stop).to_be_enabled()
