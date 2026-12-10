@@ -97,6 +97,14 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert hashlib.sha1(b'blob '+str(len(oauth_bytes)).encode()+b'\x00'+oauth_bytes).hexdigest()=='f253eaafcd997ac8d2917e4e175805818f94dab6'
  assert oauth_asset not in app_assets(base)
  del current_assets[oauth_asset]
+ # F6: the executable QA fixture extracts the same scope helper as the browser test.
+ # Pin both full blobs; retain equality of every other asset.
+ fixture='scripts/luxe-static-ci.mjs'
+ fixture_before=(base/fixture).read_bytes()
+ fixture_after=(root/fixture).read_bytes()
+ assert preview_blob(fixture_before)=='e1be785f9b0d4ebedee4402eb6fd6300b0ad9b2c'
+ assert preview_blob(fixture_after)=='082c2a78963be97324235b99f061af7821c36694'
+ current_assets[fixture]=hashlib.sha256(fixture_before).hexdigest()
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
