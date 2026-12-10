@@ -27,6 +27,7 @@ server_open=False
 stopped=False
 ready=False
 preview_checkpoint=None
+prepare_error=None
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome',headless=True)
  page=browser.new_page()
@@ -35,7 +36,7 @@ with sync_playwright() as p:
   req=route.request; url=req.url
   if url=='https://freshfriesz.com/':
    return route.fulfill(status=200,content_type='text/html; charset=utf-8',body=fixture)
-  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=d168-recovery-20261210':
+  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=f1-prepare-denial-20261210':
    return route.fulfill(status=200,content_type='text/javascript',body=module)
   if url.startswith('https://freshfriesz.com/api/google/oauth/'):
    action=url.rsplit('/',1)[1]
@@ -82,6 +83,7 @@ with sync_playwright() as p:
     assert req.all_headers().get('referer')=='https://freshfriesz.com/', 'referrer must contain origin only'
     assert req.method=='POST' and req.headers.get('authorization')=='Bearer fixture.header.signature'
     assert json.loads(req.post_data)=={'confirm':'prepare_google_oauth'}
+    if prepare_error: return route.fulfill(status=403,json={'error':prepare_error,'detail':'not-for-display'})
     return route.fulfill(json={'prepared':True})
   return route.abort()
  page.on('pageerror',lambda error:print('FIXTURE SCRIPT ERROR:',str(error)[:200]))
@@ -117,6 +119,16 @@ with sync_playwright() as p:
  expect(connect).to_be_disabled()
  assert [x[0] for x in requests]==['health','readiness','health','readiness','health','readiness','prepare']
  assert requests[0][2] is None and requests[1][2] is None
+ for prepare_error,expected in [('PREPARE_ORIGIN_DENIED','رفض الخادم مصدر طلب التهيئة'),('PREPARE_AUTH_CHECK_FAILED','تعذر التحقق من رمز الحساب'),('OWNER_MISMATCH','لا يطابق هوية المالك')]:
+  inspect.click()
+  expect(check).to_be_enabled()
+  check.check()
+  prepare.click()
+  expect(page.get_by_role('status')).to_contain_text(expected)
+  expect(page.get_by_role('status')).not_to_contain_text('not-for-display')
+  expect(connect).to_be_disabled()
+  expect(check).not_to_be_checked()
+ prepare_error=None
  server_open=True
  inspect.click()
  expect(audit).to_be_enabled()
