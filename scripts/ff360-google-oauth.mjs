@@ -5,7 +5,7 @@ const ORIGIN='https://freshfriesz.com',PREFIX='/api/google/oauth/',SCOPE='https:
 const fail=code=>Object.assign(new Error(code),{code});
 // Same-origin POST must preserve the browser-generated Origin header.
 // Never send the referrer path or allow cross-origin transport.
-const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','REAUTHORIZATION_REQUIRED','REFRESH_FAILED','INVALID_TOKEN_RESPONSE','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED','MENU_PROVIDER_DENIED','MENU_PROVIDER_UNAVAILABLE','MENU_RESPONSE_INVALID','MENU_RESOURCE_MISMATCH','MENU_INELIGIBLE']);
+const allowedErrors=new Set(['AUTH_REQUIRED','FORBIDDEN','SESSION_CHANGED','EXTERNAL_GATE_CLOSED','CONNECTION_DISABLED','OAUTH_UNAVAILABLE','OAUTH_BUSY','NOT_CONNECTED','REAUTHORIZATION_REQUIRED','REFRESH_FAILED','INVALID_TOKEN_RESPONSE','METHOD_NOT_ALLOWED','INVALID_REQUEST','OAUTH_REQUEST_FAILED','MENU_PROVIDER_DENIED','MENU_PROVIDER_UNAVAILABLE','MENU_RESPONSE_INVALID','MENU_RESOURCE_MISMATCH','MENU_INELIGIBLE','MENU_PREVIEW_STALE','MENU_PLAN_CHANGED','MENU_MEDIA_INVENTORY_INCOMPLETE','MENU_REQUEST_BUDGET','MENU_WRITE_DENIED','NOT_FOUND']);
 async function checkedResponse(res){
  if(!res.ok){let code='OAUTH_REQUEST_FAILED';try{const v=await res.json();if(allowedErrors.has(v?.error))code=v.error;}catch{}throw fail(code);}
  try{return await res.json();}catch{throw fail('INVALID_RESPONSE');}
@@ -51,6 +51,16 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
   async menuAudit(comparison=false){if(typeof comparison!=='boolean')throw fail('INVALID_REQUEST');const v=await json('menu-audit',comparison?{comparison:'d168'}:{}),fields=['branch','menus','sections','items','options','linkedItems','distinctMedia','sha256'];
    if(Object.keys(v).length!==(comparison?3:2)||v.mode!=='read_only'||!Array.isArray(v.branches)||v.branches.length!==3||v.branches.some((r,i)=>!r||typeof r!=='object'||Object.keys(r).length!==fields.length||fields.some(k=>!Object.hasOwn(r,k))||r.branch!==['cairo','sam_mall','khamseen'][i]||fields.slice(1,-1).some(k=>!Number.isSafeInteger(r[k])||r[k]<0)||! /^[a-f0-9]{64}$/.test(r.sha256)))throw fail('INVALID_RESPONSE');
    if(comparison){const states=new Set(['match','different','not_comparable']);if(!Array.isArray(v.comparison)||v.comparison.length!==2||v.comparison.some((r,i)=>!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==3||r.branch!==['sam_mall','khamseen'][i]||!states.has(r.content)||!states.has(r.imageLinkCounts)||(r.content==='match'?r.imageLinkCounts==='not_comparable':r.imageLinkCounts!=='not_comparable')))throw fail('INVALID_RESPONSE');}
+   return v;
+  },
+  async menuCopyPreview(input){
+   const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+   const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
+   const count=v=>Number.isSafeInteger(v)&&v>=0&&v<=4000;
+   if(!['sam_mall','khamseen'].includes(input?.target)||!(input.action==='start'&&exact(input,['target','action'])||input.action==='advance'&&exact(input,['target','action','scanId','revision'])&&uuid(input.scanId)&&Number.isSafeInteger(input.revision)&&input.revision>=0&&input.revision<10000))throw fail('INVALID_REQUEST');
+   const v=await json('menu-copy-preview',input),complete=v.phase==='complete',keys=['mode','target','scanId','revision','phase','sourcePhotos','targetPhotos','checkedPhotos'];
+   if(complete)keys.push('result','missingPhotos','ambiguousPhotos','matchedPhotos');
+   if(!exact(v,keys)||v.mode!=='preview_only'||v.target!==input.target||!uuid(v.scanId)||!['inventory','photos','verify_inventory','finalize','complete'].includes(v.phase)||!Number.isSafeInteger(v.revision)||v.revision!==(input.action==='start'?0:input.revision+1)||input.action==='start'&&v.phase!=='inventory'||input.action==='advance'&&v.scanId!==input.scanId||![v.sourcePhotos,v.targetPhotos,v.checkedPhotos].every(count)||v.sourcePhotos>2000||v.targetPhotos>2000||v.checkedPhotos>v.sourcePhotos+v.targetPhotos||complete&&(!['different','unchanged','blocked_media'].includes(v.result)||![v.missingPhotos,v.ambiguousPhotos,v.matchedPhotos].every(count)||v.checkedPhotos!==v.sourcePhotos+v.targetPhotos))throw fail('INVALID_RESPONSE');
    return v;
   },
   async status(){const v=await json('status',{});if(Object.keys(v).length!==1||!['disconnected','connected','stopped','reauthorize','revoke_pending'].includes(v.state))throw fail('INVALID_RESPONSE');return {state:v.state};}
