@@ -25,6 +25,8 @@ on:
       - 'supabase/tests/ff360-report-session-guard-*.sql'
       - 'supabase/ff360-f11-report-read-integrity.sql'
       - 'supabase/tests/ff360-report-read-integrity-*.sql'
+      - 'supabase/ff360-f7-settlement-snapshot-integrity.sql'
+      - 'supabase/tests/ff360-settlement-snapshot-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -52,6 +54,8 @@ on:
       - 'supabase/tests/ff360-report-session-guard-*.sql'
       - 'supabase/ff360-f11-report-read-integrity.sql'
       - 'supabase/tests/ff360-report-read-integrity-*.sql'
+      - 'supabase/ff360-f7-settlement-snapshot-integrity.sql'
+      - 'supabase/tests/ff360-settlement-snapshot-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -163,3 +167,11 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f11-report-read-integrity.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-read-integrity-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_customer_views')" = 0
+
+      - name: F7 settlement snapshot completeness and close integrity
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-settlement-snapshot-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f7-settlement-snapshot-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-settlement-snapshot-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff42_driver_settlements')" = 0
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff42_settlement_events')" = 0
