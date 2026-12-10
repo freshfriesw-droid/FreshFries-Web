@@ -3039,6 +3039,15 @@ reload=async function(...args){const r=await ff49OldReload(...args);if(user&&dat
 const ff49OldReset=resetUI;
 resetUI=function(){ff49OldReset();ff49Reservations=[];ff49ManualOrderId=null;ff49Catalog=[];ff49CatalogAt=0;ff49CatalogActor='';ff49CatalogSeq++;ff49CatalogLoad=null;ff49ReserveSeq++;ff49ReserveLoad=null;ff49ReserveBusy=false;$('createBtn').disabled=false;$('ff49ReserveSave').disabled=false;for(const id of ['ff49ReserveName','ff49ReservePhone','ff49ReserveNotes','ff49ReserveItems','ff49ReservePickup'])$(id).value='';$('ff49ReservationsList').replaceChildren();
  for(const id of ['ff49ReservationsBtn','ff49TransferBtn','ff49ReservationsPanel','ff49TransferPanel','ff49ManualPanel'])$(id).classList.add('hidden');};
+// D129: positive server acknowledgement and session-bound operational actions.
+const ff360OperationalLeases=new Map();
+function ff360OperationalContext(){const actor=user?.id,role=data?.role,epoch=ff28Epoch;return ()=>Boolean(actor&&user?.id===actor&&data?.role===role&&ff28Epoch===epoch);}
+function ff360RequireOperationalAck(value,expected){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==Object.keys(expected).length||!Object.entries(expected).every(([k,v])=>Object.prototype.hasOwnProperty.call(value,k)&&value[k]===v))throw Error('لم يؤكد الخادم النتيجة المطلوبة؛ حدّث البيانات وتحقق قبل إعادة المحاولة');
+ return value;
+}
+function ff360OperationalLease(key){const token=Symbol(key);if(ff360OperationalLeases.has(key))return null;ff360OperationalLeases.set(key,token);return ()=>{if(ff360OperationalLeases.get(key)===token)ff360OperationalLeases.delete(key)};}
+window.addEventListener('ff-luxe-session-reset',()=>ff360OperationalLeases.clear());
 function ff49ReserveStages(status,role){
  const next={new:'reviewed',reviewed:'confirmed',confirmed:'preparing',preparing:'ready',ready:'collected'};
  const labels={reviewed:'تمت المراجعة',confirmed:'تأكيد للكاشير',preparing:'بدء التحضير',ready:'جاهز للاستلام',collected:'سلّم الحجز'};
@@ -3057,7 +3066,7 @@ async function ff49OpenReservations(){
 async function ff49RefreshReservations(silent=false){
  const actor=user?.id,role=data?.role,box=$('ff49ReservationsList'),panel=$('ff49ReservationsPanel');if(!actor||!['manager','customer_service','cashier','supervisor'].includes(role)||panel.classList.contains('hidden'))return;
  if(silent&&(ff49ReserveLoad||box.contains(document.activeElement)))return;
- const seq=++ff49ReserveSeq;ff49ReserveLoad=seq;const current=()=>seq===ff49ReserveSeq&&user?.id===actor&&data?.role===role&&!panel.classList.contains('hidden');if(!silent)box.textContent='جاري تحميل الحجوزات...';
+ const seq=++ff49ReserveSeq,sessionCurrent=ff360OperationalContext();ff49ReserveLoad=seq;const current=()=>seq===ff49ReserveSeq&&sessionCurrent()&&!panel.classList.contains('hidden');if(!silent)box.textContent='جاري تحميل الحجوزات...';
  try{const rows=await rpc('ff49_reservations_list',{p_limit:100});if(!current())return;if(silent&&JSON.stringify(rows)===JSON.stringify(ff49Reservations))return;ff49Reservations=rows;
   const names={new:'جديد',reviewed:'تمت المراجعة',confirmed:'مؤكد للكاشير',preparing:'قيد التجهيز',ready:'جاهز للاستلام',collected:'تم الاستلام',cancelled:'ملغي'};
   box.innerHTML=ff49Reservations.length?ff49Reservations.map(r=>`<div class="ff49-reservation" data-ff49-reserve-id="${esc(r.id)}"><div class="item-top"><strong>${esc(r.customer_name)} — ${esc(branchName(r.branch_id))}</strong><span class="tag ${r.status==='collected'?'ready':'busy'}">${esc(names[r.status]||r.status)}</span></div><p>📞 ${ffLuxeDial(r.customer_phone)} | 📅 ${r.pickup_unspecified?'بدون موعد محدد':new Date(r.pickup_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})}</p><p>${(r.items||[]).map(x=>esc(x.qty)+' × '+esc(x.name)+' — '+amount(Number(x.qty)*Number(x.price))+' ريال'+(x.item_notes?' · '+esc(x.item_notes):'')).join('<br>')}</p>${r.notes?`<p class="muted">${esc(r.notes)}</p>`:''}<div class="actions">${ff49ReserveStages(r.status,data.role)}</div></div>`).join(''):'<div class="empty">لا توجد حجوزات لهذه الفترة.</div>';
@@ -3085,7 +3094,8 @@ document.addEventListener('click',async event=>{
  const next=b.dataset.ff49ReserveNext||'cancelled';let note='';
  if(next==='cancelled'){note=prompt('سبب الإلغاء (إلزامي):','');if(note===null)return;if(note.trim().length<5)return toast('سبب الإلغاء خمسة أحرف على الأقل');}
  if(!confirm('تأكيد نقل حالة الحجز إلى '+next+'؟'))return;
- b.disabled=true;try{await rpc('ff49_reservation_transition',{p_id:id,p_next:next,p_note:note});toast('تم تحديث الحجز');await ff49RefreshReservations();}catch(e){toast('تعذر تغيير حالة الحجز: '+e.message)}finally{b.disabled=false}
+ const current=ff360OperationalContext();if(!current()||b.disabled)return;const release=ff360OperationalLease('reservation:'+id);if(!release)return;
+ b.disabled=true;try{const result=await rpc('ff49_reservation_transition',{p_id:id,p_next:next,p_note:note});if(!current())return;ff360RequireOperationalAck(result,{reservation_id:id,status:next});toast('تم تحديث الحجز');await ff49RefreshReservations();}catch(e){if(current())toast('تعذر تأكيد تغيير حالة الحجز: '+e.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
 });
 async function ff49LoadTransfers(){
  const box=$('ff49TransferList');box.textContent='جاري قراءة طلبات النقل...';
@@ -3521,14 +3531,20 @@ const ff52PrevReset=resetUI;
 resetUI=function(){ff52PrevReset();ff52LateOrderId=null;for(const id of ['ff52RoutesBtn','ff52LatePanel','ff52RoutesPanel'])$(id).classList.add('hidden')};
 $('ff52LateClose').onclick=()=>{$('ff52LatePanel').classList.add('hidden');ff52LateOrderId=null};
 $('ff52LateSave').onclick=async()=>{
- const b=$('ff52LateSave');b.disabled=true;try{
-  if(!ff52LateOrderId)throw Error('اختر الطلب');
-  await ff49LoadCatalog();
-  const review=window.ff75LateAdditionReview;const raw=$('ff52LateItems').value;if(!review||review.actor!==user?.id||review.orderId!==ff52LateOrderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');
-  const result=await rpc('ff52_late_addition_create',{p_order:ff52LateOrderId,p_items:review.items});
-  window.ff75LateAdditionReview=null;toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');
-  $('ff52LateClose').click();await reload(true);
- }catch(e){toast('تعذر إرسال الإضافة: '+e.message)}finally{b.disabled=false}
+ const b=$('ff52LateSave'),current=ff360OperationalContext(),orderId=ff52LateOrderId,raw=$('ff52LateItems').value;
+ if(!current()||!orderId||b.disabled)return;const release=ff360OperationalLease('late-create:'+orderId);if(!release)return;
+ const draftCurrent=()=>current()&&ff52LateOrderId===orderId&&$('ff52LateItems').value===raw;
+ b.disabled=true;try{
+  await ff49LoadCatalog();if(!draftCurrent())return;
+  const review=window.ff75LateAdditionReview;if(!review||review.actor!==user?.id||review.orderId!==orderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');
+  const items=structuredClone(review.items),minor=items.reduce((n,x)=>n+Math.round(x.unit_price*100)*x.quantity,0);
+  if(!Number.isSafeInteger(minor)||minor<=0)throw Error('إجمالي الإضافة غير صالح');
+  const result=await rpc('ff52_late_addition_create',{p_order:orderId,p_items:items});if(!current())return;
+  if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
+  ff360RequireOperationalAck(result,{addition_id:result.addition_id,state:'awaiting_driver',amount:minor/100});
+  if(draftCurrent()){window.ff75LateAdditionReview=null;$('ff52LateClose').click();}
+  toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);
+ }catch(e){if(current()){if(draftCurrent()){window.ff75LateAdditionReview=null;b.hidden=true;}toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
 };
 function ff52RouteSelections(){
  const b=$('ff52RouteBranch'),old=b.value;b.innerHTML=(data?.branches||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
@@ -3553,14 +3569,17 @@ $('ff52RouteSave').onclick=async()=>{
 };
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-ff52-late],[data-ff52-accept],[data-ff52-reject],[data-ff52-invoice],[data-ff52-pickup],[data-ff52-reassign],[data-ff52-route-edit]');
- if(!b)return;
+ if(!b||b.disabled)return;
+ const current=ff360OperationalContext();if(!current())return;
+ const addition=b.dataset.ff52Accept||b.dataset.ff52Reject||b.dataset.ff52Invoice||b.dataset.ff52Pickup;
+ const release=addition?ff360OperationalLease('late-action:'+addition):()=>{};if(!release)return;
  b.disabled=true;
  try{
   if(b.dataset.ff52Late){const o=data?.orders?.find(x=>x.id===b.dataset.ff52Late);if(!o)throw Error('الطلب غير موجود');ff52LateOrderId=o.id;$('ff52LateOrder').textContent='طلب #'+o.number+' — الموصل: '+(o.driver_name||driverName(o.driver_id));$('ff52LateItems').value='';$('ff52LatePanel').classList.remove('hidden');$('ff52LatePanel').scrollIntoView({block:'start'});await ff49LoadCatalog();return;}
-  if(b.dataset.ff52Accept){await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Accept,p_accept:true,p_reason:''});toast('تم قبول الإضافة المتأخرة؛ بانتظار الفاتورة');}
-  else if(b.dataset.ff52Reject){const reason=prompt('سبب عدم إمكان استلام هذه الإضافة (اختياري):','');if(reason===null)return;await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Reject,p_accept:false,p_reason:reason});toast('تم رفض الإضافة وإلغاؤها');}
-  else if(b.dataset.ff52Invoice){const inv=prompt('رقم فاتورة الإضافة التي قطعتها في MicroPOS على حساب الموصل نفسه (اختياري)','');if(inv===null)return;await rpc('ff52_late_invoice',{p_addition:b.dataset.ff52Invoice,p_invoice_ref:inv.trim()});toast('تم توثيق الفاتورة؛ بانتظار استلام الموصل الأصناف');}
-  else if(b.dataset.ff52Pickup){if(!confirm('هل استلمت الأصناف المضافة من الفرع فعلاً؟'))return;await rpc('ff52_late_driver_pickup',{p_addition:b.dataset.ff52Pickup});toast('تم تسجيل استلام الإضافة');}
+  if(b.dataset.ff52Accept){const result=await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Accept,p_accept:true,p_reason:''});if(!current())return;ff360RequireOperationalAck(result,{accepted:true});toast('تم قبول الإضافة المتأخرة؛ بانتظار الفاتورة');}
+  else if(b.dataset.ff52Reject){const reason=prompt('سبب عدم إمكان استلام هذه الإضافة (اختياري):','');if(reason===null)return;const result=await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Reject,p_accept:false,p_reason:reason});if(!current())return;ff360RequireOperationalAck(result,{accepted:false});toast('تم رفض الإضافة وإلغاؤها');}
+  else if(b.dataset.ff52Invoice){const inv=prompt('رقم فاتورة الإضافة التي قطعتها في MicroPOS على حساب الموصل نفسه (اختياري)','');if(inv===null)return;const result=await rpc('ff52_late_invoice',{p_addition:b.dataset.ff52Invoice,p_invoice_ref:inv.trim()});if(!current())return;ff360RequireOperationalAck(result,{invoiced:true});toast('تم توثيق الفاتورة؛ بانتظار استلام الموصل الأصناف');}
+  else if(b.dataset.ff52Pickup){if(!confirm('هل استلمت الأصناف المضافة من الفرع فعلاً؟'))return;const result=await rpc('ff52_late_driver_pickup',{p_addition:b.dataset.ff52Pickup});if(!current())return;ff360RequireOperationalAck(result,{picked_up:true});toast('تم تسجيل استلام الإضافة');}
   else if(b.dataset.ff52Reassign){
    const o=data?.orders?.find(x=>x.id===b.dataset.ff52Reassign);if(!o)throw Error('الطلب غير متاح');
    const ds=(data.drivers||[]).filter(x=>x.branch_id===o.branch_id&&x.id!==o.driver_id&&x.connected);
@@ -3568,11 +3587,11 @@ document.addEventListener('click',async e=>{
    const selection=prompt('اختر رقم الموصل البديل:\n'+ds.map((x,i)=>`${i+1}. ${x.name} — ${x.active_count} طلب`).join('\n'));
    if(selection===null)return;const d=ds[Number(selection)-1];if(!d)throw Error('اختيار غير صحيح');
    const reason=prompt('اكتب سبب نقل الطلب إلى '+d.name+':','');if(reason===null)return;
-   await rpc('ff52_reassign_before_pos',{p_order:o.id,p_driver:d.id,p_reason:reason.trim()});toast('تم توثيق نقل الموصل قبل قطع الفاتورة');
+   const result=await rpc('ff52_reassign_before_pos',{p_order:o.id,p_driver:d.id,p_reason:reason.trim()});if(!current())return;ff360RequireOperationalAck(result,{reassigned:true,driver_id:d.id});toast('تم توثيق نقل الموصل قبل قطع الفاتورة');
   }
   else if(b.dataset.ff52RouteEdit){const r=ff52Routes.find(x=>x.id===b.dataset.ff52RouteEdit);if(!r)return;$('ff52RouteBranch').value=r.branch_id;ff52RouteSelections();$('ff52RouteDriver').value=r.driver_id;$('ff52RouteAreas').value=(r.area_terms||[]).join('، ');$('ff52RouteStart').value=String(r.start_local).slice(0,5);$('ff52RouteEnd').value=String(r.end_local).slice(0,5);$('ff52RouteActive').value=String(r.active);return;}
-  await reload(true);
- }catch(err){toast('تعذر تنفيذ الإجراء: '+err.message)}finally{b.disabled=false}
+  if(current())await reload(true);
+ }catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
 });
 </script>
 <script id="ff-official-logo">

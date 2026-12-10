@@ -174,6 +174,37 @@ with sync_playwright() as pw:
         assert frame.locator('#result').get_attribute('data-requests')=='2'
         assert draft.input_value()==changed and page.evaluate('__qaWrites.length')==0
         dialog.get_by_role('button',name='إغلاق',exact=True).click();assert not errors,errors
+        # Actual reservation and late-addition event handlers; all RPC responses are synthetic.
+        outcome=page.evaluate("""async()=>{
+         const original={rpc,toast,reload,ff49RefreshReservations,confirm:window.confirm,prompt:window.prompt};
+         const host=document.createElement('div');document.body.append(host);
+         const messages=[],requests=[];let next=null,pending=null,refreshes=0;
+         const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+         rpc=async(name,args)=>{requests.push({name,args});if(pending)return await pending;return structuredClone(next)};
+         toast=s=>messages.push(String(s));reload=async()=>{refreshes++};ff49RefreshReservations=async()=>{refreshes++};
+         window.confirm=()=>true;window.prompt=()=> 'QA reason';
+         const make=(key,value)=>{const b=document.createElement('button');b.dataset[key]=value;host.append(b);return b};
+         const id='00000000-0000-4000-8000-000000000001';
+         try{
+          const card=document.createElement('div');card.dataset.ff49ReserveId=id;host.append(card);
+          const a=make('ff49ReserveNext','reviewed');card.append(a);
+          next={reservation_id:id,status:'reviewed'};a.click();await settle();
+          if(!messages.some(s=>s==='تم تحديث الحجز')||refreshes!==1)throw Error('valid reservation ack not confirmed');
+          messages.length=0;next={reservation_id:id,status:'confirmed'};a.click();await settle();
+          if(messages.some(s=>s==='تم تحديث الحجز')||!messages.some(s=>s.includes('لم يؤكد الخادم'))||refreshes!==1)throw Error('contradictory reservation acknowledged');
+          messages.length=0;const l=make('ff52Accept',id);next={accepted:false};l.click();await settle();
+          if(!messages.some(s=>s.includes('لم يؤكد الخادم'))||messages.some(s=>s.includes('تم قبول الإضافة')))throw Error('false acceptance acknowledged');
+          messages.length=0;const rej=make('ff52Reject',id);next={accepted:false};rej.click();await settle();
+          if(!messages.some(s=>s==='تم رفض الإضافة وإلغاؤها')||refreshes!==2)throw Error('confirmed rejection missing');
+          messages.length=0;let resolve;pending=new Promise(r=>{resolve=r});const n=requests.length;l.click();rej.click();await settle();
+          if(requests.length!==n+1)throw Error('duplicate local mutation');
+          ff28Epoch++;resolve({accepted:true});await settle();pending=null;
+          if(messages.length||refreshes!==2)throw Error('stale session acknowledgement exposed');
+          return {requests:requests.length,refreshes,stale:true};
+         }finally{host.remove();rpc=original.rpc;toast=original.toast;reload=original.reload;ff49RefreshReservations=original.ff49RefreshReservations;window.confirm=original.confirm;window.prompt=original.prompt;}
+        }""")
+        assert outcome=={'requests':5,'refreshes':2,'stale':True},outcome
+        assert not errors,errors
         print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
         ctx.close()
     browser.close()
