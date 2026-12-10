@@ -3078,7 +3078,7 @@ $('ff49ReservationsClose').onclick=()=>{ff49ReserveSeq++;ff49ReserveLoad=null;$(
 $('ff49ReserveSave').onclick=async()=>{
  const b=$('ff49ReserveSave'),actor=user?.id,epoch=ff28Epoch;if(ff49ReserveBusy||!actor||!['manager','customer_service'].includes(data?.role))return;ff49ReserveBusy=true;b.disabled=true;
  const ids=['ff49ReserveBranch','ff49ReserveName','ff49ReservePhone','ff49ReserveNotes','ff49ReserveItems','ff49ReservePickup'];const values=Object.fromEntries(ids.map(id=>[id,$(id).value]));const sameSession=()=>user?.id===actor&&ff28Epoch===epoch;const current=()=>sameSession()&&ids.every(id=>$(id).value===values[id]);
- try{await ff49LoadCatalog();if(!current())throw Error('تغيرت بيانات الحجز؛ راجعها مجددًا');const {items,notes,meta}=ff49ParseItemsAndNotes(values.ff49ReserveItems);if(Object.keys(meta).length)throw Error('اكتب الأصناف والملاحظات فقط؛ بيانات الحجز في الحقول المخصصة');const pickup=values.ff49ReservePickup?new Date(values.ff49ReservePickup+':00+03:00'):null;if(pickup&&(!Number.isFinite(pickup.getTime())||pickup.getTime()<=Date.now()-300000))throw Error('موعد الاستلام غير صالح');
+ try{if(await ff49LoadCatalog()!==true||!current())throw Error('تغيرت بيانات الحجز أو تعذر تحميل المنيو؛ راجعها مجددًا');const parsed=ff49ParseItemsAndNotes(values.ff49ReserveItems);if(!window.ffLuxeOrderText?.reviewMatches($('ff49ReserveItems'),parsed)){window.ffLuxeOrderText?.clearPreview($('ff49ReserveItems'));throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}const {items,notes,meta}=parsed;if(Object.keys(meta).length)throw Error('اكتب الأصناف والملاحظات فقط؛ بيانات الحجز في الحقول المخصصة');const pickup=values.ff49ReservePickup?new Date(values.ff49ReservePickup+':00+03:00'):null;if(pickup&&(!Number.isFinite(pickup.getTime())||pickup.getTime()<=Date.now()-300000))throw Error('موعد الاستلام غير صالح');
   await ff27Submit('reservation',{
    p_branch:$('ff49ReserveBranch').value,p_customer_name:$('ff49ReserveName').value.trim(),
    p_phone:values.ff49ReservePhone.trim(),p_pickup:pickup?.toISOString()||null,p_items:items,
@@ -3205,12 +3205,24 @@ $('ff50Refresh').onclick=ff50Refresh;
 $('ff50Close').onclick=()=>$('ff50ChangesPanel').classList.add('hidden');
 $('ff50RequestCancel').onclick=()=>$('ff50ChangeRequestBox').classList.add('hidden');
 $('ff50RequestSave').onclick=async()=>{
- const b=$('ff50RequestSave');b.disabled=true;
- try{await ff49LoadCatalog();const {items}=ff49ParseItemsAndNotes($('ff50RequestItems').value);
-  await rpc('ff50_change_request',{p_order:ff50RequestOrderId,p_items:items,p_reason:$('ff50RequestReason').value.trim()});
-  toast('تم إرسال طلب التعديل للكاشير قبل تغيير أي صنف');$('ff50ChangeRequestBox').classList.add('hidden');await ff50Refresh();
- }catch(e){toast('تعذر إرسال طلب التعديل: '+e.message)}finally{b.disabled=false}
+ const b=$('ff50RequestSave'),area=$('ff50RequestItems'),box=$('ff50ChangeRequestBox'),session=ff360OperationalContext();
+ const order=ff50RequestOrderId,branch=(data?.orders||[]).find(o=>o.id===order)?.branch_id,text=area.value,reason=$('ff50RequestReason').value;
+ const current=()=>session()&&canAction('edit_order')&&ff50RequestOrderId===order&&(data?.orders||[]).find(o=>o.id===order)?.branch_id===branch&&area.value===text&&$('ff50RequestReason').value===reason&&!box.classList.contains('hidden');
+ if(!order||!branch||!current()||b.disabled)return;
+ const release=ff360OperationalLease('ff50-change-request');if(!release)return;b.disabled=true;
+ try{
+  if(await ff49LoadCatalog()!==true||!current())throw Error('تغيرت بيانات التعديل أو تعذر تحميل المنيو؛ راجعها مجددًا');
+  const parsed=ff49ParseItemsAndNotes(text);
+  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}
+  const x=await rpc('ff50_change_request',{p_order:order,p_items:parsed.items,p_reason:reason.trim()});
+  if(!session())return;
+  if(typeof x?.change_id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x.change_id)||typeof x.difference!=='number'||!Number.isFinite(x.difference))throw Error('لم يؤكد الخادم طلب التعديل؛ حدّث القائمة قبل إعادة المحاولة');
+  ff360RequireOperationalAck(x,{change_id:x.change_id,status:'requested',difference:x.difference});
+  if(current()){window.ffLuxeOrderText.clearPreview(area);box.classList.add('hidden');toast('تم إرسال طلب التعديل للكاشير قبل تغيير أي صنف')}
+  if(session())await ff50Refresh();
+ }catch(e){if(current())toast('تعذر تأكيد طلب التعديل: '+e.message)}finally{release();if(session()&&b.isConnected)b.disabled=false}
 };
+window.addEventListener('ff-luxe-session-reset',()=>{$('ff50RequestSave').disabled=false;});
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-ff50-change],[data-ff50-approve],[data-ff50-reject],[data-ff50-service],[data-ff50-pos]');if(!b)return;
  if(b.dataset.ff50Change){const o=data?.orders?.find(x=>x.id===b.dataset.ff50Change);if(!o)return;

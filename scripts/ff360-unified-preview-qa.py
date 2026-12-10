@@ -61,6 +61,36 @@ def main():
   page.evaluate("canAction=a=>a==='edit_order'")
   area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
   area('ff50RequestSave').click();assert page.evaluate('saves.length')==4
+  # Directly exercise the actual existing submit handler; no real service.
+  html=(ROOT/'index.html').read_text(encoding='utf-8')
+  start=html.index("$('ff50RequestSave').onclick=async()=>")
+  end=html.index("document.addEventListener('click',async e=>",start)
+  page.evaluate("""() => {
+   window.$=id=>document.getElementById(id);
+   document.body.insertAdjacentHTML('beforeend','<div id="ff50ChangeRequestBox"></div><input id="ff50RequestReason" value="synthetic reason">');
+   window.ff360OperationalContext=()=>{const epoch=ff28Epoch;return ()=>epoch===ff28Epoch};
+   window.ff360OperationalLease=()=>()=>{};
+   window.ff360RequireOperationalAck=(x,e)=>{if(JSON.stringify(x)!==JSON.stringify(e))throw Error('ack mismatch');return x};
+   window.ff50Refresh=async()=>{};window.toast=()=>{};
+   window.submits=[];window.ff49LoadCatalog=async()=>delayed?new Promise(r=>window.resolveSave=()=>r(true)):true;
+   const original=rpc;window.rpc=async(name,args)=>{if(name==='ff50_change_request'){submits.push(args);return {change_id:'11111111-1111-4111-8111-111111111111',status:'requested',difference:0}}return original(name)};
+  }""")
+  page.add_script_tag(content=html[start:end])
+  area(change).fill('1 canonical')
+  area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+  page.evaluate('delayed=true;resolveSave=null')
+  area('ff50RequestSave').click();page.wait_for_function('typeof resolveSave==="function"')
+  page.evaluate("ff50RequestOrderId='order1';delayed=false;resolveSave()")
+  page.wait_for_function("!document.getElementById('ff50RequestSave').disabled")
+  assert page.evaluate('submits.length')==0
+  area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+  page.evaluate("ff49ParseItemsAndNotes=t=>({items:[{name:t,qty:1,price:2}],errors:[]})")
+  area('ff50RequestSave').click()
+  assert page.evaluate('submits.length')==0
+  assert review(change).is_hidden()
+  area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+  area('ff50RequestSave').click();page.wait_for_function('submits.length===1')
+  assert page.evaluate("submits[0].p_order==='order1'&&submits[0].p_items[0].price===2")
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)
 if __name__=="__main__":main()

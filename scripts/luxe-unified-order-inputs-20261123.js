@@ -82,7 +82,12 @@ function appendText(area,item,delta,lineIndex=null){
  area.value=after;area.dispatchEvent(new Event('input',{bubbles:true}));
  undoDrafts.set(area,{before,after});area.dispatchEvent(new Event('ff-cart-edit',{bubbles:true}));
 }
-window.ffLuxeOrderText=Object.freeze({itemRows,appendText,undo,canUndo,clearUndo});
+function previewEvidence(parsed){return JSON.stringify([parsed.items,parsed.notes??'',parsed.meta??{}])}
+function reviewMatches(area,parsed){
+ const prev=area&&drafts.get(area);
+ return !!prev&&prev.valid&&prev.scope===previewScope(area)&&prev.text===area.value&&prev.evidence===previewEvidence(parsed);
+}
+window.ffLuxeOrderText=Object.freeze({itemRows,appendText,undo,canUndo,clearUndo,reviewMatches,clearPreview});
 async function loadMenu(){
  const token=++request,actor=typeof user!=='undefined'?user?.id:null,session=generation;
  if(!actor)throw Error('سجل الدخول أولًا');
@@ -156,7 +161,7 @@ async function preview(area){
   if(!current())return false;
   block.innerHTML=window.ff75RenderReview(parsed,area.dataset.ffUnifiedLabel||'الطلب');
   const valid=parsed.errors.length===0&&parsed.items.length>0;
-  drafts.set(area,{text:content,scope,valid});
+  drafts.set(area,{text:content,scope,valid,evidence:previewEvidence(parsed)});
   if(!valid){const message=make('strong','صحح السطور الغامضة أو غير الصالحة قبل الإرسال.');block.append(message)}
   return valid;
  }catch(e){if(current())block.textContent='تعذر التحليل: '+String(e.message||e);else if(previewSeq.get(area)===seq)clearPreview(area);return false}
