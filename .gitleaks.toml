@@ -40,6 +40,13 @@ regexTarget = "secret"
 regexes = ['''^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$''']
 paths = ['''^supabase/tests/[a-z0-9_]+\.sql$''']
 
+[[allowlists]]
+description = "Commit d940781 only: the latency page's localStorage name (ff360.latency.runs.v1), renamed in the next commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["d940781ab75ffd5e146866004d889857b90eb64c"]
+paths = ['''^tools/latency/app\.mjs$''']
+
 # Supabase secret API keys are server-only. Match the prefix itself, since the default
 # rules may miss a value with no "key" or "token" keyword next to it.
 [[rules]]
