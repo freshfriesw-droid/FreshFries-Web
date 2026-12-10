@@ -31,6 +31,8 @@ on:
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
       - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
       - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
+      - 'supabase/ff360-f6-dispatch-session-guard.sql'
+      - 'supabase/tests/ff360-dispatch-session-guard-*.sql'
       - 'supabase/ff360-f6-burger-session-retry.sql'
       - 'supabase/tests/ff360-burger-session-retry-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
@@ -66,6 +68,8 @@ on:
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
       - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
       - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
+      - 'supabase/ff360-f6-dispatch-session-guard.sql'
+      - 'supabase/tests/ff360-dispatch-session-guard-*.sql'
       - 'supabase/ff360-f6-burger-session-retry.sql'
       - 'supabase/tests/ff360-burger-session-retry-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
@@ -209,3 +213,10 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-burger-session-retry.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-burger-session-retry-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_burger_tickets')" = 0
+
+      - name: F6 dispatch policy and reoffer session integrity
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-dispatch-session-guard-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-dispatch-session-guard.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-dispatch-session-guard-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_orders')" = 0
