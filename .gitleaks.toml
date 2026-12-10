@@ -1,0 +1,28 @@
+# FF360 secrets-scan configuration (gitleaks 8.21.2).
+# Extends the upstream default rules. The allowlist below covers only values that
+# are public by design or are content identifiers, verified on 2026-12-10 against
+# the full history (52 findings, none of them a secret).
+title = "FF360 gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public-by-design keys and content identifiers"
+regexTarget = "secret"
+regexes = [
+  # Supabase publishable key: meant for browsers. A secret key (sb_secret_) is NOT allowlisted.
+  '''^sb_publishable_[A-Za-z0-9_-]+$''',
+  # Dotted content identifiers such as section.group.item1
+  '''^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$''',
+  # snake_case test/category identifiers made only of lowercase words and digits
+  '''^[a-z0-9]{1,12}(_[a-z0-9]{1,24}){1,6}$''',
+]
+
+# Supabase secret API keys are server-only. The default rules may miss them when no
+# keyword such as "key" or "token" sits next to the value, so match the prefix itself.
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret API key (server-only)"
+regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]
