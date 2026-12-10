@@ -163,6 +163,11 @@ const allowedApproval=allowed('approval')&&result.role==='manager'&&el('ff76From
  if(result.role==='manager'&&selected().includes('ratings')&&(result.internal_low_ratings||[]).some(x=>x.rating_id)){const box=document.createElement('div');box.className='r-actions';box.dataset.a10Action='quality';const label=document.createElement('label');label.textContent='تصعيد يدوي لتقييم منخفض (لا يصدّر)';const select=document.createElement('select');select.id='ffA10RatingEscalate';for(const r of result.internal_low_ratings.filter(x=>x.rating_id))select.add(new Option('#'+r.order_number+' — '+r.stars+' نجوم · '+r.rater_role,r.rating_id));label.append(select);const btn=document.createElement('button');btn.type='button';btn.textContent='إنشاء متابعة جودة';btn.onclick=async()=>{const note=prompt('اكتب سبب المتابعة التشغيلية دون نقل الملاحظة الخاصة');if(note===null)return;const who=me(),tag=identity;btn.disabled=true;try{const v=await rpc('ff_a10_escalate_rating',{p_rating:select.value,p_note:note});if(who===me()&&tag===identity){el('ff76Status').textContent=v.already_exists?'توجد متابعة سابقة':'تم إنشاء متابعة جودة في مركز الشكاوى';}}catch(e){if(who===me()&&tag===identity)el('ff76Status').textContent=e.message}finally{btn.disabled=false}};box.append(label,btn);el('ff76Body').append(box)}
 el('ff76ApprovalBox').hidden=!allowedApproval;
 ['ff76Preview','ff76Download','ff76Share','ff76CSV','ff76Excel'].forEach(id=>el(id).disabled=!selected().length)}
+function exactReportScope(data,requested){
+ if(!data||typeof data!=='object'||!data.totals||typeof data.totals!=='object'||Array.isArray(data.totals)||data.from!==requested.p_from||data.to!==requested.p_to||typeof data.role!=='string'||!data.role||typeof data.access_key!=='string'||!data.access_key||!Array.isArray(data.available_sections)||!data.available_sections.length||new Set(data.available_sections).size!==data.available_sections.length||data.available_sections.some(k=>!Object.hasOwn(headings,k))||!data.filters||typeof data.filters!=='object')return false;
+ const normal=x=>typeof x==='string'?(x.trim()||null):x;
+ return ['branch','driver','staff','area','item','status'].every(k=>Object.hasOwn(data.filters,k)&&data.filters[k]===normal(requested['p_'+k]));
+}
 async function load(){
  if(!me()||pending)return;
  const from=el('ff76From').value,to=el('ff76To').value,branch=el('ff76Branch').value||null,driver=el('ff76Driver').value||null;
@@ -172,7 +177,7 @@ async function load(){
  try{
  const requested=args(),data=await rpc('ff_a10_reporting_center',requested);
  if(request!==reportRequest||me()!==viewer)return;
- if(!data?.totals||!Array.isArray(data.available_sections))throw Error('استجابة التقرير غير صالحة');
+ if(JSON.stringify(args())!==JSON.stringify(requested)||!exactReportScope(data,requested))throw Error('استجابة التقرير لا تطابق الفترة أو النطاق المطلوب');
  snapshotArgs=requested;result=data;identity=viewer+':'+request+':'+from+':'+to+':'+String(branch)+':'+String(driver);
  el('ff76ManagerName').value=data.approval?.manager_name||'';el('ff76ManagerNotes').value=data.approval?.manager_notes||'';
  options('ff76Branch',data.branches,'name','id','جميع الفروع المسموحة');if(branch)el('ff76Branch').value=branch;
@@ -180,7 +185,7 @@ async function load(){
  const fo=data.filter_options||{};options('ffA10Staff',fo.staff,'name','id','جميع الموظفين المخولين');options('ffA10Area',(fo.areas||[]).map(x=>({name:x,id:x})),'name','id','جميع المناطق');options('ffA10Item',(fo.items||[]).map(x=>({name:x,id:x})),'name','id','جميع الأصناف');el('ffA10StaffWrap').hidden=!fo.staff?.length;
  if(data.role==='manager')void refreshGrants(request);
  el('ff76DriverWrap').hidden=!(data.driver_options||[]).length;
- const content=await window.ffContentStudio?.reportText(branch)||{};if(request!==reportRequest||me()!==viewer)return;reportContent=content;
+ const content=await window.ffContentStudio?.reportText(branch)||{};if(request!==reportRequest||me()!==viewer)return;if(JSON.stringify(args())!==JSON.stringify(requested))throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير');reportContent=content;
  choices();draw();void refreshPresets(request);
  el('ff76Status').textContent=(reportContent['reports.success']||'تقرير')+' '+from+' إلى '+to+' | '+data.scope+' | '+fmt(data.totals.orders)+' طلب. مصدر البيانات: Supabase · '+stamp(data.generated_at)+' · بيانات تشغيلية وليست إقفالات محاسبية.';
  }catch(e){if(request!==reportRequest||me()!==viewer)return;clear();el('ff76Status').textContent=(window.ffContentStudio?.text('reports.error','تعذر إعداد التقرير',branch)||'تعذر إعداد التقرير')+': '+(e.message||e)}finally{if(request===reportRequest){pending=false;el('ff76Run').disabled=false}}
@@ -359,17 +364,23 @@ window.ff360ReportPDF=async function(rows,title,authorized){
 };
 window.addEventListener('ff-luxe-session-reset',()=>document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove()));
 function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'];return labels.filter(id=>el(id).value).map(id=>el(id).selectedOptions[0]?.textContent).filter(Boolean).join(' · ')||'جميع النطاقات المسموحة'}
- async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!check||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){clear();throw Error('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
+ async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!exactReportScope(check,snapshotArgs)||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){clear();throw Error('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
  // A branch/role hash alone cannot detect row ownership or note changes.
  // Reject a stale file if any identity-bearing/private detail changed. Timers
  // remain an explicitly dated snapshot; time-only changes don't invalidate it.
  // Revalidate all rendered source groups, not only private row ownership.
  // Aggregate changes (including changed threshold counts) require a new report.
  const details=['from','to','scope','filters','partial_order_filter','totals','days','branch_rows','items','areas','offer_performance','hourly','comparison','phase_times','delay_bands','dispatch','dispatch_by_driver','assignment_review','additions','reservation_summary','customers','cancellations','free_delivery_orders','fastest','late_orders','invoice_review','low_ratings','internal_low_ratings','driver_feedback','cashier_coordination','complaints','grievances','staff_grievances','approval','settlements','finance_evidence','drivers','service_staff','internal_driver_ratings','attendance'];
- const canonical=(v)=>Array.isArray(v)?v.map(canonical).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>k!=='delivery_minutes'&&!(v.open_session&&(k==='last_checkout'||k==='work_hours'))).sort().map(k=>[k,canonical(v[k])])):v;
- if(details.some(k=>JSON.stringify(canonical(prior[k]))!==JSON.stringify(canonical(check[k])))){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
+ const canonical=(v,group)=>Array.isArray(v)?v.map(x=>canonical(x,group)).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>{
+  // Only live timers are allowed to age in a dated snapshot. A completed
+  // delivery duration or closed attendance measurement is a recorded fact.
+  if(group==='late_orders'&&k==='delivery_minutes'&&typeof v.status==='string'&&!['delivered','cancelled'].includes(v.status))return false;
+  if(group==='attendance'&&v.open_session===true&&v.actual_last_checkout===null&&(k==='last_checkout'||k==='work_hours'))return false;
+  return true;
+ }).sort().map(k=>[k,canonical(v[k],group)])):v;
+ if(details.some(k=>JSON.stringify(canonical(prior[k],k))!==JSON.stringify(canonical(check[k],k)))){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
  return true}
- function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير')}
+ function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير');if(!snapshotArgs||JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();el('ff76Status').textContent='تغيرت عوامل التصفية؛ أعد إعداد التقرير';throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}}
 async function producePDF(){if(pdf)return pdf;if(pdfPromise)return pdfPromise;if(!result||!me()||!identity.startsWith(me()+':')||!selected().length)throw Error('أعد التقرير وحدد أقسامه');
 const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
  beginPdfRender();let staging,overlay;

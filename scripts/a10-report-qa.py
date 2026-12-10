@@ -107,14 +107,14 @@ with sync_playwright() as pw:
  available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
- filters:{branch:args.p_branch,driver:args.p_driver},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
+ filters:{branch:args.p_branch,driver:args.p_driver,staff:args.p_staff,area:args.p_area,item:window.a10SourceDrift==='scope_echo'?'wrong-scope':args.p_item,status:args.p_status},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
  totals:{orders:window.a10SourceDrift==='totals'?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
  finance_evidence:money?{confirmed_received:1400,fee_collection_confirmed:250,draft_received:2200,confirmed_difference:100,closed_statements:1,fees_need_review:0}:undefined,
  items:[{item_name:'=HYPERLINK("bad")',quantity:window.a10SourceDrift==='items'?3:2,revenue:money?1000:undefined}],
  branch_rows:[{branch_name:'القاهرة',orders:window.a10SourceDrift==='branch_rows'?4:3,delivered:2,cancelled:1,net:money?4000:undefined}],
  offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
- cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
+ cashier_coordination:[],late_orders:[{order_number:123,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='closed_duration'?80:70,status:'delivered',created_at:'2026-11-25T01:00:00Z'},{order_number:124,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='open_duration'?90:75,status:'assigned',created_at:'2026-11-25T01:00:00Z'}],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
  reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
  }
  if(name==='ff_report_preset_list')return window.a10Presets;
@@ -270,7 +270,7 @@ with sync_playwright() as pw:
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
 
  # A stable access key does not establish that the exported report values are current.
- for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV')]:
+ for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#'+button).click()
@@ -281,6 +281,17 @@ with sync_playwright() as pw:
   page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
  print('PASS F11 changed item, aggregate, branch, offer and trend evidence blocks stale CSV/XLSX/PDF without role change',flush=True)
 
+ # A changed running timer alone is permitted for the dated snapshot, not a closed measurement.
+ page.evaluate("window.a10SourceDrift='open_duration'")
+ with page.expect_download(timeout=30000) as timer_csv:page.locator('#ff76CSV').click()
+ assert timer_csv.value.suggested_filename.endswith('.csv')
+ page.evaluate("window.a10SourceDrift='scope_echo'")
+ page.locator('#ff76Run').click()
+ page.wait_for_function("()=>document.querySelector('#ff76Status').textContent.includes('لا تطابق الفترة أو النطاق')")
+ assert page.locator('#ff76Excel').is_disabled() and page.locator('#ff76Body').inner_text()==''
+ page.evaluate("window.a10SourceDrift=''")
+ page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ print('PASS F11 strict report scope echo and recorded versus live timer evidence',flush=True)
  page.evaluate("window.a10Revoked=true")
  page.locator('#ff76CSV').click()
  page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''",timeout=20000)
