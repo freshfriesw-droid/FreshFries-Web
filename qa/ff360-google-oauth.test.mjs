@@ -75,3 +75,15 @@ test('stop requires confirmation, current bearer and exact sanitized result',asy
  await assert.rejects(transportFixture({reply:{stopped:true,token:'fixture'}}).c.stop(true),/INVALID_RESPONSE/);
  a.invalidate();await assert.rejects(a.c.stop(true),/SESSION_CHANGED/);assert.equal(a.calls.length,1);
 });
+
+test('D168 image preview is restricted to approved targets and exact bounded responses',async()=>{
+ const scanId='12345678-1234-4234-8234-123456789abc',input={target:'sam_mall',action:'start'},v={mode:'preview_only',target:'sam_mall',scanId,revision:0,phase:'inventory',sourcePhotos:2,targetPhotos:0,checkedPhotos:0};
+ const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuCopyPreview(input),v);assert.equal(a.calls[0].url,O+P+'menu-copy-preview');assert.deepEqual(JSON.parse(a.calls[0].options.body),input);
+ for(const bad of [{...input,target:'cairo'},{...input,write:true},{...input,action:'advance',scanId,revision:-1}])await assert.rejects(a.c.menuCopyPreview(bad),/INVALID_REQUEST/);
+ assert.equal(a.calls.length,1);
+ for(const bad of [{...v,target:'khamseen'},{...v,revision:1},{...v,phase:'complete'},{...v,checkedPhotos:3},{...v,sourcePhotos:2001},{...v,token:'fixture'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(input),/INVALID_RESPONSE/);
+ const next={target:'sam_mall',action:'advance',scanId,revision:0},done={...v,revision:1,phase:'complete',targetPhotos:2,checkedPhotos:4,result:'different',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
+ assert.deepEqual(await transportFixture({reply:done}).c.menuCopyPreview(next),done);
+ for(const bad of [{...done,revision:2},{...done,scanId:'12345678-1234-4234-8234-123456789abd'},{...done,checkedPhotos:3},{...done,fingerprint:'fixture'},{...done,result:'write_ready'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(next),/INVALID_RESPONSE/);
+ a.invalidate();await assert.rejects(a.c.menuCopyPreview(input),/SESSION_CHANGED/);assert.equal(a.calls.length,1);
+});
