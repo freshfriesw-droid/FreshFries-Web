@@ -12,9 +12,11 @@ const page = `<!doctype html><meta charset="utf-8"><title>offline queue QA</titl
 <script type="module">
 import * as Q from './ff360-offline-queue.mjs';
 window.Q = Q;
-window.makeQueue = (deviceId) => Q.createOfflineQueue({
-  store: Q.indexedDbStore({ name: 'ff360-offline-qa' }),
+window.activeScope = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1' };
+window.makeQueue = (deviceId, fault) => Q.createOfflineQueue({
+  store: Q.indexedDbStore({ name: 'ff360-offline-qa', fault }),
   deviceId,
+  getScope: () => window.activeScope,
   lock: Q.webLock('ff360-offline-queue:' + deviceId),
   transport: { async send(cmd) {
     const r = await fetch('/api/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
@@ -28,7 +30,7 @@ window.ready = true;
 (async () => {
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const context = await browser.newContext();
-  const server = new Map(); let online = false, duplicates = 0, posts = 0;
+  const server = new Map(); const scopes = []; let online = false, duplicates = 0, posts = 0;
   await context.route(ORIGIN + '/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/' ) return route.fulfill({ status: 200, contentType: 'text/html', body: page });
@@ -37,6 +39,7 @@ window.ready = true;
       posts++;
       if (!online) return route.abort('internetdisconnected');
       const cmd = JSON.parse(route.request().postData());
+      scopes.push(cmd.scope && cmd.scope.employee_id);
       const prior = server.get(cmd.request_id);
       if (prior) { duplicates++; if (JSON.stringify(prior.payload) !== JSON.stringify(cmd.payload)) return route.fulfill({ status: 409, json: { code: '23505' } }); }
       else { await new Promise(r => setTimeout(r, 15)); server.set(cmd.request_id, { id: 'srv-' + (server.size + 1), payload: cmd.payload }); }
@@ -82,7 +85,43 @@ window.ready = true;
   assert.ok(final.every(s => s === 'done'), final.join(','));
   assert.equal(server.size, 13, 'each command stored once on the server');
   assert.equal(duplicates, 0, 'the Web Lock kept the two tabs from sending the same command');
+  assert.ok(scopes.every(e => e === 'emp-a'), 'every send carried its originating scope');
+
+  // 3. Atomic local cancellation in real IndexedDB: a fault after the first write aborts the
+  //    whole transaction; after a reload every command is still pending. Then it succeeds.
+  const chain = await p1.evaluate(async () => {
+    const q = makeQueue('QA-D2');
+    const inv = await q.enqueue({ kind: 'invoice', payload: { total: 9 } });
+    const c1 = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id }, amount: 4 }, dependsOn: [inv.id] });
+    const c2 = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id }, amount: 5 }, dependsOn: [inv.id] });
+    const crashing = makeQueue('QA-D2', i => { if (i === 1) throw Object.assign(new Error('power loss'), { code: 'CRASH' }); });
+    let code = null;
+    try { await crashing.voidLocal(inv.id, 'إلغاء قبل الإرسال'); } catch (e) { code = e.code; }
+    return { code, ids: [inv.id, c1.id, c2.id] };
+  });
+  assert.equal(chain.code, 'CRASH');
+  await p1.reload(); await p1.waitForFunction('window.ready === true');
+  const afterCrash = await p1.evaluate(async () => (await makeQueue('QA-D2').list()).map(r => r.state + (r.void_reason ? '!' : '')));
+  assert.deepEqual(afterCrash, ['pending', 'pending', 'pending'], 'no partly cancelled set survives a reload');
+  const voided = await p1.evaluate(async id => { const q = makeQueue('QA-D2'); const out = await q.voidLocal(id, 'إلغاء قبل الإرسال'); return { out, states: (await q.list()).map(r => r.state) }; }, chain.ids[0]);
+  assert.deepEqual(voided.out, chain.ids); assert.deepEqual(voided.states, ['void_local', 'void_local', 'void_local']);
+
+  // 4. Shared device in the browser: employee A's unsent sale stays put while B is signed in.
+  online = false;
+  await p1.evaluate(async () => { const q = makeQueue('QA-D3'); await q.enqueue({ kind: 'invoice', payload: { total: 1 } }); await q.flush(); });
+  online = true;
+  const shared = await p1.evaluate(async () => {
+    window.activeScope = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1' };
+    const q = makeQueue('QA-D3');
+    await q.enqueue({ kind: 'invoice', payload: { total: 2 } });
+    const r = await q.flush();
+    return { r, summary: await q.summary(), states: (await q.list()).map(x => x.scope.employee_id + ':' + x.state) };
+  });
+  assert.deepEqual(shared.r, { status: 'idle', sent: 1 });
+  assert.deepEqual(shared.states, ['emp-a:pending', 'emp-b:done']);
+  assert.equal(shared.summary.other_scope_unsent, 1);
+  assert.equal(scopes.filter(e => e === 'emp-b').length, 1);
   assert.deepEqual(errors, []);
-  console.log(`PASS offline queue in Chromium: IndexedDB persistence across reload, per-device numbering, two-tab Web Lock (posts=${posts}, stored=${server.size}, duplicates=${duplicates})`);
+  console.log(`PASS offline queue in Chromium: IndexedDB persistence across reload, per-device numbering, two-tab Web Lock (posts=${posts}, stored=${server.size}, duplicates=${duplicates}), atomic cancellation survives an injected fault and reload, scope-bound replay on a shared device`);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

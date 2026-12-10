@@ -3,7 +3,12 @@
 // same request_id + same payload -> same id; same request_id + changed payload -> 23505.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOfflineQueue, memoryStore, classifyError, STATES } from '../scripts/ff360-offline-queue.mjs';
+import { createOfflineQueue as create, memoryStore, classifyError, STATES, normalizeScope } from '../scripts/ff360-offline-queue.mjs';
+
+// Synthetic scopes (employee, branch, shift, desk). Tests that do not care use SCOPE_A.
+const SCOPE_A = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1' };
+const SCOPE_B = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1' };
+const createOfflineQueue = opts => create({ getScope: () => SCOPE_A, ...opts });
 
 function fakeServer() {
   const rows = { invoice: new Map(), collection: new Map() };
@@ -112,7 +117,7 @@ test('a reused request_id with a changed payload is a conflict, never a second s
   assert.equal(b.state, STATES.BLOCKED);
   assert.equal(d.id, later.id); assert.equal(d.state, STATES.DONE, 'independent later sales still sync');
   assert.equal(s.rows.collection.size, 0);
-  assert.deepEqual(await q.summary(), { device_id: 'KH-D1', pending: 0, sending: 0, done: 1, conflict: 1, rejected: 0, blocked: 1, void_local: 0, needs_review: 2 });
+  assert.deepEqual(await q.summary(), { device_id: 'KH-D1', pending: 0, sending: 0, done: 1, conflict: 1, rejected: 0, blocked: 1, void_local: 0, needs_review: 2, other_scope_unsent: 0 });
 });
 
 test('closed shift or new business day (55000) goes to review and is not retried', async () => {
@@ -195,4 +200,107 @@ test('a malformed server reply is held for review, not guessed', async () => {
   await q.flush();
   const [r] = await q.list();
   assert.equal(r.state, STATES.CONFLICT); assert.equal(r.last_error, 'INVALID_RESPONSE');
+});
+
+test('scope is captured at enqueue and required; dependencies cannot cross scopes', async () => {
+  let active = null;
+  const store = memoryStore();
+  const q = create({ store, transport: fakeServer().transport, deviceId: 'SH-D1', uuid, getScope: () => active });
+  await assert.rejects(q.enqueue({ kind: 'invoice', payload: {} }), { code: 'AUTH_REQUIRED' });
+  active = { ...SCOPE_A, desk_id: undefined };
+  const inv = await q.enqueue({ kind: 'invoice', payload: {} });
+  assert.deepEqual(inv.scope, { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: '' });
+  active = SCOPE_B;
+  await assert.rejects(q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id } }, dependsOn: [inv.id] }), { code: 'SCOPE_MISMATCH' });
+  await assert.rejects(q.voidLocal(inv.id, 'ليس من حقي إلغاؤها'), { code: 'SCOPE_MISMATCH' });
+  assert.throws(() => normalizeScope({ employee_id: 'a b', branch_id: 'x', shift_id: 'y' }), { code: 'INVALID_SCOPE' });
+  assert.throws(() => create({ store, transport: fakeServer().transport, deviceId: 'SH-D1' }), { code: 'INVALID_SCOPE_SOURCE' });
+});
+
+test('shared device: another employee\'s queue is never replayed under the current session', async () => {
+  const store = memoryStore(), s = fakeServer(), c = clock();
+  let active = SCOPE_A;
+  const seen = [];
+  const transport = { send: async cmd => { seen.push([cmd.request_id, cmd.scope.employee_id]); return s.transport.send(cmd); } };
+  const q = create({ store, transport, deviceId: 'SH-D2', uuid, now: c.now, getScope: () => active });
+  s.state.online = false;
+  const a1 = await q.enqueue({ kind: 'invoice', payload: { total: 11 } });
+  await q.enqueue({ kind: 'invoice', payload: { total: 12 } });
+  assert.equal((await q.flush()).status, 'offline');
+  // Employee A leaves; employee B signs in on the same device and sells.
+  active = SCOPE_B; s.state.online = true;
+  const b1 = await q.enqueue({ kind: 'invoice', payload: { total: 21 } });
+  assert.deepEqual(await q.flush(), { status: 'idle', sent: 1 });
+  assert.deepEqual(seen.filter(([, e]) => e === 'emp-a').map(([id]) => id), [a1.id], 'only the attempt made under A, never under B');
+  assert.ok(seen.every(([id, e]) => e === (id === b1.id ? 'emp-b' : 'emp-a')), 'each command carries its own scope');
+  const sb = await q.summary();
+  assert.equal(sb.done, 1); assert.equal(sb.other_scope_unsent, 2);
+  assert.ok((await q.list()).filter(r => r.scope.employee_id === 'emp-a').every(r => r.state === STATES.PENDING));
+  // A signs back in: A's commands go, with the same request ids, once each.
+  active = SCOPE_A;
+  await drain(q, c);
+  assert.equal(s.rows.invoice.size, 3);
+  assert.ok((await q.list()).every(r => r.state === STATES.DONE));
+});
+
+test('scope switch during a flush: stops before the next send; interrupted request resumes under its owner only', async () => {
+  const store = memoryStore(), s = fakeServer(), c = clock();
+  let active = SCOPE_A, sends = 0;
+  const transport = { send: async cmd => {
+    sends++;
+    if (sends === 2) { active = SCOPE_B; throw Object.assign(new TypeError('Failed to fetch')); } // switch while in flight, reply lost
+    return s.transport.send(cmd);
+  } };
+  const q = create({ store, transport, deviceId: 'SH-D3', uuid, now: c.now, getScope: () => active });
+  for (let i = 0; i < 4; i++) await q.enqueue({ kind: 'invoice', payload: { i } });
+  const r = await q.flush();
+  assert.equal(r.status, 'offline');
+  assert.equal(sends, 2);
+  // Under B nothing of A's is sent, and nothing changes.
+  const before = JSON.stringify(await q.list());
+  assert.deepEqual(await q.flush(), { status: 'idle', sent: 0 });
+  assert.equal(JSON.stringify(await q.list()), before);
+  // Switch that happens after a successful reply: recorded, then the loop stops.
+  active = SCOPE_A; c.advance(61000);
+  const t2 = { send: async cmd => { const out = await s.transport.send(cmd); active = SCOPE_B; return out; } };
+  const q2 = create({ store, transport: t2, deviceId: 'SH-D3', uuid, now: c.now, getScope: () => active });
+  assert.deepEqual(await q2.flush(), { status: 'scope_changed', sent: 1 });
+  active = SCOPE_A;
+  await drain(q, c);
+  assert.equal(s.rows.invoice.size, 4, 'no loss, no duplicate');
+  // Signed out entirely: flush does nothing.
+  active = null;
+  assert.deepEqual(await q.flush(), { status: 'auth_required', sent: 0 });
+});
+
+test('transport refusing a session/scope mismatch keeps the command pending and stops', async () => {
+  const q = createOfflineQueue({ store: memoryStore(), transport: { send: async () => { throw Object.assign(new Error('scope'), { code: 'SCOPE_MISMATCH' }); } }, deviceId: 'SH-D4', uuid });
+  await q.enqueue({ kind: 'invoice', payload: {} });
+  assert.deepEqual(await q.flush(), { status: 'auth_required', sent: 0 });
+  assert.equal((await q.list())[0].state, STATES.PENDING);
+});
+
+test('local cancellation of a dependency chain is atomic: an injected crash leaves every command unchanged', async () => {
+  let armed = true;
+  const store = memoryStore({ fault: i => { if (armed && i === 1) throw Object.assign(new Error('power loss'), { code: 'CRASH' }); } });
+  const q = createOfflineQueue({ store, transport: fakeServer().transport, deviceId: 'SH-D5', uuid });
+  const inv = await q.enqueue({ kind: 'invoice', payload: { total: 40 } });
+  const col = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id }, amount: 40 }, dependsOn: [inv.id] });
+  const col2 = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id }, amount: 1 }, dependsOn: [inv.id] });
+  await assert.rejects(q.voidLocal(inv.id, 'إلغاء قبل الإرسال'), { code: 'CRASH' });
+  assert.ok((await q.list()).every(r => r.state === STATES.PENDING && !r.void_reason), 'no partly cancelled set');
+  armed = false;
+  assert.deepEqual(await q.voidLocal(inv.id, 'إلغاء قبل الإرسال'), [inv.id, col.id, col2.id]);
+  assert.ok((await q.list()).every(r => r.state === STATES.VOID_LOCAL));
+  // Compare-and-set: if any member changed since it was read, nothing is written.
+  const s2 = memoryStore();
+  const q2 = createOfflineQueue({ store: s2, transport: fakeServer().transport, deviceId: 'SH-D6', uuid });
+  const x = await q2.enqueue({ kind: 'invoice', payload: {} });
+  const y = await q2.enqueue({ kind: 'collection', payload: { invoice: { $ref: x.id } }, dependsOn: [x.id] });
+  await s2.update(y.id, { state: STATES.SENDING, attempts: 1 });
+  await assert.rejects(s2.updateMany([
+    { id: x.id, expect: { state: STATES.PENDING, attempts: 0 }, patch: { state: STATES.VOID_LOCAL } },
+    { id: y.id, expect: { state: STATES.PENDING, attempts: 0 }, patch: { state: STATES.VOID_LOCAL } }
+  ]), { code: 'CHANGED_CONCURRENTLY' });
+  assert.equal((await q2.list())[0].state, STATES.PENDING, 'first member untouched');
 });

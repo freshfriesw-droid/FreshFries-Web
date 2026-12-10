@@ -16,6 +16,13 @@
 // - Offline kinds are limited (default: invoice, collection). Refunds, vouchers and
 //   anything that needs an approval are refused offline (proposed rule, see
 //   docs/f7/offline-conflict-rules.md).
+// - Every command carries the immutable scope it was made in (employee, branch, shift,
+//   optional desk). flush() sends only commands of the scope that is active now,
+//   re-checks the scope before and after every send, and hands the scope to the
+//   transport, which must refuse if the live session does not match. Another
+//   employee's commands on a shared device are never replayed under this session.
+// - Local cancellation of a command and everything that depends on it is one atomic
+//   compare-and-set write: all of them, or none.
 //
 // No network, database or UI code lives here: the transport and storage are injected.
 
@@ -33,6 +40,7 @@ export const DEFAULT_OFFLINE_KINDS = Object.freeze(['invoice', 'collection']);
 export const MAX_PAYLOAD_BYTES = 32 * 1024;
 const DEVICE_ID = /^[A-Z0-9][A-Z0-9-]{1,15}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SCOPE_VALUE = /^[A-Za-z0-9._:-]{1,64}$/;
 
 const fail = (code, detail) => Object.assign(new Error(detail ? code + ': ' + detail : code), { code });
 
@@ -48,10 +56,25 @@ export function classifyError(error) {
   if (code === '40001' || code === '40P01' || code === '57014' || code === '53300') return 'retry';
   if (Number.isInteger(status) && status >= 500) return 'retry';
   if (status === 429) return 'retry';
-  if (code === '42501' || code === 'AUTH_REQUIRED' || code === 'PGRST301' || status === 401) return 'auth';
+  if (code === '42501' || code === 'AUTH_REQUIRED' || code === 'SCOPE_MISMATCH' || code === 'PGRST301' || status === 401) return 'auth';
   if (/^22/.test(code) || code === 'P0001' || code === '23502' || code === '23514') return 'rejected';
   return 'conflict'; // includes 23505 (request reused/duplicate) and 55000 (shift or day closed)
 }
+
+// Scope = who made the command and where: employee, branch, shift, optional desk.
+export function normalizeScope(scope) {
+  if (!scope || typeof scope !== 'object') return null;
+  const out = {};
+  for (const k of ['employee_id', 'branch_id', 'shift_id']) {
+    if (typeof scope[k] !== 'string' || !SCOPE_VALUE.test(scope[k])) throw fail('INVALID_SCOPE', k);
+    out[k] = scope[k];
+  }
+  const desk = scope.desk_id ?? '';
+  if (desk !== '' && (typeof desk !== 'string' || !SCOPE_VALUE.test(desk))) throw fail('INVALID_SCOPE', 'desk_id');
+  out.desk_id = desk;
+  return out;
+}
+export const sameScope = (a, b) => !!a && !!b && a.employee_id === b.employee_id && a.branch_id === b.branch_id && a.shift_id === b.shift_id && a.desk_id === b.desk_id;
 
 function cloneJson(value) {
   const text = JSON.stringify(value);
@@ -96,19 +119,22 @@ export function webLock(name, locks = globalThis.navigator?.locks) {
 }
 
 export function createOfflineQueue({
-  store, transport, deviceId,
+  store, transport, deviceId, getScope,
   kinds = DEFAULT_OFFLINE_KINDS,
   now = () => Date.now(),
   uuid = () => globalThis.crypto.randomUUID(),
   lock = localLock(),
   backoff = attempts => Math.min(60000, 1000 * 2 ** Math.min(attempts, 6))
 } = {}) {
-  if (!store || typeof store.append !== 'function' || typeof store.update !== 'function' || typeof store.all !== 'function') throw fail('INVALID_STORE');
+  if (!store || typeof store.append !== 'function' || typeof store.update !== 'function' || typeof store.updateMany !== 'function' || typeof store.all !== 'function') throw fail('INVALID_STORE');
+  if (typeof getScope !== 'function') throw fail('INVALID_SCOPE_SOURCE');
   if (!transport || typeof transport.send !== 'function') throw fail('INVALID_TRANSPORT');
   if (typeof deviceId !== 'string' || !DEVICE_ID.test(deviceId)) throw fail('INVALID_DEVICE');
   const allowed = new Set(kinds);
 
   const mine = async () => (await store.all()).filter(r => r.device_id === deviceId).sort((a, b) => a.seq - b.seq);
+  // The active scope right now (null when nobody is signed in / no open shift).
+  const activeScope = async () => normalizeScope(await getScope());
 
   async function enqueue({ kind, payload, dependsOn = [] } = {}) {
     if (!allowed.has(kind)) throw fail('OFFLINE_KIND_NOT_ALLOWED', String(kind));
@@ -119,17 +145,20 @@ export function createOfflineQueue({
     for (const ref of refs) if (!deps.includes(ref)) throw fail('INVALID_DEPENDENCY', 'reference not declared');
     const id = uuid();
     if (typeof id !== 'string' || !UUID.test(id)) throw fail('INVALID_REQUEST_ID');
+    const scope = await activeScope();
+    if (!scope) throw fail('AUTH_REQUIRED');
     return lock(async () => {
       const existing = new Map((await mine()).map(r => [r.id, r]));
       for (const dep of deps) {
         const d = existing.get(dep);
         if (!d) throw fail('INVALID_DEPENDENCY', 'unknown command');
+        if (!sameScope(d.scope, scope)) throw fail('SCOPE_MISMATCH', 'dependency from another scope');
         if (TERMINAL_FAILED.has(d.state)) throw fail('DEPENDENCY_FAILED', d.state);
       }
       if (existing.has(id)) throw fail('INVALID_REQUEST_ID', 'reused');
       return store.append(deviceId, seq => ({
         id, device_id: deviceId, seq, local_no: deviceId + '-' + String(seq).padStart(6, '0'),
-        kind, payload: body, depends_on: deps, state: STATES.PENDING,
+        kind, payload: body, depends_on: deps, scope, state: STATES.PENDING,
         attempts: 0, created_at: new Date(now()).toISOString(),
         next_attempt_at: 0, last_error: null, server_id: null, synced_at: null
       }));
@@ -138,8 +167,13 @@ export function createOfflineQueue({
 
   async function flush() {
     return lock(async () => {
-      const records = await mine();
-      const byId = new Map(records.map(r => [r.id, r]));
+      const scope = await activeScope();
+      if (!scope) return { status: 'auth_required', sent: 0 };
+      const stillScope = async () => sameScope(await activeScope().catch(() => null), scope);
+      const all = await mine();
+      const byId = new Map(all.map(r => [r.id, r]));
+      // Only this scope's commands; others wait for their own employee/shift session.
+      const records = all.filter(r => sameScope(r.scope, scope));
       const set = async (r, patch) => { const next = await store.update(r.id, patch); byId.set(r.id, next); return next; };
       // Crash recovery: an interrupted send is retried with the SAME request_id.
       for (const r of records) if (r.state === STATES.SENDING) await set(r, { state: STATES.PENDING, last_error: 'INTERRUPTED' });
@@ -152,10 +186,12 @@ export function createOfflineQueue({
         if (deps.some(d => d.state !== STATES.DONE)) return { status: 'waiting', sent };
         if (r.next_attempt_at > now()) return { status: 'backoff', sent, retry_at: r.next_attempt_at };
         const payload = resolveRefs(r.payload, ref => byId.get(ref).server_id);
+        if (!(await stillScope())) return { status: 'scope_changed', sent };
         const sending = await set(r, { state: STATES.SENDING, attempts: r.attempts + 1 });
+        if (!(await stillScope())) { await set(sending, { state: STATES.PENDING, attempts: r.attempts }); return { status: 'scope_changed', sent }; }
         let result;
         try {
-          result = await transport.send({ kind: r.kind, request_id: r.id, device_id: r.device_id, local_no: r.local_no, payload });
+          result = await transport.send({ kind: r.kind, request_id: r.id, device_id: r.device_id, local_no: r.local_no, scope: { ...r.scope }, payload });
         } catch (error) {
           const action = classifyError(error);
           const code = String(error?.code || error?.name || 'NETWORK').slice(0, 40);
@@ -168,6 +204,7 @@ export function createOfflineQueue({
             return { status: 'auth_required', sent };
           }
           await set(sending, { state: action === 'rejected' ? STATES.REJECTED : STATES.CONFLICT, last_error: code });
+          if (!(await stillScope())) return { status: 'scope_changed', sent };
           continue;
         }
         if (typeof result?.server_id !== 'string' || !result.server_id) {
@@ -175,8 +212,11 @@ export function createOfflineQueue({
           await set(sending, { state: STATES.CONFLICT, last_error: 'INVALID_RESPONSE' });
           continue;
         }
+        // The reply is a fact about this request_id, so it is recorded even if the session
+        // changed meanwhile; then the loop stops for the new session.
         await set(sending, { state: STATES.DONE, server_id: result.server_id, synced_at: new Date(now()).toISOString(), last_error: null, next_attempt_at: 0 });
         sent++;
+        if (!(await stillScope())) return { status: 'scope_changed', sent };
       }
       return { status: 'idle', sent };
     });
@@ -188,27 +228,43 @@ export function createOfflineQueue({
   async function voidLocal(id, reason) {
     const why = String(reason ?? '').trim();
     if (why.length < 5 || why.length > 300) throw fail('INVALID_REASON');
+    const scope = await activeScope();
+    if (!scope) throw fail('AUTH_REQUIRED');
     return lock(async () => {
       const records = await mine();
       const target = records.find(r => r.id === id);
       if (!target) throw fail('NOT_FOUND');
+      if (!sameScope(target.scope, scope)) throw fail('SCOPE_MISMATCH');
       if (target.state !== STATES.PENDING || target.attempts > 0) throw fail('NOT_LOCAL', target.state);
       const doomed = new Set([id]);
       for (const r of records) if (r.depends_on.some(d => doomed.has(d))) doomed.add(r.id);
       for (const r of records) {
         if (!doomed.has(r.id) || r.id === id) continue;
+        if (!sameScope(r.scope, scope)) throw fail('SCOPE_MISMATCH', 'dependent');
         if (r.state !== STATES.PENDING || r.attempts > 0) throw fail('NOT_LOCAL', 'dependent ' + r.state);
       }
       const at = new Date(now()).toISOString();
-      for (const r of records) if (doomed.has(r.id)) await store.update(r.id, { state: STATES.VOID_LOCAL, last_error: 'VOID_LOCAL', void_reason: why, voided_at: at });
+      // One atomic compare-and-set write for the whole group: a crash or a concurrent
+      // change leaves every command as it was.
+      await store.updateMany(records.filter(r => doomed.has(r.id)).map(r => ({
+        id: r.id, expect: { state: STATES.PENDING, attempts: 0 },
+        patch: { state: STATES.VOID_LOCAL, last_error: 'VOID_LOCAL', void_reason: why, voided_at: at }
+      })));
       return [...doomed];
     });
   }
 
+  // Counts for the active scope, plus unsent commands of other scopes on this device
+  // (they wait for their own employee/shift session or a manager review).
   async function summary() {
+    const scope = await activeScope().catch(() => null);
     const counts = Object.fromEntries(Object.values(STATES).map(s => [s, 0]));
-    for (const r of await mine()) counts[r.state]++;
-    return { device_id: deviceId, ...counts, needs_review: counts.conflict + counts.rejected + counts.blocked };
+    let other = 0;
+    for (const r of await mine()) {
+      if (sameScope(r.scope, scope)) counts[r.state]++;
+      else if (r.state === STATES.PENDING || r.state === STATES.SENDING) other++;
+    }
+    return { device_id: deviceId, ...counts, needs_review: counts.conflict + counts.rejected + counts.blocked, other_scope_unsent: other };
   }
 
   return { enqueue, flush, voidLocal, summary, list: mine };
@@ -217,8 +273,13 @@ export function createOfflineQueue({
 // ---- Storage -------------------------------------------------------------------
 // store.append(deviceId, build) must allocate the next sequence for the device and
 // write build(seq) atomically. store.update(id, patch) returns the updated record.
+// store.updateMany([{ id, patch, expect }]) applies every patch or none; each `expect`
+// ({ field: value }) must still hold inside the same write, otherwise nothing changes.
+// `fault(i)` is a test hook called after the i-th staged write, before commit.
 
-export function memoryStore() {
+const unmet = (row, expect) => Object.entries(expect || {}).some(([k, v]) => row?.[k] !== v);
+
+export function memoryStore({ fault } = {}) {
   const rows = new Map(), seqs = new Map();
   const copy = v => JSON.parse(JSON.stringify(v));
   return {
@@ -232,12 +293,24 @@ export function memoryStore() {
       if (!rows.has(id)) throw fail('NOT_FOUND');
       const next = { ...rows.get(id), ...copy(patch) }; rows.set(id, next); return copy(next);
     },
+    async updateMany(items) {
+      const staged = new Map();
+      items.forEach((it, i) => {
+        const row = staged.get(it.id) || rows.get(it.id);
+        if (!row) throw fail('NOT_FOUND');
+        if (unmet(row, it.expect)) throw fail('CHANGED_CONCURRENTLY', it.id);
+        staged.set(it.id, { ...row, ...copy(it.patch) });
+        fault?.(i);
+      });
+      for (const [id, row] of staged) rows.set(id, row);
+      return [...staged.values()].map(copy);
+    },
     async all() { return [...rows.values()].map(copy); },
     _raw: rows
   };
 }
 
-export function indexedDbStore({ name = 'ff360-offline-queue', idb = globalThis.indexedDB } = {}) {
+export function indexedDbStore({ name = 'ff360-offline-queue', idb = globalThis.indexedDB, fault } = {}) {
   if (!idb?.open) throw fail('INDEXEDDB_UNAVAILABLE');
   let opening = null;
   const open = () => opening ??= new Promise((resolve, reject) => {
@@ -257,8 +330,9 @@ export function indexedDbStore({ name = 'ff360-offline-queue', idb = globalThis.
       const t = db.transaction(stores, mode, { durability: 'strict' });
       const out = {};
       t.oncomplete = () => resolve(out.value);
-      t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || out.error || fail('INDEXEDDB_ABORTED'));
+      // A failed request (or a manual abort) always ends in an abort: reject once, there,
+      // with the cause we recorded or the transaction's own error.
+      t.onabort = () => reject(out.error || t.error || fail('INDEXEDDB_ABORTED'));
       try { body(t, out); } catch (e) { out.error = e; t.abort(); }
     });
   }
@@ -284,6 +358,25 @@ export function indexedDbStore({ name = 'ff360-offline-queue', idb = globalThis.
           out.value = { ...get.result, ...JSON.parse(JSON.stringify(patch)) };
           s.put(out.value);
         };
+      });
+    },
+    updateMany(items) {
+      return tx(['commands'], 'readwrite', (t, out) => {
+        const s = t.objectStore('commands'), done = [];
+        let i = 0;
+        const next = () => {
+          if (i >= items.length) { out.value = done; return; }
+          const it = items[i], get = s.get(it.id);
+          get.onsuccess = () => {
+            if (!get.result) { out.error = fail('NOT_FOUND'); t.abort(); return; }
+            if (unmet(get.result, it.expect)) { out.error = fail('CHANGED_CONCURRENTLY', it.id); t.abort(); return; }
+            const row = { ...get.result, ...JSON.parse(JSON.stringify(it.patch)) };
+            s.put(row); done.push(row);
+            try { fault?.(i); } catch (e) { out.error = e; t.abort(); return; }
+            i += 1; next();
+          };
+        };
+        next();
       });
     },
     all() {
