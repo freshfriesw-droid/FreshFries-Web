@@ -1,5 +1,6 @@
 import webpush from "npm:web-push@3.6.7";
 import { validatedPushEndpoint } from "./push-endpoint.mjs";
+import { safePushPayload } from "./push-payload.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.95.0";
 
 type Subscription = {endpoint:string;keys:{p256dh:string;auth:string};expirationTime?:number|null};
@@ -87,11 +88,7 @@ async function dispatchJobs():Promise<{claimed:number,sent:number,retry:number,w
       if(messageErr)throw messageErr;
       if(!message||message.cancelled_at){failure='MESSAGE_CANCELLED';return;}
     }
-    const body={
-      type:"order-alert",kind:normalize(job.kind,24),
-      title:normalize(job.title,90),body:normalize(job.body,180),
-      tag:"ff-luxe-push-"+String(job.id),path:"./index.html"
-    };
+    const body=safePushPayload(job);
     const results=await Promise.allSettled(devices.map(async(d)=>{
       try{await sendOne(d.subscription as Subscription,body,300);return true;}
       catch(err){

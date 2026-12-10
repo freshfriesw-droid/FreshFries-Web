@@ -16,6 +16,7 @@ from urllib.request import urlopen, ProxyHandler, build_opener
 
 VERSION = "1.0.12"
 MODEL = "qwen3:4b-instruct"
+MODEL_DIGEST = "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
 OLLAMA = "http://127.0.0.1:11434"
 
 
@@ -33,8 +34,8 @@ def local_preflight():
     with opener.open(OLLAMA + "/api/tags", timeout=10) as response:
         models = json.load(response)["models"]
     match = next((m for m in models if m.get("name") == MODEL), None)
-    if not match or not match.get("digest"):
-        raise RuntimeError("Required local model is not installed")
+    if not match or match.get("digest", "").removeprefix("sha256:") != MODEL_DIGEST:
+        raise RuntimeError("Required pinned local model is missing or changed")
     print("PASS local model present, digest:", match["digest"], flush=True)
 
 
@@ -87,8 +88,19 @@ async def main():
             browser = Browser("chromium", headless=True, executable_path=chrome,
                               allowed_domains=["127.0.0.1"])
             llm = ChatOpenAI(MODEL, base_url=OLLAMA + "/v1", api_key="ollama")
-            agent = Agent(task=f"Open {origin} in the browser. Click the button 'Reveal test code'. Read the resulting visible code and return it exactly. Do not use direct HTTP requests, files, shell, or other sites.", llm=llm, browser=browser)
-            result = await asyncio.wait_for(agent.run(max_steps=6), timeout=480)
+            # Guided compatibility test: stable DOM IDs are supplied, but the
+            # unpredictable code is not. Do not claim general autonomous ability.
+            task = (
+                f"Open {origin} in the browser. Click the button with DOM id action. "
+                "Use the normal browser click action or, if using the js tool, "
+                "use exactly document.getElementById('action').click(). "
+                "Wait until the visible paragraph with id result contains a code beginning FF360-. "
+                "You can read it with document.getElementById('result').innerText. "
+                "Return the exact code as your final answer. Do not use :has-text, "
+                "direct HTTP requests, files, shell, or other sites."
+            )
+            agent = Agent(task=task, llm=llm, browser=browser)
+            result = await asyncio.wait_for(agent.run(max_steps=8), timeout=480)
             final = result.final_result()
             if not clicked.is_set() or token not in str(final):
                 raise RuntimeError("Agent did not complete the actual fixture click and code observation")
