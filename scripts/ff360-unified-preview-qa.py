@@ -110,6 +110,10 @@ def main():
   assert area(change).input_value()=='2 fixture' and not area('ffUnifiedMenuDialog').is_visible()
   assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('ff50RequestItems'))")
   area(reserve).fill('1 fixture')
+  # Supervisor was intentionally used for the preceding edit-order permission test.
+  area(reserve).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+  assert not area('ffUnifiedMenuDialog').is_visible()
+  page.evaluate("data.role='manager'")
   area(reserve).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
   area('fixtureMenuTile').wait_for()
   page.evaluate("document.getElementById('ff49ReserveBranch').value='b1';document.getElementById('fixtureMenuTile').click()")
