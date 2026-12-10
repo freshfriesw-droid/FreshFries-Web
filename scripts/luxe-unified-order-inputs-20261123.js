@@ -21,7 +21,7 @@ const categoryBar=make('div');categoryBar.id='ffUnifiedMenuCategories';categoryB
 const menuList=$('ffUnifiedMenuList');menuList.removeAttribute('style');menuList.className='ffl-picker-grid';
 menuList.before(categoryBar);
 
-let catalog=[],active=null,dialogScope=null,request=0,activeCategory='الكل';
+let catalog=[],active=null,dialogScope=null,dialogTicket=null,request=0,activeCategory='الكل';
 let drafts=new WeakMap(),reviews=new WeakMap(),previewSeq=new WeakMap(),generation=0;
 function previewScope(area){
  const actor=typeof user!=='undefined'?user?.id:null;
@@ -42,11 +42,11 @@ function menuContext(area){
  const actor=typeof user!=='undefined'?user?.id:null,role=typeof data!=='undefined'?data?.role:null;
  return actor&&role?JSON.stringify([actor,role,typeof ff28Epoch!=='undefined'?ff28Epoch:null,generation,area.id]):null;
 }
-function dialogCurrent(area=active,scope=dialogScope){
- return !!area?.isConnected&&mod.open&&active===area&&scope!==null&&scope===dialogScope&&menuContext(area)===scope;
+function dialogCurrent(area=active,scope=dialogScope,ticket=dialogTicket){
+ return !!area?.isConnected&&mod.open&&active===area&&ticket!==null&&ticket===dialogTicket&&scope!==null&&scope===dialogScope&&menuContext(area)===scope;
 }
 function closeMenu(){
- active=null;dialogScope=null;
+ active=null;dialogScope=null;dialogTicket=null;
  if(mod.open)mod.close();
 }
 function ensureDialog(){if(dialogCurrent())return true;closeMenu();return false}
@@ -115,10 +115,12 @@ async function loadMenu(stillCurrent=()=>true){
 function render(){
  const box=$('ffUnifiedMenuList');box.replaceChildren();
  if(!ensureDialog())return;
+ const area=active,scope=dialogScope,ticket=dialogTicket;
+ const current=()=>{if(dialogCurrent(area,scope,ticket))return true;if(dialogTicket===ticket)closeMenu();return false};
  const ui=window.ffLuxePhotoMenu;
  if(!ui){$('ffUnifiedMenuStatus').textContent='تعذر تحميل المنيو المصور؛ حدث الصفحة';return}
  const tabs=$('ffUnifiedMenuCategories'),oldScroll=tabs.scrollLeft;
- ui.categories(tabs,catalog,activeCategory,value=>{activeCategory=value;render()});tabs.scrollLeft=oldScroll;
+ ui.categories(tabs,catalog,activeCategory,value=>{if(current()){activeCategory=value;render()}});tabs.scrollLeft=oldScroll;
  const term=ui.normalize($('ffUnifiedMenuSearch').value);
  const filtered=catalog.filter(i=>(activeCategory==='الكل'||ui.category(i)===activeCategory)&&(!term||ui.normalize(i.name+' '+(i.category||'')).includes(term)));
  $('ffUnifiedMenuUndo').disabled=!canUndo(active);
@@ -131,7 +133,7 @@ function render(){
   const minus=make('button','−'),plus=make('button','+');
   for(const [button,delta,label] of [[minus,-1,'تقليل سطر'],[plus,1,'زيادة سطر']]){
    button.type='button';button.className='outline';button.setAttribute('aria-label',label+' '+(row.index+1)+' '+row.name);
-   button.onclick=()=>{if(!ensureDialog())return;try{appendText(active,{name:row.name,price:row.price},delta,row.index);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
+   button.onclick=()=>{if(!current())return;try{appendText(area,{name:row.name,price:row.price},delta,row.index);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
   }
   line.append(title,minus,plus);draft.append(line);
  }
@@ -140,7 +142,7 @@ function render(){
  if(!filtered.length){box.append(make('p','لا توجد أصناف مطابقة للبحث أو القسم'));return}
  for(const item of filtered){
   const quantity=quantities.get(item.name)||0;
-  const change=delta=>{if(!ensureDialog())return;try{appendText(active,item,delta);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
+  const change=delta=>{if(!current())return;try{appendText(area,item,delta);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
   const picker=ui.createTile(item,{quantity,onAdd:()=>change(1),onRemove:()=>change(-1)});
   box.append(picker.element);
  }
@@ -149,11 +151,12 @@ async function show(area){
  if(!area?.isConnected)return;
  const scope=menuContext(area);if(!scope){if(typeof toast==='function')toast('حدد الفرع أو الطلب والصلاحية المناسبة أولًا');return}
  if(mod.open)closeMenu();
- active=area;dialogScope=scope;activeCategory='الكل';$('ffUnifiedMenuSearch').value='';$('ffUnifiedMenuStatus').textContent='جارٍ تحميل المنيو...';
+ const ticket=Symbol('menu opening');
+ active=area;dialogScope=scope;dialogTicket=ticket;activeCategory='الكل';$('ffUnifiedMenuSearch').value='';$('ffUnifiedMenuStatus').textContent='جارٍ تحميل المنيو...';
  catalog=[];$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;
  mod.showModal();
- const current=()=>dialogCurrent(area,scope);
- try{await loadMenu(current);if(current()){render();$('ffUnifiedMenuReview').disabled=false}else if(active===area&&dialogScope===scope)closeMenu()}catch(e){if(current())$('ffUnifiedMenuStatus').textContent='تعذر جلب المنيو: '+String(e.message||e);else if(active===area&&dialogScope===scope)closeMenu()}
+ const current=()=>dialogCurrent(area,scope,ticket);
+ try{await loadMenu(current);if(current()){render();$('ffUnifiedMenuReview').disabled=false}else if(dialogTicket===ticket)closeMenu()}catch(e){if(current())$('ffUnifiedMenuStatus').textContent='تعذر جلب المنيو: '+String(e.message||e);else if(dialogTicket===ticket)closeMenu()}
 
 }
 async function preview(area){
@@ -219,5 +222,5 @@ document.addEventListener('click',event=>{
  }
 },true);
 document.addEventListener('change',event=>{if(event.target?.id==='ff49ReserveBranch'){const area=$('ff49ReserveItems');if(area){clearPreview(area);clearUndo(area);if(active===area)closeMenu()}}});
-window.addEventListener('ff-luxe-session-reset',()=>{request++;generation++;active=null;dialogScope=null;catalog=[];drafts=new WeakMap();undoDrafts=new WeakMap();previewSeq=new WeakMap();for(const info of targets){const area=$(info.id);if(area)clearPreview(area)}$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuStatus').textContent='';$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;if(mod.open)mod.close()});
+window.addEventListener('ff-luxe-session-reset',()=>{request++;generation++;active=null;dialogScope=null;dialogTicket=null;catalog=[];drafts=new WeakMap();undoDrafts=new WeakMap();previewSeq=new WeakMap();for(const info of targets){const area=$(info.id);if(area)clearPreview(area)}$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuStatus').textContent='';$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;if(mod.open)mod.close()});
 })();
