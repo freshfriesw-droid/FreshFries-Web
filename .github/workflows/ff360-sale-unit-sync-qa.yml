@@ -21,6 +21,8 @@ on:
       - 'supabase/tests/ff360-legacy-session-guard-*.sql'
       - 'supabase/ff360-f3-f9-staff-session-guard.sql'
       - 'supabase/tests/ff360-staff-session-guard-*.sql'
+      - 'supabase/ff360-f11-report-session-guard.sql'
+      - 'supabase/tests/ff360-report-session-guard-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -44,6 +46,8 @@ on:
       - 'supabase/tests/ff360-legacy-session-guard-*.sql'
       - 'supabase/ff360-f3-f9-staff-session-guard.sql'
       - 'supabase/tests/ff360-staff-session-guard-*.sql'
+      - 'supabase/ff360-f11-report-session-guard.sql'
+      - 'supabase/tests/ff360-report-session-guard-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -140,3 +144,11 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-staff-session-guard-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff61_employee_applications')" = 0
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff38_staff_permission_audit')" = 0
+
+      - name: F11 report grant, approval and preset session admission
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-session-guard-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f11-report-session-guard.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-session-guard-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff76_report_approvals')" = 0
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_report_presets')" = 0
