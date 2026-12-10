@@ -1373,7 +1373,7 @@ async function initialize(){if(!window.supabase?.createClient){for(let i=0;i<40&
 }let ffLastSweepAt=0;pollTimer=setInterval(async()=>{if(!user||document.hidden||navigator.onLine===false||ffV12AssemblyActive||window.ffBurgerActive?.())return;/* نبضات الموصل مستقلة؛ تنظيف العروض لا يلزم كل 4 ثوانٍ */if(['manager','customer_service'].includes(data?.role)&&canAction('assign_driver')&&Date.now()-ffLastSweepAt>20000){ffLastSweepAt=Date.now();try{await rpc('ff38_sweep_offers')}catch(e){console.warn('تعذر تنظيف عروض الإسناد',e.code||e.message)}}await reload();},4000);clockTimer=setInterval(tick,1000);window.addEventListener('focus',()=>reload());document.addEventListener('visibilitychange',()=>{if(!document.hidden)reload()});try{signal=client.channel('ff38-live-hint').on('postgres_changes',{event:'*',schema:'public',table:'ff_orders'},()=>reload()).subscribe()}catch{}
 }
 $('loginBtn').onclick=async()=>{let b=$('loginBtn');b.disabled=true;$('loginStatus').textContent='جارٍ التحقق من بيانات الدخول وتحميل الصلاحيات...';try{let {data:auth,error}=await client.auth.signInWithPassword(ff28Credentials($('email').value,$('password').value));if(error)throw error;$('loginStatus').textContent='تم التحقق من بيانات الدخول؛ جارٍ تجهيز واجهة الحساب...';await setSession(auth.session);$('password').value=''}catch(e){$('loginStatus').textContent='فشل الدخول: '+(e.message||e)}finally{b.disabled=false}};
-$('logoutBtn').onclick=async()=>{const b=$('logoutBtn'),seq=ff28Epoch;if(b.disabled)return;b.disabled=true;try{if(data?.role==='driver'){try{await rpc('ff38_clock_out')}catch(e){if(seq===ff28Epoch)toast('لا يمكن الخروج: '+e.message);return}}if(seq!==ff28Epoch)return;await window.ffLuxeBeforeLogout?.();if(seq!==ff28Epoch)return;const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;if(seq===ff28Epoch)resetUI()}catch(e){if(seq===ff28Epoch)toast('لم يتم تأكيد تسجيل الخروج؛ أعد المحاولة: '+(e?.message||e))}finally{window.ffLuxeAfterLogoutAttempt?.();b.disabled=false}};
+$('logoutBtn').onclick=async()=>{const b=$('logoutBtn'),seq=ff28Epoch;if(b.disabled)return;b.disabled=true;try{if(data?.role==='driver'){try{await rpc('ff38_clock_out')}catch(e){if(seq===ff28Epoch)toast('لا يمكن الخروج: '+e.message);return}}if(seq!==ff28Epoch)return;await window.ffLuxeBeforeLogout?.();if(seq!==ff28Epoch)return;const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;if(seq===ff28Epoch)resetUI()}catch(e){if(seq===ff28Epoch)toast('لم يتم تأكيد تسجيل الخروج؛ أعد المحاولة: '+(e?.message||e))}finally{window.ffLuxeAfterLogoutAttempt?.(seq);b.disabled=false}};
 $('refreshBtn').onclick=()=>reload(true);
 for(const id of ['orderSearch','orderBranchFilter','orderStatusFilter'])$(id).addEventListener(id==='orderSearch'?'input':'change',()=>{if(data)drawOrders()});
 $('auditRefreshBtn').onclick=async()=>{let b=$('auditRefreshBtn');b.disabled=true;try{const arr=await rpc('ff38_list_reject_permission_audit');$('auditHistory').className='';$('auditHistory').innerHTML=arr.length?arr.map(a=>`<div class="item"><b>طلب #${esc(a.order_number??'—')}</b> · ${a.new_value?'✅ سماح':'🔒 منع'}<div class="muted">${esc(a.actor_name||'مستخدم')} · ${time(a.changed_at)}</div></div>`).join(''):'<div class="empty">لا توجد تغييرات مسجلة.</div>'}catch(e){toast('تعذر تحميل السجل: '+e.message)}finally{b.disabled=false}};
@@ -7802,7 +7802,7 @@ render();
  const registration='serviceWorker' in navigator&&window.isSecureContext
   ?navigator.serviceWorker.register('./sw.js').catch(e=>{console.warn('SW registration',e);return null})
   :Promise.resolve(null);
- let ffPushWork=null,ffPushSyncedAt=0,ffPushSyncedUser='',ffPushClosing=false;
+ let ffPushWork=null,ffPushCleanup=null,ffPushSyncedAt=0,ffPushSyncedUser='',ffPushClosing=false;
  const ffPushEligible=()=>!!user?.id&&((!!data?.role&&pushRoles.has(data.role))||window.ffBurgerActive?.()===true);
  const ffPushStatus=t=>{const el=document.getElementById('ff-luxe-push-status');if(el)el.textContent=t};
  const ffPushBytes=value=>{
@@ -7860,7 +7860,7 @@ render();
    ffPushStatus(permission==='denied'?'🔕 الإشعارات محظورة في إعدادات المتصفح':'🔔 اسمح بالإشعارات مرة واحدة من زر التفعيل');
    if(interactive)toast('يجب السماح بإشعارات الجهاز');return false;
   }
-  if(ffPushWork)return false;
+  if(ffPushWork||ffPushCleanup)return false;
   if(!interactive&&lease.id===ffPushSyncedUser&&Date.now()-ffPushSyncedAt<7200000)return true;
   const work=(async()=>{
    try{
@@ -7913,15 +7913,23 @@ render();
  // Logout must finish the old device cleanup before signOut; block re-registration.
  window.ffLuxeBeforeLogout=async()=>{
   const lease=ffPushLease();ffPushClosing=true;ffPushSyncedAt=0;ffPushSyncedUser='';
-  if(ffPushWork)await ffPushWork;
-  if(!lease.current())return;
-  try{
-   const reg=await registration;ffPushCheck(lease,true);const sub=await reg?.pushManager?.getSubscription();ffPushCheck(lease,true);
-   if(sub){try{await ffPushDevice(lease,sub,false,true)}catch{}
-    ffPushCheck(lease,true);try{await sub.unsubscribe()}catch{}}
-  }catch{}
+  if(!ffPushCleanup){
+   const work=(async()=>{
+    if(ffPushWork)await ffPushWork;
+    if(!lease.current())return;
+    try{
+     const reg=await registration;ffPushCheck(lease,true);const sub=await reg?.pushManager?.getSubscription();ffPushCheck(lease,true);
+     if(sub){try{await ffPushDevice(lease,sub,false,true)}catch{}
+      ffPushCheck(lease,true);try{await sub.unsubscribe()}catch{}}
+    }catch{}
+   })();
+   ffPushCleanup=work;void work.finally(()=>{if(ffPushCleanup===work)ffPushCleanup=null});
+  }
+  // Browser permission/activation/subscription may stall. Never block sign-out
+  // indefinitely; keep subsequent subscriptions excluded until cleanup settles.
+  let timer;try{await Promise.race([ffPushCleanup,new Promise(resolve=>{timer=setTimeout(resolve,10000)})])}finally{clearTimeout(timer)}
  };
- window.ffLuxeAfterLogoutAttempt=()=>{ffPushClosing=false};
+ window.ffLuxeAfterLogoutAttempt=seq=>{if(seq===ff28Epoch)ffPushClosing=false};
  const dialog=node('dialog');dialog.dir='rtl';dialog.style.cssText='width:min(94vw,560px);max-height:85vh;border:0;border-radius:16px;padding:20px';
  const close=node('button','إغلاق');close.onclick=()=>dialog.close();const content=node('section');
  dialog.append(close,content);document.body.append(dialog);
