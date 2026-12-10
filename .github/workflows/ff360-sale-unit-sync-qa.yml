@@ -11,6 +11,8 @@ on:
       - 'supabase/tests/ff360-atomic-receipt-*.sql'
       - 'supabase/ff360-f6-reservation-worklist.sql'
       - 'supabase/tests/ff360-reservation-worklist-*.sql'
+      - 'supabase/ff360-f6-reservation-transition-integrity.sql'
+      - 'supabase/tests/ff360-reservation-transition-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -24,6 +26,8 @@ on:
       - 'supabase/tests/ff360-atomic-receipt-*.sql'
       - 'supabase/ff360-f6-reservation-worklist.sql'
       - 'supabase/tests/ff360-reservation-worklist-*.sql'
+      - 'supabase/ff360-f6-reservation-transition-integrity.sql'
+      - 'supabase/tests/ff360-reservation-transition-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -81,4 +85,11 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-reservation-worklist-fixture.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-reservation-worklist.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-reservation-worklist-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff49_reservations')" = 0
+
+      - name: F6 reservation lifecycle persistence and audit integrity
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-reservation-transition-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-reservation-transition-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-reservation-transition-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff49_reservations')" = 0
