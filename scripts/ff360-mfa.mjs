@@ -16,54 +16,107 @@ export function normalizeCode(input) {
   return digits;
 }
 
+// Identity of the current browser session: user id plus the session id claim of the access
+// token (stable across token refresh, different after sign-out/sign-in or account switch).
+export function sessionIdentity(session) {
+  const userId = session?.user?.id;
+  if (!userId) return null;
+  let sessionId = '';
+  try {
+    const part = String(session.access_token || '').split('.')[1] || '';
+    const json = typeof atob === 'function'
+      ? atob(part.replace(/-/g, '+').replace(/_/g, '/'))
+      : Buffer.from(part, 'base64url').toString('utf8');
+    sessionId = String(JSON.parse(json).session_id || '');
+  } catch { sessionId = ''; }
+  return { userId: String(userId), sessionId };
+}
+export const sameIdentity = (a, b) => !!a && !!b && a.userId === b.userId && a.sessionId === b.sessionId;
+
 export async function loadState(auth) {
   const { data: s, error: se } = await auth.getSession();
   if (se) throw fail('SESSION_ERROR');
-  if (!s?.session?.user) return { signedIn: false, factors: [], currentLevel: null, nextLevel: null };
+  const identity = sessionIdentity(s?.session);
+  if (!identity) return { signedIn: false, identity: null, factors: [], currentLevel: null, nextLevel: null };
   const { data: f, error: fe } = await auth.mfa.listFactors();
   if (fe) throw fail('FACTORS_UNAVAILABLE');
   const { data: l, error: le } = await auth.mfa.getAuthenticatorAssuranceLevel();
   if (le) throw fail('LEVEL_UNAVAILABLE');
   const factors = (f?.all || []).filter(x => x.factor_type === 'totp')
     .map(x => ({ id: x.id, name: x.friendly_name || '', status: x.status === 'verified' ? 'verified' : 'unverified', created_at: x.created_at }));
-  return { signedIn: true, userId: s.session.user.id, factors, currentLevel: l?.currentLevel ?? null, nextLevel: l?.nextLevel ?? null };
+  return { signedIn: true, identity, userId: identity.userId, factors, currentLevel: l?.currentLevel ?? null, nextLevel: l?.nextLevel ?? null };
 }
 
-// Unverified factors are abandoned attempts: remove them first so a new attempt is clean.
-export async function startEnrollment(auth, { deviceName } = {}) {
+// Every state-changing call is bound to the identity the page showed (`expect`). The local
+// session must still match it before the call, and the server's own view of the user must
+// match before anything is deleted. A mismatch is USER_CHANGED and nothing is done.
+async function boundState(auth, expect) {
+  if (!expect?.userId) throw fail('USER_CHANGED');
   const state = await loadState(auth);
   if (!state.signedIn) throw fail('AUTH_REQUIRED');
-  if (state.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
-  for (const f of state.factors) {
-    const { error } = await auth.mfa.unenroll({ factorId: f.id });
-    if (error) throw fail('CLEANUP_FAILED');
+  if (!sameIdentity(state.identity, expect)) throw fail('USER_CHANGED');
+  return state;
+}
+async function serverConfirmsUser(auth, expect) {
+  const { data, error } = await auth.getUser();
+  if (error || data?.user?.id !== expect.userId) throw fail('USER_CHANGED');
+}
+const notFound = e => e && (e.status === 404 || /not.?found/i.test(e.message || '') || e.code === 'mfa_factor_not_found');
+async function unenrollUnverified(auth, expect, ids) {
+  await serverConfirmsUser(auth, expect);
+  // Re-read the server's list right before deleting: only factors that are still unverified
+  // and still belong to this user are removed; one already gone (another tab) is fine.
+  const fresh = await boundState(auth, expect);
+  for (const id of ids) {
+    const f = fresh.factors.find(x => x.id === id);
+    if (!f) continue;
+    if (f.status === 'verified') throw fail('VERIFIED_FACTOR_LOCKED');
+    const { error } = await auth.mfa.unenroll({ factorId: id });
+    if (error && !notFound(error)) throw fail('CLEANUP_FAILED');
   }
+}
+
+// An unfinished (unverified) registration may be open in another tab or on another device,
+// so it is never removed automatically: the caller gets PENDING_EXISTS and must ask the user,
+// then call again with replaceUnverified: true.
+export async function startEnrollment(auth, { deviceName, expect, replaceUnverified = false } = {}) {
+  const state = await loadState(auth);
+  if (!state.signedIn) throw fail('AUTH_REQUIRED');
+  if (!sameIdentity(state.identity, expect)) throw fail('USER_CHANGED');
+  if (state.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
+  const unfinished = state.factors.filter(f => f.status === 'unverified').map(f => f.id);
+  if (unfinished.length && !replaceUnverified) throw fail('PENDING_EXISTS');
+  if (unfinished.length) await unenrollUnverified(auth, expect, unfinished);
   const name = String(deviceName ?? '').trim().slice(0, 40) || 'هاتف';
   const { data, error } = await auth.mfa.enroll({ factorType: 'totp', friendlyName: name + ' ' + new Date().toISOString().slice(0, 10), issuer: ISSUER });
   if (error || !data?.id || !data?.totp?.qr_code || !data?.totp?.secret) throw fail('ENROLL_FAILED');
   if (!/^data:image\/svg\+xml[;,]/.test(data.totp.qr_code)) throw fail('ENROLL_FAILED');
-  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+  // The secret is only returned if the same session is still current after the call.
+  await boundState(auth, expect);
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret, identity: expect };
 }
 
-export async function confirmEnrollment(auth, factorId, code) {
+export async function confirmEnrollment(auth, factorId, code, expect) {
   if (typeof factorId !== 'string' || !factorId) throw fail('INVALID_FACTOR');
   const digits = normalizeCode(code);
+  const before = await boundState(auth, expect);
+  if (!before.factors.some(f => f.id === factorId && f.status === 'unverified')) throw fail('INVALID_FACTOR');
   const { error } = await auth.mfa.challengeAndVerify({ factorId, code: digits });
-  if (error) throw fail(/invalid|expired|mismatch/i.test(error.message || '') ? 'WRONG_CODE' : 'VERIFY_FAILED');
+  if (error) throw fail(notFound(error) ? 'INVALID_FACTOR' : /invalid|expired|mismatch/i.test(error.message || '') ? 'WRONG_CODE' : 'VERIFY_FAILED');
   const after = await loadState(auth);
+  if (!after.signedIn || after.userId !== expect.userId) throw fail('USER_CHANGED');
   if (!after.factors.some(f => f.id === factorId && f.status === 'verified') || after.currentLevel !== 'aal2') throw fail('VERIFY_NOT_CONFIRMED');
   return after;
 }
 
 // Only an unfinished (unverified) registration can be removed here. Removing a verified
 // factor is part of the owner-approved emergency/recovery procedure, not this page.
-export async function cancelEnrollment(auth, factorId) {
-  const state = await loadState(auth);
+export async function cancelEnrollment(auth, factorId, expect) {
+  const state = await boundState(auth, expect);
   const f = state.factors.find(x => x.id === factorId);
   if (!f) throw fail('INVALID_FACTOR');
   if (f.status === 'verified') throw fail('VERIFIED_FACTOR_LOCKED');
-  const { error } = await auth.mfa.unenroll({ factorId });
-  if (error) throw fail('CLEANUP_FAILED');
+  await unenrollUnverified(auth, expect, [factorId]);
   return loadState(auth);
 }
 
@@ -80,6 +133,8 @@ export const MESSAGES = Object.freeze({
   INVALID_FACTOR: 'محاولة التسجيل غير موجودة؛ ابدأ من جديد.',
   SESSION_ERROR: 'تعذر قراءة الجلسة؛ أعد تحميل الصفحة.',
   FACTORS_UNAVAILABLE: 'تعذر قراءة حالة التحقق الثنائي.',
-  LEVEL_UNAVAILABLE: 'تعذر قراءة مستوى التحقق.'
+  LEVEL_UNAVAILABLE: 'تعذر قراءة مستوى التحقق.',
+  USER_CHANGED: 'تغيّر الحساب أو انتهت الجلسة في هذا المتصفح؛ أُغلقت محاولة التسجيل. ابدأ من جديد.',
+  PENDING_EXISTS: 'توجد محاولة تسجيل غير مكتملة لهذا الحساب، قد تكون مفتوحة في نافذة أو جهاز آخر. يمكنك إلغاؤها والبدء من جديد.'
 });
 export const message = e => MESSAGES[e?.code] || 'حدث خطأ غير متوقع؛ لم يتغير شيء.';
