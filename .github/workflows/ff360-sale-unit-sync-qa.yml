@@ -15,6 +15,8 @@ on:
       - 'supabase/tests/ff360-reservation-transition-*.sql'
       - 'supabase/ff360-f6-late-addition-integrity.sql'
       - 'supabase/tests/ff360-late-addition-integrity-*.sql'
+      - 'supabase/ff360-f6-session-persistence-integrity.sql'
+      - 'supabase/tests/ff360-session-persistence-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -32,6 +34,8 @@ on:
       - 'supabase/tests/ff360-reservation-transition-*.sql'
       - 'supabase/ff360-f6-late-addition-integrity.sql'
       - 'supabase/tests/ff360-late-addition-integrity-*.sql'
+      - 'supabase/ff360-f6-session-persistence-integrity.sql'
+      - 'supabase/tests/ff360-session-persistence-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -104,3 +108,11 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-late-addition-integrity.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-late-addition-integrity-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff38_order_additions')" = 0
+
+      - name: F6 exact session checks and persisted route/rating acknowledgements
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-session-persistence-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-session-persistence-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-session-persistence-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff51_driver_ratings')" = 0
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff52_priority_routes')" = 0
