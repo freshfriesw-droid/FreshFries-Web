@@ -913,6 +913,61 @@
       "id": "opening_preview_branch_scope_reset",
       "before": " paintInstitutionalDev(v,scopeText);\n paintCenterSearch(v);",
       "after": " paintInstitutionalDev(v,scopeText);\n home.querySelector('[data-ff360-opening-preview]')?.ff360OpeningScopeReset?.();\n paintCenterSearch(v);"
+    },
+    {
+      "id": "f6_confirmed_action_context",
+      "before": "function ff49ReserveStages(status,role){",
+      "after": "// D129: positive server acknowledgement and session-bound operational actions.\nconst ff360OperationalLeases=new Map();\nfunction ff360OperationalContext(){const actor=user?.id,role=data?.role,epoch=ff28Epoch;return ()=>Boolean(actor&&user?.id===actor&&data?.role===role&&ff28Epoch===epoch);}\nfunction ff360RequireOperationalAck(value,expected){\n if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==Object.keys(expected).length||!Object.entries(expected).every(([k,v])=>Object.prototype.hasOwnProperty.call(value,k)&&value[k]===v))throw Error('لم يؤكد الخادم النتيجة المطلوبة؛ حدّث البيانات وتحقق قبل إعادة المحاولة');\n return value;\n}\nfunction ff360OperationalLease(key){const token=Symbol(key);if(ff360OperationalLeases.has(key))return null;ff360OperationalLeases.set(key,token);return ()=>{if(ff360OperationalLeases.get(key)===token)ff360OperationalLeases.delete(key)};}\nwindow.addEventListener('ff-luxe-session-reset',()=>ff360OperationalLeases.clear());\nfunction ff49ReserveStages(status,role){"
+    },
+    {
+      "id": "f6_reservation_read_session_epoch",
+      "before": "const seq=++ff49ReserveSeq;ff49ReserveLoad=seq;const current=()=>seq===ff49ReserveSeq&&user?.id===actor&&data?.role===role&&!panel.classList.contains('hidden');",
+      "after": "const seq=++ff49ReserveSeq,sessionCurrent=ff360OperationalContext();ff49ReserveLoad=seq;const current=()=>seq===ff49ReserveSeq&&sessionCurrent()&&!panel.classList.contains('hidden');"
+    },
+    {
+      "id": "f6_reservation_transition_ack",
+      "before": " b.disabled=true;try{await rpc('ff49_reservation_transition',{p_id:id,p_next:next,p_note:note});toast('تم تحديث الحجز');await ff49RefreshReservations();}catch(e){toast('تعذر تغيير حالة الحجز: '+e.message)}finally{b.disabled=false}",
+      "after": " const current=ff360OperationalContext();if(!current()||b.disabled)return;const release=ff360OperationalLease('reservation:'+id);if(!release)return;\n b.disabled=true;try{const result=await rpc('ff49_reservation_transition',{p_id:id,p_next:next,p_note:note});if(!current())return;ff360RequireOperationalAck(result,{reservation_id:id,status:next});toast('تم تحديث الحجز');await ff49RefreshReservations();}catch(e){if(current())toast('تعذر تأكيد تغيير حالة الحجز: '+e.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}"
+    },
+    {
+      "id": "f6_late_addition_create_ack",
+      "before": "$('ff52LateSave').onclick=async()=>{\n const b=$('ff52LateSave');b.disabled=true;try{\n  if(!ff52LateOrderId)throw Error('اختر الطلب');\n  await ff49LoadCatalog();\n  const review=window.ff75LateAdditionReview;const raw=$('ff52LateItems').value;if(!review||review.actor!==user?.id||review.orderId!==ff52LateOrderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');\n  const result=await rpc('ff52_late_addition_create',{p_order:ff52LateOrderId,p_items:review.items});\n  window.ff75LateAdditionReview=null;toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');\n  $('ff52LateClose').click();await reload(true);\n }catch(e){toast('تعذر إرسال الإضافة: '+e.message)}finally{b.disabled=false}\n};",
+      "after": "$('ff52LateSave').onclick=async()=>{\n const b=$('ff52LateSave'),current=ff360OperationalContext(),orderId=ff52LateOrderId,raw=$('ff52LateItems').value;\n if(!current()||!orderId||b.disabled)return;const release=ff360OperationalLease('late-create:'+orderId);if(!release)return;\n const draftCurrent=()=>current()&&ff52LateOrderId===orderId&&$('ff52LateItems').value===raw;\n b.disabled=true;try{\n  await ff49LoadCatalog();if(!draftCurrent())return;\n  const review=window.ff75LateAdditionReview;if(!review||review.actor!==user?.id||review.orderId!==orderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');\n  const items=structuredClone(review.items),minor=items.reduce((n,x)=>n+Math.round(x.unit_price*100)*x.quantity,0);\n  if(!Number.isSafeInteger(minor)||minor<=0)throw Error('إجمالي الإضافة غير صالح');\n  const result=await rpc('ff52_late_addition_create',{p_order:orderId,p_items:items});if(!current())return;\n  if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');\n  ff360RequireOperationalAck(result,{addition_id:result.addition_id,state:'awaiting_driver',amount:minor/100});\n  if(draftCurrent()){window.ff75LateAdditionReview=null;$('ff52LateClose').click();}\n  toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);\n }catch(e){if(current()){if(draftCurrent()){window.ff75LateAdditionReview=null;b.hidden=true;}toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}\n};"
+    },
+    {
+      "id": "f6_late_action_session_lease",
+      "before": " if(!b)return;\n b.disabled=true;\n try{\n  if(b.dataset.ff52Late)",
+      "after": " if(!b||b.disabled)return;\n const current=ff360OperationalContext();if(!current())return;\n const addition=b.dataset.ff52Accept||b.dataset.ff52Reject||b.dataset.ff52Invoice||b.dataset.ff52Pickup;\n const release=addition?ff360OperationalLease('late-action:'+addition):()=>{};if(!release)return;\n b.disabled=true;\n try{\n  if(b.dataset.ff52Late)"
+    },
+    {
+      "id": "f6_late_accept_ack",
+      "before": "await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Accept,p_accept:true,p_reason:''});toast",
+      "after": "const result=await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Accept,p_accept:true,p_reason:''});if(!current())return;ff360RequireOperationalAck(result,{accepted:true});toast"
+    },
+    {
+      "id": "f6_late_reject_ack",
+      "before": "await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Reject,p_accept:false,p_reason:reason});toast",
+      "after": "const result=await rpc('ff52_late_driver_decide',{p_addition:b.dataset.ff52Reject,p_accept:false,p_reason:reason});if(!current())return;ff360RequireOperationalAck(result,{accepted:false});toast"
+    },
+    {
+      "id": "f6_late_invoice_ack",
+      "before": "await rpc('ff52_late_invoice',{p_addition:b.dataset.ff52Invoice,p_invoice_ref:inv.trim()});toast",
+      "after": "const result=await rpc('ff52_late_invoice',{p_addition:b.dataset.ff52Invoice,p_invoice_ref:inv.trim()});if(!current())return;ff360RequireOperationalAck(result,{invoiced:true});toast"
+    },
+    {
+      "id": "f6_late_pickup_ack",
+      "before": "await rpc('ff52_late_driver_pickup',{p_addition:b.dataset.ff52Pickup});toast",
+      "after": "const result=await rpc('ff52_late_driver_pickup',{p_addition:b.dataset.ff52Pickup});if(!current())return;ff360RequireOperationalAck(result,{picked_up:true});toast"
+    },
+    {
+      "id": "f6_reassign_ack",
+      "before": "await rpc('ff52_reassign_before_pos',{p_order:o.id,p_driver:d.id,p_reason:reason.trim()});toast",
+      "after": "const result=await rpc('ff52_reassign_before_pos',{p_order:o.id,p_driver:d.id,p_reason:reason.trim()});if(!current())return;ff360RequireOperationalAck(result,{reassigned:true,driver_id:d.id});toast"
+    },
+    {
+      "id": "f6_late_action_current_finish",
+      "before": "  await reload(true);\n }catch(err){toast('تعذر تنفيذ الإجراء: '+err.message)}finally{b.disabled=false}\n});\n</script>\n<script id=\"ff-official-logo\">",
+      "after": "  if(current())await reload(true);\n }catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}\n});\n</script>\n<script id=\"ff-official-logo\">"
     }
   ],
   "visual_contract": "No CSS or external JS asset changes. Unprivileged mock cashier must have no branch manager panel. Focus and actual mounted component computed style and exact component pixels remain strict. New read-only KPI cards in existing manager panels use existing style classes; no legacy visual guard relaxed. Read-only material reference section uses existing manager card styles; no legacy visual guard relaxed. New count review cards use existing styles and scoped CSV; no visual guard relaxed. New read-only day review cards use existing style and CSV; no legacy visual guard relaxed. New read-only inventory limit cards use existing styles and scoped CSV; no legacy visual guard relaxed. Branch overview uses existing collapsible card controls; same-branch refresh preserves state and denial clears all content and control. Existing components and no external asset change; global reference health read-only and branch export excludes global counts. New scoped report table, no external JS/CSS delta, no financial amounts in existing readiness CSV. Read-only receipt projection, textContent-only render and isolated browser print frame; no commercial receipt or external assets. Read-only global manager progress panel in governance, existing classes, no visual guard relaxed. Read-only global offer review counts appended to existing synchronization health text; no CSS or external asset change; exact source reverse comparison and all visual checks retained. Existing offer form uses existing classes; new inactive draft notice and disabled activation control; no CSS or asset changes; all historical and institutional parity checks retained. Local cashier preview uses existing card/actions/item classes and official picker; no styles or asset changes; all previous parity guards retained. Cashier draft controls use existing card/action/item styles; no CSS, external asset or parity relaxation. F8 manager-only forms use existing styles and independently tested scoped contracts. Exact three source hunks reversed before historical parity; no prior hunk or visual requirement changed. F8 cost evidence read-only display uses existing classes and exact reviewed source reverse; existing visual checks retained. F11 individual HR month report uses existing scoped rendering/export helpers and current manager session. Exact source comparison retained. Existing manager report panel only; existing classes and strict legacy pixel checks unchanged. Existing search result styles and layout retained; no CSS changes or relaxed prior checks. F5 reader uses existing components, no CSS or external asset change. Existing F5 section and classes; no CSS or asset change. Existing components, no CSS changes. F1: exact three source hunks and exact new OAuth module blob; no legacy CSS or visual guard relaxed."
