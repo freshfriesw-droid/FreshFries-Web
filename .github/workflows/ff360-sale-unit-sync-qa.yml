@@ -31,6 +31,8 @@ on:
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
       - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
       - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
+      - 'supabase/ff360-f6-burger-session-retry.sql'
+      - 'supabase/tests/ff360-burger-session-retry-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -64,6 +66,8 @@ on:
       - 'supabase/tests/ff360-notification-diagnostics-*.sql'
       - 'supabase/ff360-f6-customer-invoice-cancel-sessions.sql'
       - 'supabase/tests/ff360-customer-invoice-cancel-*.sql'
+      - 'supabase/ff360-f6-burger-session-retry.sql'
+      - 'supabase/tests/ff360-burger-session-retry-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -198,3 +202,10 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-customer-invoice-cancel-sessions.sql
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-customer-invoice-cancel-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_orders')" = 0
+
+      - name: F6 burger order workflow, active session and retry integrity
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-burger-session-retry-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-burger-session-retry.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-burger-session-retry-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_burger_tickets')" = 0
