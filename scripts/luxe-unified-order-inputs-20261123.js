@@ -21,7 +21,7 @@ const categoryBar=make('div');categoryBar.id='ffUnifiedMenuCategories';categoryB
 const menuList=$('ffUnifiedMenuList');menuList.removeAttribute('style');menuList.className='ffl-picker-grid';
 menuList.before(categoryBar);
 
-let catalog=[],active=null,request=0,activeCategory='الكل';
+let catalog=[],active=null,dialogScope=null,request=0,activeCategory='الكل';
 let drafts=new WeakMap(),reviews=new WeakMap(),previewSeq=new WeakMap(),generation=0;
 function previewScope(area){
  const actor=typeof user!=='undefined'?user?.id:null;
@@ -36,6 +36,20 @@ function previewScope(area){
  if(area.id==='ff50RequestItems'&&!branch)return null;
  return JSON.stringify([actor,role,epoch,generation,area.id,target,branch]);
 }
+const boundArea=area=>['ff49ReserveItems','ff50RequestItems'].includes(area?.id);
+function menuContext(area){
+ if(boundArea(area))return previewScope(area);
+ const actor=typeof user!=='undefined'?user?.id:null,role=typeof data!=='undefined'?data?.role:null;
+ return actor&&role?JSON.stringify([actor,role,typeof ff28Epoch!=='undefined'?ff28Epoch:null,generation,area.id]):null;
+}
+function dialogCurrent(area=active,scope=dialogScope){
+ return !!area?.isConnected&&mod.open&&active===area&&scope!==null&&scope===dialogScope&&menuContext(area)===scope;
+}
+function closeMenu(){
+ active=null;dialogScope=null;
+ if(mod.open)mod.close();
+}
+function ensureDialog(){if(dialogCurrent())return true;closeMenu();return false}
 function clearPreview(area){
  drafts.delete(area);previewSeq.set(area,Symbol('preview revision'));
  const block=reviews.get(area);if(block){block.hidden=true;block.replaceChildren()}
@@ -55,7 +69,7 @@ function itemRows(area){
 }
 let undoDrafts=new WeakMap();
 function clearUndo(area){undoDrafts.delete(area)}
-function canUndo(area){return !!area?.isConnected&&undoDrafts.get(area)?.after===area.value}
+function canUndo(area){const old=area&&undoDrafts.get(area);return !!area?.isConnected&&!!old&&old.after===area.value&&(!boundArea(area)||(old.scope!==null&&old.scope===previewScope(area)))}
 function undo(area){if(!canUndo(area))return false;const previous=undoDrafts.get(area);clearUndo(area);area.value=previous.before;area.dispatchEvent(new Event('input',{bubbles:true}));return true}
 function appendText(area,item,delta,lineIndex=null){
  if(!area?.isConnected)return;
@@ -80,7 +94,7 @@ function appendText(area,item,delta,lineIndex=null){
  const after=lines.join('\n');
  if(after===before)return;
  area.value=after;area.dispatchEvent(new Event('input',{bubbles:true}));
- undoDrafts.set(area,{before,after});area.dispatchEvent(new Event('ff-cart-edit',{bubbles:true}));
+ undoDrafts.set(area,{before,after,scope:boundArea(area)?previewScope(area):null});area.dispatchEvent(new Event('ff-cart-edit',{bubbles:true}));
 }
 function previewEvidence(parsed){return JSON.stringify([parsed.items,parsed.notes??'',parsed.meta??{}])}
 function reviewMatches(area,parsed){
@@ -88,11 +102,11 @@ function reviewMatches(area,parsed){
  return !!prev&&prev.valid&&prev.scope===previewScope(area)&&prev.text===area.value&&prev.evidence===previewEvidence(parsed);
 }
 window.ffLuxeOrderText=Object.freeze({itemRows,appendText,undo,canUndo,clearUndo,reviewMatches,clearPreview});
-async function loadMenu(){
+async function loadMenu(stillCurrent=()=>true){
  const token=++request,actor=typeof user!=='undefined'?user?.id:null,session=generation;
  if(!actor)throw Error('سجل الدخول أولًا');
  const rows=await rpc('ff49_catalog');
- if(token!==request||actor!==user?.id||session!==generation)throw Error('تغيرت جلسة أو عملية تحميل المنيو');
+ if(token!==request||actor!==user?.id||session!==generation||!stillCurrent())throw Error('تغيرت جلسة أو عملية تحميل المنيو');
  if(!Array.isArray(rows))throw Error('تعذر قراءة أصناف المنيو');
  ff49Catalog=rows;ff49CatalogActor=actor;ff49CatalogAt=Date.now();
  catalog=rows.filter(x=>x?.name&&x?.id&&x.active!==false);
@@ -100,7 +114,7 @@ async function loadMenu(){
 }
 function render(){
  const box=$('ffUnifiedMenuList');box.replaceChildren();
- if(!active?.isConnected){if(mod.open)mod.close();return}
+ if(!ensureDialog())return;
  const ui=window.ffLuxePhotoMenu;
  if(!ui){$('ffUnifiedMenuStatus').textContent='تعذر تحميل المنيو المصور؛ حدث الصفحة';return}
  const tabs=$('ffUnifiedMenuCategories'),oldScroll=tabs.scrollLeft;
@@ -117,7 +131,7 @@ function render(){
   const minus=make('button','−'),plus=make('button','+');
   for(const [button,delta,label] of [[minus,-1,'تقليل سطر'],[plus,1,'زيادة سطر']]){
    button.type='button';button.className='outline';button.setAttribute('aria-label',label+' '+(row.index+1)+' '+row.name);
-   button.onclick=()=>{try{appendText(active,{name:row.name,price:row.price},delta,row.index);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
+   button.onclick=()=>{if(!ensureDialog())return;try{appendText(active,{name:row.name,price:row.price},delta,row.index);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
   }
   line.append(title,minus,plus);draft.append(line);
  }
@@ -126,17 +140,20 @@ function render(){
  if(!filtered.length){box.append(make('p','لا توجد أصناف مطابقة للبحث أو القسم'));return}
  for(const item of filtered){
   const quantity=quantities.get(item.name)||0;
-  const change=delta=>{try{appendText(active,item,delta);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
+  const change=delta=>{if(!ensureDialog())return;try{appendText(active,item,delta);render()}catch(e){$('ffUnifiedMenuStatus').textContent=e.message}};
   const picker=ui.createTile(item,{quantity,onAdd:()=>change(1),onRemove:()=>change(-1)});
   box.append(picker.element);
  }
 }
 async function show(area){
  if(!area?.isConnected)return;
- active=area;activeCategory='الكل';$('ffUnifiedMenuSearch').value='';$('ffUnifiedMenuStatus').textContent='جارٍ تحميل المنيو...';
+ const scope=menuContext(area);if(!scope){if(typeof toast==='function')toast('حدد الفرع أو الطلب والصلاحية المناسبة أولًا');return}
+ if(mod.open)closeMenu();
+ active=area;dialogScope=scope;activeCategory='الكل';$('ffUnifiedMenuSearch').value='';$('ffUnifiedMenuStatus').textContent='جارٍ تحميل المنيو...';
  catalog=[];$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;
- const session=generation;mod.showModal();
- try{await loadMenu();if(active===area&&session===generation&&mod.open){render();$('ffUnifiedMenuReview').disabled=false}}catch(e){if(active===area&&session===generation&&mod.open)$('ffUnifiedMenuStatus').textContent='تعذر جلب المنيو: '+String(e.message||e)}
+ mod.showModal();
+ const current=()=>dialogCurrent(area,scope);
+ try{await loadMenu(current);if(current()){render();$('ffUnifiedMenuReview').disabled=false}else if(active===area&&dialogScope===scope)closeMenu()}catch(e){if(current())$('ffUnifiedMenuStatus').textContent='تعذر جلب المنيو: '+String(e.message||e);else if(active===area&&dialogScope===scope)closeMenu()}
 
 }
 async function preview(area){
@@ -154,7 +171,7 @@ async function preview(area){
  block.textContent='جاري التحليل والمعاينة...';
  const current=()=>area.isConnected&&block.isConnected&&reviews.get(area)===block&&previewSeq.get(area)===seq&&previewScope(area)===scope&&area.value===content;
  try{
-  await loadMenu();
+  await loadMenu(current);
   if(!current()){if(previewSeq.get(area)===seq)clearPreview(area);return false}
   if(typeof ff49ParseItemsAndNotes!=='function'||typeof window.ff75RenderReview!=='function')throw Error('محلل FF75 غير متاح');
   const parsed=ff49ParseItemsAndNotes(content,{allowPartial:true});
@@ -185,9 +202,9 @@ const watcher=new MutationObserver(()=>{if(!document.hidden)scan()});
 watcher.observe(document.body,{childList:true,subtree:true});
 scan();
 $('ffUnifiedMenuSearch').addEventListener('input',render);
-$('ffUnifiedMenuClose').onclick=()=>mod.close();
-$('ffUnifiedMenuUndo').onclick=()=>{if(active)undo(active);render()};
-$('ffUnifiedMenuReview').onclick=async()=>{const area=active;mod.close();await preview(area)};
+$('ffUnifiedMenuClose').onclick=closeMenu;
+$('ffUnifiedMenuUndo').onclick=()=>{if(ensureDialog())undo(active);render()};
+$('ffUnifiedMenuReview').onclick=async()=>{if(!ensureDialog())return;const area=active;closeMenu();await preview(area)};
 document.addEventListener('click',event=>{
  const id=event.target?.closest?.('button')?.id;
  if(id!=='ff49ReserveSave'&&id!=='ff50RequestSave')return;
@@ -201,6 +218,6 @@ document.addEventListener('click',event=>{
   });
  }
 },true);
-document.addEventListener('change',event=>{if(event.target?.id==='ff49ReserveBranch'){const area=$('ff49ReserveItems');if(area)clearPreview(area)}});
-window.addEventListener('ff-luxe-session-reset',()=>{request++;generation++;active=null;catalog=[];drafts=new WeakMap();undoDrafts=new WeakMap();previewSeq=new WeakMap();for(const info of targets){const area=$(info.id);if(area)clearPreview(area)}$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuStatus').textContent='';$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;if(mod.open)mod.close()});
+document.addEventListener('change',event=>{if(event.target?.id==='ff49ReserveBranch'){const area=$('ff49ReserveItems');if(area){clearPreview(area);clearUndo(area);if(active===area)closeMenu()}}});
+window.addEventListener('ff-luxe-session-reset',()=>{request++;generation++;active=null;dialogScope=null;catalog=[];drafts=new WeakMap();undoDrafts=new WeakMap();previewSeq=new WeakMap();for(const info of targets){const area=$(info.id);if(area)clearPreview(area)}$('ffUnifiedMenuList').replaceChildren();$('ffUnifiedMenuDraft').replaceChildren();categoryBar.replaceChildren();$('ffUnifiedMenuStatus').textContent='';$('ffUnifiedMenuReview').disabled=true;$('ffUnifiedMenuUndo').disabled=true;if(mod.open)mod.close()});
 })();
