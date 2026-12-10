@@ -23,6 +23,8 @@ on:
       - 'supabase/tests/ff360-staff-session-guard-*.sql'
       - 'supabase/ff360-f11-report-session-guard.sql'
       - 'supabase/tests/ff360-report-session-guard-*.sql'
+      - 'supabase/ff360-f11-report-read-integrity.sql'
+      - 'supabase/tests/ff360-report-read-integrity-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -48,6 +50,8 @@ on:
       - 'supabase/tests/ff360-staff-session-guard-*.sql'
       - 'supabase/ff360-f11-report-session-guard.sql'
       - 'supabase/tests/ff360-report-session-guard-*.sql'
+      - 'supabase/ff360-f11-report-read-integrity.sql'
+      - 'supabase/tests/ff360-report-read-integrity-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -152,3 +156,10 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-session-guard-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff76_report_approvals')" = 0
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_report_presets')" = 0
+
+      - name: F11 report read scope, financial totals and same-date comparison
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-read-integrity-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f11-report-read-integrity.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-report-read-integrity-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_customer_views')" = 0
