@@ -17,6 +17,8 @@ on:
       - 'supabase/tests/ff360-late-addition-integrity-*.sql'
       - 'supabase/ff360-f6-session-persistence-integrity.sql'
       - 'supabase/tests/ff360-session-persistence-*.sql'
+      - 'supabase/ff360-f6-legacy-session-guard.sql'
+      - 'supabase/tests/ff360-legacy-session-guard-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
   push:
     branches: [main]
@@ -36,6 +38,8 @@ on:
       - 'supabase/tests/ff360-late-addition-integrity-*.sql'
       - 'supabase/ff360-f6-session-persistence-integrity.sql'
       - 'supabase/tests/ff360-session-persistence-*.sql'
+      - 'supabase/ff360-f6-legacy-session-guard.sql'
+      - 'supabase/tests/ff360-legacy-session-guard-*.sql'
       - '.github/workflows/ff360-sale-unit-sync-qa.yml'
 permissions:
   contents: read
@@ -116,3 +120,11 @@ jobs:
           psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-session-persistence-qa.sql
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff51_driver_ratings')" = 0
           test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff52_priority_routes')" = 0
+
+      - name: F6 legacy RPCs actual session gates and positive mutation contracts
+        run: |
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-legacy-session-guard-fixture.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/ff360-f6-legacy-session-guard.sql
+          psql -d ff360_atomic_qa -v ON_ERROR_STOP=1 -f supabase/tests/ff360-legacy-session-guard-qa.sql
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff41_cases')" = 0
+          test "$(psql -d ff360_atomic_qa -Atc 'select count(*) from public.ff_luxe_cancel_ack')" = 0
