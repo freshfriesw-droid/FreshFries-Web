@@ -2,6 +2,7 @@
 DO $$ BEGIN IF current_database()<>'ff360_atomic_qa' THEN RAISE EXCEPTION 'disposable database only'; END IF; END $$;
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+ALTER TABLE public.ff_branches ADD COLUMN IF NOT EXISTS code text;
 CREATE TABLE public.ff_menu_categories(id uuid PRIMARY KEY,name text,active boolean DEFAULT true);
 CREATE TABLE public.ff_menu_items(id uuid PRIMARY KEY,category_id uuid,name text,price numeric,active boolean DEFAULT true,sort_order integer DEFAULT 0,extra jsonb DEFAULT '{}'::jsonb);
 CREATE TABLE ff_private.ff360_menu_sync_map(option_id text PRIMARY KEY,sku text,luxe_item_id uuid,requires_meal boolean,linked_addons jsonb);
