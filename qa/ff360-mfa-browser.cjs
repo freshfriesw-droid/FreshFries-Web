@@ -2,21 +2,26 @@
 // Synthetic only: every request is answered by Playwright routes; nothing reaches a real service.
 // Usage: node qa/ff360-mfa-browser.cjs PATH_TO_supabase-js@2.48.1/dist/umd/supabase.js
 const { chromium } = require('playwright');
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), path = require('path');
 const assert = require('assert/strict');
 const root = path.join(__dirname, '..');
 const lib = fs.readFileSync(process.argv[2]);
 const SITE = 'https://freshfriesz.com', API = 'https://api.freshfriesz.com';
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/dist/umd/supabase.js';
+const KEY = 'freshfries-v38-pilot-session';
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const now = Math.floor(Date.now() / 1000);
-const jwt = aal => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', aal, amr: [{ method: 'password', timestamp: now }], exp: now + 3600, session_id: 's1', role: 'authenticated' })}.sig`;
-const user = factors => ({ id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'qa@example.invalid', factors, app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' });
+const jwt = (sub, sid, aal) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, aal, amr: [{ method: 'password', timestamp: now }], exp: now + 3600, session_id: sid, role: 'authenticated' })}.sig`;
+const claims = t => { try { return JSON.parse(Buffer.from(String(t).split('.')[1] || '', 'base64url')); } catch { return {}; } };
+const SECRET = { u1: 'QAFAKESECRETONE', u2: 'QAFAKESECRETTWO' };
 
-async function run({ tamper = false } = {}) {
+async function run({ tamper = false, scenario } = {}) {
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  const factors = []; const calls = []; const csp = [];
+  const users = { u1: [], u2: [] }; const calls = []; const csp = []; const errors = []; const gates = {}; let seq = 0;
+  const user = id => ({ id, aud: 'authenticated', role: 'authenticated', email: id + '@example.invalid', factors: users[id], app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' });
+  const session = (id, sid, aal = 'aal1') => ({ access_token: jwt(id, sid, aal), token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r-' + sid, user: user(id) });
+  const hold = name => { let release; gates[name] = new Promise(r => { release = r; }); return () => { delete gates[name]; release(); }; };
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (req.url() === CDN) return route.fulfill({ status: 200, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' }, body: tamper ? Buffer.concat([lib, Buffer.from('\n//x')]) : lib });
@@ -27,67 +32,148 @@ async function run({ tamper = false } = {}) {
       return route.fulfill({ status: 200, contentType: type, body: fs.readFileSync(file) });
     }
     if (url.origin === API) {
-      calls.push(req.method() + ' ' + url.pathname);
       const cors = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,DELETE' };
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
-      if (url.pathname === '/auth/v1/user') return json(200, user(factors));
+      calls.push(req.method() + ' ' + url.pathname);
+      const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
+      const sub = claims((req.headers().authorization || '').replace(/^Bearer /, '')).sub;
+      const factors = users[sub];
+      if (!factors) return json(401, { msg: 'invalid token' });
+      if (url.pathname === '/auth/v1/user') return json(200, user(sub));
       if (url.pathname === '/auth/v1/factors' && req.method() === 'POST') {
-        const f = { id: 'fac-' + (factors.length + 1), factor_type: 'totp', status: 'unverified', friendly_name: JSON.parse(req.postData()).friendly_name, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z' };
+        if (gates.enroll) await gates.enroll;
+        const f = { id: 'fac-' + sub + '-' + (++seq), factor_type: 'totp', status: 'unverified', friendly_name: JSON.parse(req.postData()).friendly_name, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z' };
         factors.push(f);
-        return json(200, { id: f.id, type: 'totp', friendly_name: f.friendly_name, totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', secret: 'QAFAKESECRET', uri: 'otpauth://totp/qa' } });
+        return json(200, { id: f.id, type: 'totp', friendly_name: f.friendly_name, totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', secret: SECRET[sub], uri: 'otpauth://totp/qa' } });
       }
       let m;
-      if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)\/challenge$/))) return json(200, { id: 'ch-1', type: 'totp', expires_at: now + 300 });
+      const missing = () => json(404, { code: 'mfa_factor_not_found', error_code: 'mfa_factor_not_found', msg: 'Factor not found' });
+      if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)\/challenge$/))) return factors.some(f => f.id === m[1]) ? json(200, { id: 'ch-1', type: 'totp', expires_at: now + 300 }) : missing();
       if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)\/verify$/))) {
+        if (gates.verify) await gates.verify;
+        const f = factors.find(x => x.id === m[1]);
+        if (!f) return missing();
         if (JSON.parse(req.postData()).code !== '246810') return json(422, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered', error_code: 'mfa_verification_failed' });
-        factors.find(f => f.id === m[1]).status = 'verified';
-        return json(200, { access_token: jwt('aal2'), token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r2', user: user(factors) });
+        f.status = 'verified';
+        return json(200, { ...session(sub, claims(req.headers().authorization.slice(7)).session_id, 'aal2') });
       }
-      if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)$/)) && req.method() === 'DELETE') { factors.splice(factors.findIndex(f => f.id === m[1]), 1); return json(200, { id: m[1] }); }
+      if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)$/)) && req.method() === 'DELETE') {
+        const i = factors.findIndex(f => f.id === m[1]);
+        if (i < 0) return missing();
+        factors.splice(i, 1); return json(200, { id: m[1] });
+      }
       return json(404, {});
     }
     return route.abort();
   });
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', e => errors.push(String(e)));
-  page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) csp.push(m.text()); });
-  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); },
-    ['freshfries-v38-pilot-session', JSON.stringify({ access_token: jwt('aal1'), token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r1', user: user([]) })]);
-  await page.goto(SITE + '/account/mfa.html');
-  const status = page.locator('#status');
+  const open = async () => {
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', msg => { if (/Content Security Policy|Refused to/i.test(msg.text())) csp.push(msg.text()); });
+    await page.goto(SITE + '/account/mfa.html');
+    return page;
+  };
+  const setSession = (page, value) => page.evaluate(([k, v]) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }, [KEY, value === null ? null : JSON.stringify(value)]);
+  const secretGone = page => page.waitForFunction(() => document.getElementById('secret').textContent === '' && !document.getElementById('qr').hasAttribute('src') && document.getElementById('verify').hidden && document.getElementById('code').value === '');
+  const statusMatches = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('status').textContent), re.source);
+  const toQr = async page => {
+    await page.locator('#begin').waitFor({ state: 'visible' });
+    await page.fill('#device', 'هاتف QA');
+    await page.click('#begin');
+    await page.locator('#verify').waitFor({ state: 'visible' });
+  };
+  // Seed the shared LUXE session once, before the first page loads.
+  const seed = await context.newPage();
+  await seed.goto(SITE + '/account/mfa.css');
+  await setSession(seed, session('u1', 's1'));
+  await seed.close();
+
+  const result = { calls, scenario };
   if (tamper) {
-    await page.waitForFunction(() => /تعذر تحميل مكتبة الدخول/.test(document.getElementById('status').textContent));
-    await browser.close();
-    return { calls };
+    const page = await open();
+    await statusMatches(page, /تعذر تحميل مكتبة الدخول/);
+  } else if (scenario === 'happy') {
+    const page = await open();
+    await toQr(page);
+    assert.match(await page.getAttribute('#qr', 'src'), /^data:image\/svg\+xml/);
+    assert.equal(await page.textContent('#secret'), SECRET.u1);
+    await page.fill('#code', '111111'); await page.click('#confirm');
+    await statusMatches(page, /غير صحيح/);
+    await page.fill('#code', '٢٤٦٨١٠'); await page.click('#confirm');
+    await page.locator('#enrolled').waitFor({ state: 'visible' });
+    assert.equal(await page.textContent('#level'), 'محققة بعاملين');
+    assert.equal(await page.textContent('#secret'), '', 'the enrollment secret is cleared after success');
+    const stored = JSON.parse(await page.evaluate(k => localStorage.getItem(k), KEY));
+    assert.equal(claims(stored.access_token).aal, 'aal2', 'the shared LUXE session now carries aal2');
+    await page.reload();
+    await page.locator('#enrolled').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('#begin').isHidden());
+  } else if (scenario === 'switch-account') {
+    const a = await open(), b = await open();
+    await toQr(a);
+    await setSession(b, session('u2', 's2'));                       // another tab signs in as someone else
+    await secretGone(a);
+    await a.locator('#begin').waitFor({ state: 'visible' });        // page now shows u2's state
+    assert.ok(!(await a.content()).includes(SECRET.u1), 'u1 secret no longer in the page');
+    await toQr(a);
+    assert.equal(await a.textContent('#secret'), SECRET.u2);
+    assert.equal(users.u1.length, 1, 'u1 attempt left as is (not deleted by u2)');
+  } else if (scenario === 'logout-during-start') {
+    const a = await open(), b = await open();
+    await a.locator('#begin').waitFor({ state: 'visible' });
+    const release = hold('enroll');
+    await a.click('#begin');
+    await a.waitForFunction(() => document.querySelector('#begin').disabled);
+    await setSession(b, null);                                      // sign-out in another tab
+    await statusMatches(a, /سجّل الدخول/);
+    release();
+    await a.waitForTimeout(500);
+    assert.equal(await a.textContent('#secret'), '', 'stale enroll response is not shown');
+    assert.ok(await a.locator('#verify').isHidden());
+    assert.ok(!(await a.content()).includes(SECRET.u1));
+    assert.match(await a.textContent('#status'), /سجّل الدخول/);
+  } else if (scenario === 'logout-during-confirm') {
+    const a = await open(), b = await open();
+    await toQr(a);
+    await a.fill('#code', '246810');
+    const release = hold('verify');
+    await a.click('#confirm');
+    await a.waitForFunction(() => document.querySelector('#confirm').disabled);
+    await setSession(b, null);
+    await secretGone(a);                                           // cleared synchronously, before the reply
+    release();
+    await a.waitForTimeout(500);
+    assert.doesNotMatch(await a.textContent('#status'), /✅/, 'stale confirm result is not shown as success');
+    assert.equal(await a.textContent('#secret'), '');
+  } else if (scenario === 'overlapping-tabs') {
+    const a = await open();
+    await toQr(a);
+    const b = await open();
+    await b.locator('#begin').waitFor({ state: 'visible' });
+    await b.click('#begin');
+    await b.locator('#resume').waitFor({ state: 'visible' });
+    assert.ok(!calls.some(c => c.startsWith('DELETE')), 'no automatic deletion of the other tab\'s attempt');
+    await b.click('#restart');
+    await b.locator('#verify').waitFor({ state: 'visible' });
+    assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 1, 'deleted only after the explicit choice');
+    await a.fill('#code', '246810'); await a.click('#confirm');
+    await statusMatches(a, /غير موجودة/);                           // tab A's attempt was replaced
+    await secretGone(a);
+    await b.fill('#code', '246810'); await b.click('#confirm');
+    await b.locator('#enrolled').waitFor({ state: 'visible' });
   }
-  await page.locator('#begin').waitFor({ state: 'visible' });
-  await page.fill('#device', 'هاتف QA');
-  await page.click('#begin');
-  await page.locator('#verify').waitFor({ state: 'visible' });
-  assert.match(await page.getAttribute('#qr', 'src'), /^data:image\/svg\+xml/);
-  assert.equal(await page.textContent('#secret'), 'QAFAKESECRET');
-  await page.fill('#code', '111111'); await page.click('#confirm');
-  await page.waitForFunction(() => /غير صحيح/.test(document.getElementById('status').textContent));
-  await page.fill('#code', '٢٤٦٨١٠'); await page.click('#confirm');
-  await page.locator('#enrolled').waitFor({ state: 'visible' });
-  assert.equal(await page.textContent('#level'), 'محققة بعاملين');
-  assert.equal(await page.textContent('#secret'), '', 'the enrollment secret is cleared after success');
-  const stored = JSON.parse(await page.evaluate(() => localStorage.getItem('freshfries-v38-pilot-session')));
-  assert.equal(JSON.parse(Buffer.from(stored.access_token.split('.')[1], 'base64url')).aal, 'aal2', 'the shared LUXE session now carries aal2');
-  await page.reload();
-  await page.locator('#enrolled').waitFor({ state: 'visible' });
-  assert.ok(await page.locator('#begin').isHidden());
   assert.deepEqual(errors, []); assert.deepEqual(csp, []);
   await browser.close();
-  return { calls, status: await Promise.resolve('ok') };
+  return result;
 }
 
 (async () => {
-  const ok = await run();
-  assert.ok(ok.calls.includes('POST /auth/v1/factors') && ok.calls.some(c => /verify$/.test(c)));
+  for (const scenario of ['happy', 'switch-account', 'logout-during-start', 'logout-during-confirm', 'overlapping-tabs']) {
+    const r = await run({ scenario });
+    console.log('ok   ' + scenario);
+    if (scenario === 'happy') assert.ok(r.calls.includes('POST /auth/v1/factors') && r.calls.some(c => /verify$/.test(c)));
+  }
   const tampered = await run({ tamper: true });
   assert.ok(!tampered.calls.some(c => c.startsWith('POST')), 'a tampered library is blocked by SRI before any auth call');
-  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, shared session upgraded to aal2, wrong code refused, secret cleared, no CSP violations; tampered library blocked');
+  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, aal2 upgrade, wrong code refused, secret cleared; identity-bound lifecycle (account switch, sign-out during start/confirm, overlapping tabs); no CSP violations; tampered library blocked');
 })().catch(e => { console.error(e); process.exit(1); });

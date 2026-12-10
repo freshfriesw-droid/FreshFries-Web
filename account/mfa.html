@@ -21,6 +21,11 @@
     <label>اسم الجهاز (اختياري) <input id="device" maxlength="40" autocomplete="off"></label>
     <button id="begin" type="button">بدء التسجيل</button>
   </section>
+  <section id="resume" hidden>
+    <p>إن كانت المحاولة السابقة مفتوحة في نافذة أو جهاز آخر فأكملها هناك. الإلغاء يبطل رمزها.</p>
+    <button id="restart" type="button">إلغاء المحاولة السابقة والبدء من جديد</button>
+    <button id="keep" type="button" class="secondary">إبقاؤها</button>
+  </section>
   <section id="verify" hidden>
     <ol>
       <li>افتح تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو ما يماثلهما).</li>
