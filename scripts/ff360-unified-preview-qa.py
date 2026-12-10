@@ -12,7 +12,7 @@ def main():
    <textarea id="ff50RequestItems">1 fixture</textarea><button id="ff50RequestSave">save change</button>
   </main>""")
   page.evaluate("""() => {
-   window.user={id:'synthetic'};window.data={role:'manager'};window.ff28Epoch=1;
+   window.user={id:'synthetic'};window.data={role:'manager',orders:[{id:'order1',branch_id:'b1'},{id:'order2',branch_id:'b2'}]};window.ff28Epoch=1;window.canAction=action=>action==='edit_order';
    window.ff50RequestOrderId='order1';window.ff49Catalog=[];window.ff49CatalogActor=null;window.ff49CatalogAt=0;
    window.calls=0;window.saves=[];window.delayed=false;window.rpc=async name=>{
     if(name!=='ff49_catalog')throw Error('unexpected RPC');calls++;
@@ -52,6 +52,15 @@ def main():
   area('ff50RequestSave').click();page.wait_for_function('typeof resolveCatalog==="function"')
   page.evaluate("window.dispatchEvent(new Event('ff-luxe-session-reset'));delayed=false;resolveCatalog()")
   page.wait_for_timeout(100);assert review(change).is_hidden() and page.evaluate('saves.length')==3
+  # Permission changes must invalidate the old preview; preserve the existing
+  # edit_order contract instead of inventing a separate role allow-list.
+  page.evaluate("data.role='supervisor';canAction=a=>a==='edit_order'")
+  area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+  page.evaluate("canAction=()=>false")
+  area('ff50RequestSave').click();assert page.evaluate('saves.length')==3
+  page.evaluate("canAction=a=>a==='edit_order'")
+  area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+  area('ff50RequestSave').click();assert page.evaluate('saves.length')==4
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)
 if __name__=="__main__":main()

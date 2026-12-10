@@ -26,14 +26,18 @@ let drafts=new WeakMap(),reviews=new WeakMap(),previewSeq=new WeakMap(),generati
 function previewScope(area){
  const actor=typeof user!=='undefined'?user?.id:null;
  const role=typeof data!=='undefined'?data?.role:null;
- if(!actor||!['manager','customer_service'].includes(role))return null;
+ if(!actor||!role)return null;
+ if(area.id==='ff49ReserveItems'&&!['manager','customer_service'].includes(role))return null;
+ if(area.id==='ff50RequestItems'&&(typeof canAction!=='function'||!canAction('edit_order')))return null;
  const epoch=typeof ff28Epoch!=='undefined'?ff28Epoch:null;
  const target=area.id==='ff49ReserveItems'?$('ff49ReserveBranch')?.value:area.id==='ff50RequestItems'?(typeof ff50RequestOrderId!=='undefined'?ff50RequestOrderId:null):null;
  if(['ff49ReserveItems','ff50RequestItems'].includes(area.id)&&!target)return null;
- return JSON.stringify([actor,role,epoch,generation,area.id,target]);
+ const branch=area.id==='ff50RequestItems'?(data?.orders||[]).find(o=>o.id===target)?.branch_id:null;
+ if(area.id==='ff50RequestItems'&&!branch)return null;
+ return JSON.stringify([actor,role,epoch,generation,area.id,target,branch]);
 }
 function clearPreview(area){
- drafts.delete(area);previewSeq.set(area,(previewSeq.get(area)||0)+1);
+ drafts.delete(area);previewSeq.set(area,Symbol('preview revision'));
  const block=reviews.get(area);if(block){block.hidden=true;block.replaceChildren()}
 }
 // Resolve quantity lines with the same parser used by submission.
