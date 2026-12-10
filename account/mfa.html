@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; connect-src https://api.freshfriesz.com; img-src data:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>التحقق الثنائي — Fresh Fries 360</title>
+<link rel="stylesheet" href="./mfa.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/dist/umd/supabase.js" integrity="sha384-Tgoms7a53eyQOCcKXlBrA1X967mm3BHK43f3979dACl74tZlLW+O85pmfCuhfUtx" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script type="module" src="../scripts/ff360-mfa-page.mjs" data-url="https://api.freshfriesz.com" data-key="sb_publishable_CJ8mR24mwpTyh2NerElb7g_R_t6xuQ4" data-storage="freshfries-v38-pilot-session" id="ff360-mfa-config"></script>
+</head>
+<body>
+<main>
+  <h1>التحقق الثنائي (تطبيق المصادقة)</h1>
+  <p class="note">تسجيل تطبيق مصادقة على هاتفك يضيف رمزًا من 6 أرقام عند الدخول. <strong>التسجيل لا يفرض شيئًا الآن</strong>؛ فرضه على الأدوار الحساسة قرار منفصل يعتمده المدير العام بعد اختبار الدخول والطوارئ والاستعادة.</p>
+  <p id="status" role="status" aria-live="polite">جارٍ التحقق من الجلسة…</p>
+  <section id="enrolled" hidden><p>✅ التحقق الثنائي مسجّل لهذا الحساب. مستوى الجلسة الحالية: <b id="level"></b></p></section>
+  <section id="start" hidden>
+    <label>اسم الجهاز (اختياري) <input id="device" maxlength="40" autocomplete="off"></label>
+    <button id="begin" type="button">بدء التسجيل</button>
+  </section>
+  <section id="verify" hidden>
+    <ol>
+      <li>افتح تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو ما يماثلهما).</li>
+      <li>امسح الرمز، أو أدخل المفتاح يدويًا.</li>
+      <li>أدخل الرمز المكوّن من 6 أرقام الظاهر في التطبيق.</li>
+    </ol>
+    <img id="qr" alt="رمز QR لتسجيل التطبيق" width="200" height="200">
+    <p>المفتاح اليدوي: <code id="secret" dir="ltr"></code></p>
+    <p class="warn">لا تشارك هذا الرمز أو المفتاح مع أحد، ولا تلتقط له صورة.</p>
+    <label>الرمز <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" dir="ltr"></label>
+    <button id="confirm" type="button">تأكيد</button>
+    <button id="cancel" type="button" class="secondary">إلغاء التسجيل</button>
+  </section>
+  <p><a href="../">العودة إلى LUXE</a></p>
+</main>
+</body>
+</html>
