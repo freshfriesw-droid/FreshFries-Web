@@ -361,6 +361,11 @@ AS $function$
                                                                                                                                                          -- removal of old driver assignments, and individual permission reset.
                                                                                                                                                             PERFORM public.ff38_admin_staff_set_access(p_user,'cashier',ARRAY[v_branch]);
                                                                                                                                                                UPDATE public.ff_profiles SET role='assembly' WHERE user_id=p_user;
+ -- The intermediate cashier conversion can retain a same-branch desk. Clear it on the final assembly role and audit the scope removal.
+ WITH removed AS (
+  DELETE FROM public.ff_luxe_cashier_staff_desks sd WHERE sd.user_id=p_user RETURNING desk_code
+ ) INSERT INTO public.ff_audit_log(actor_id,action,entity_type,entity_id,details)
+ SELECT auth.uid(),'a05_cashier_desk_reset','employee',p_user,pg_catalog.jsonb_build_object('old_desk',desk_code,'new_role','assembly') FROM removed;
                                                                                                                                                                   UPDATE public.ff_v9_assembly_access SET enabled=false WHERE user_id=p_user;
                                                                                                                                                                      DELETE FROM public.ff_user_branches WHERE user_id=p_user;
                                                                                                                                                                         INSERT INTO public.ff_user_branches(user_id,branch_id) VALUES(p_user,v_branch);
