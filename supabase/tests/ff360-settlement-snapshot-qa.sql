@@ -13,6 +13,7 @@ BEGIN
  INSERT INTO public.ff38_order_additions(id,order_id,status,amount,requested_by) VALUES(a,o,'pending',0,m);
  INSERT INTO public.ff38_order_addition_items(addition_id,item_name,quantity,unit_price,line_total,item_notes) VALUES(a,'QA Add',1,200,200,'');
  UPDATE public.ff38_order_additions SET amount=200 WHERE id=a;
+ INSERT INTO public.ff52_addition_pos(addition_id,invoice_ref,recorded_by) VALUES(a,'QA-POS-001',m);
  UPDATE public.ff38_order_additions SET status='invoiced',invoiced_by=m,invoiced_at=now() WHERE id=a;
  UPDATE public.ff38_delivery_tasks SET phase='delivered',delivered_at=now() WHERE order_id=o;
  UPDATE public.ff_orders SET status='delivered' WHERE id=o;
