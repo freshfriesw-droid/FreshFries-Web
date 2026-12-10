@@ -26,15 +26,16 @@ requests=[]
 server_open=False
 stopped=False
 ready=False
+preview_checkpoint=None
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome',headless=True)
  page=browser.new_page()
  def respond(route):
-  global stopped
+  global stopped,preview_checkpoint
   req=route.request; url=req.url
   if url=='https://freshfriesz.com/':
    return route.fulfill(status=200,content_type='text/html; charset=utf-8',body=fixture)
-  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=82e89352':
+  if url=='https://freshfriesz.com/scripts/ff360-google-oauth.mjs?v=d168-recovery-20261210':
    return route.fulfill(status=200,content_type='text/javascript',body=module)
   if url.startswith('https://freshfriesz.com/api/google/oauth/'):
    action=url.rsplit('/',1)[1]
@@ -56,10 +57,15 @@ with sync_playwright() as p:
     assert req.headers.get('authorization')=='Bearer fixture.header.signature'
     assert payload['target']=='sam_mall'
     scan='12345678-1234-4234-8234-123456789abc'
+    if payload['action']=='status':
+     assert payload==dict(target='sam_mall',action='status')
+     if preview_checkpoint is None:return route.fulfill(status=409,json={'error':'MENU_PREVIEW_STALE'})
+     return route.fulfill(json=preview_checkpoint)
     rev=0 if payload['action']=='start' else payload['revision']+1
     if rev: assert payload==dict(target='sam_mall',action='advance',scanId=scan,revision=rev-1)
     result=dict(mode='preview_only',target='sam_mall',scanId=scan,revision=rev,phase='inventory' if rev==0 else 'photos',sourcePhotos=2,targetPhotos=0 if rev==0 else 2,checkedPhotos=min(rev,4))
     if rev==4: result.update(phase='complete',result='different',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
+    preview_checkpoint=result
     return route.fulfill(json=result)
    if action=='menu-audit':
     assert req.all_headers().get('origin')=='https://freshfriesz.com'
@@ -126,16 +132,35 @@ with sync_playwright() as p:
  assert json.loads(requests[-1][3])=={'comparison':'d168'}
  start_preview=page.get_by_role('button',name='بدء جرد الصور — قراءة فقط')
  next_preview=page.get_by_role('button',name='متابعة جرد الصور')
+ recover_preview=page.get_by_role('button',name='استعادة الجرد الحالي — قراءة فقط')
  expect(start_preview).to_be_enabled()
  expect(next_preview).to_be_disabled()
+ expect(recover_preview).to_be_enabled()
+ recover_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('لا يوجد جرد صالح')
+ expect(start_preview).to_be_enabled()
  start_preview.click()
  expect(page.get_by_role('status')).to_contain_text('جرد جزئي')
  expect(next_preview).to_be_enabled()
  assert [x[0] for x in requests][-4:]==['menu-copy-preview']*4
+ # Reinspect clears the local component checkpoint, simulating navigation/reload.
+ inspect.click()
+ expect(recover_preview).to_be_enabled()
+ expect(next_preview).to_be_disabled()
+ before=len(requests)
+ recover_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('تمت استعادة الجرد الحالي')
+ expect(next_preview).to_be_enabled()
+ assert len(requests)==before+1 and json.loads(requests[-1][3])=={'target':'sam_mall','action':'status'}
  next_preview.click()
  expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
  expect(next_preview).to_be_disabled()
  expect(page.get_by_text('توجد فروق؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
+ before=len(requests)
+ recover_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
+ expect(next_preview).to_be_disabled()
+ assert len(requests)==before+1 and json.loads(requests[-1][3])=={'target':'sam_mall','action':'status'}
  expect(stop).to_be_disabled()
  stop_check.check()
  expect(stop).to_be_enabled()
@@ -145,6 +170,7 @@ with sync_playwright() as p:
  expect(audit).to_be_disabled()
  expect(compare).to_be_disabled()
  expect(stop).to_be_disabled()
+ expect(recover_preview).to_be_disabled()
  page.evaluate('window.fixtureScope()')
  expect(page.get_by_text('سام مول — المحتوى: مطابق؛ عدد روابط الصور: مختلف',exact=True)).to_have_count(0)
  expect(inspect).to_be_disabled()
