@@ -22,12 +22,24 @@ function fixture({fastLogoutTimeout=false}={}){
 const until=async(fn)=>{for(let i=0;i<100&&!fn();i++)await new Promise(r=>setImmediate(r));assert.ok(fn(),'fixture did not reach expected stage')};
 (async()=>{
  let f=fixture();assert.equal(await f.ctx.window.ffLuxeSubscribePush(),true);assert.ok(f.calls.some(x=>x[0].includes('/rest/')&&x[1]==='Bearer token-A'));assert.ok(f.calls.some(x=>x[0].includes('/functions/')&&x[1]==='Bearer token-A'));
- await f.ctx.window.ffLuxeBeforeLogout();assert.equal(JSON.parse(f.calls.findLast(x=>x[0].includes('/rest/'))[2]).p_enabled,false);assert.equal(f.calls.at(-1)[0],'unsubscribe');assert.equal(await f.ctx.window.ffLuxeSubscribePush(),false);
+ await f.ctx.window.ffLuxeBeforeLogout();assert.equal(JSON.parse(f.calls.findLast(x=>x[0].includes('/rest/'))[2]).p_enabled,false);assert.ok(f.calls.some(x=>x[0]==='unsubscribe'));assert.equal(await f.ctx.window.ffLuxeSubscribePush(),false);
  f=fixture();f.permission('default');let pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.prompt);f.reset('B');f.permission('granted');f.prompt.resolve('granted');assert.equal(await pending,false);assert.equal(f.calls.length,0);assert.equal(f.toasts.length,0);
  f=fixture();const gate=f.holdConfig();pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.calls.length===1);f.reset('A');gate.resolve();assert.equal(await pending,false);assert.equal(f.calls.length,1);assert.equal(f.status.textContent,'');
  f=fixture();const subGate=f.holdSubscribe();pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.calls.some(x=>x[0]==='subscribe'));f.reset('B');subGate.resolve();assert.equal(await pending,false);assert.ok(!f.calls.some(x=>x[0].includes('/rest/')));
- f=fixture();const deviceGate=f.holdDevice();pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.calls.some(x=>x[0].includes('/rest/')));const closing=f.ctx.window.ffLuxeBeforeLogout();deviceGate.resolve();assert.equal(await pending,false);await closing;assert.equal(JSON.parse(f.calls.findLast(x=>x[0].includes('/rest/'))[2]).p_enabled,false);assert.equal(f.calls.at(-1)[0],'unsubscribe');assert.ok(!f.calls.some(x=>x[0].includes('/functions/')&&x[1]));
+ f=fixture();const deviceGate=f.holdDevice();pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.calls.some(x=>x[0].includes('/rest/')));const closing=f.ctx.window.ffLuxeBeforeLogout();deviceGate.resolve();assert.equal(await pending,false);await closing;assert.equal(JSON.parse(f.calls.findLast(x=>x[0].includes('/rest/'))[2]).p_enabled,false);assert.ok(f.calls.some(x=>x[0]==='unsubscribe'));assert.ok(!f.calls.some(x=>x[0].includes('/functions/')&&x[1]));
  f=fixture({fastLogoutTimeout:true});const stalled=f.holdSubscribe();pending=f.ctx.window.ffLuxeSubscribePush();await until(()=>f.calls.some(x=>x[0]==='subscribe'));await f.ctx.window.ffLuxeBeforeLogout();f.reset('B');assert.equal(await f.ctx.window.ffLuxeSubscribePush(),false);stalled.resolve();assert.equal(await pending,false);await until(()=>f.status.textContent==='');assert.ok(!f.calls.some(x=>x[0].includes('/rest/')));
+ // Browser invalidation must start even when the disable request has not settled.
+ f=fixture({fastLogoutTimeout:true});assert.equal(await f.ctx.window.ffLuxeSubscribePush(),true);
+ const disableGate=f.holdDevice();const closeWithDelay=f.ctx.window.ffLuxeBeforeLogout();
+ await until(()=>f.calls.some(x=>x[0]==='unsubscribe'));await closeWithDelay;
+ assert.ok(f.calls.some(x=>x[0]==='unsubscribe'));f.reset('B');assert.equal(await f.ctx.window.ffLuxeSubscribePush(),false);
+ disableGate.resolve();
+ // A pending registration must not postpone local invalidation of the captured subscription.
+ f=fixture({fastLogoutTimeout:true});const activeGate=f.holdDevice();pending=f.ctx.window.ffLuxeSubscribePush();
+ await until(()=>f.calls.some(x=>x[0].includes('/rest/')));const closeWhileRegistering=f.ctx.window.ffLuxeBeforeLogout();
+ await until(()=>f.calls.some(x=>x[0]==='unsubscribe'));await closeWhileRegistering;f.reset('B');
+ assert.equal(await f.ctx.window.ffLuxeSubscribePush(),false);activeGate.resolve();assert.equal(await pending,false);
+ assert.ok(!f.calls.some(x=>x[1]==='Bearer token-B'));
  assert.match(html,/await window\.ffLuxeBeforeLogout\?\.\(\);if\(seq!==ff28Epoch\)return;const \{error\}=await client\.auth\.signOut/);
- console.log('PASS LUXE-15 session-bound push: active account, old permission, same-account reset, switched subscription, logout ordering, no stale test');
+ console.log('PASS LUXE-15 session-bound push: active account, old permission, same-account reset, switched subscription, logout ordering, prompt local invalidation, no stale test');
 })().catch(e=>{console.error(e);process.exitCode=1});

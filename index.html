@@ -5091,12 +5091,12 @@ function appendGoogleOAuth(body){
     if(server===false){const d=await transport.readiness();if(!valid())throw Error('session');ready=d.ready;const stages={ready:'تهيئة الخادم سليمة',vault_key_format:'إعداد مفتاح الخزنة غير صالح',runtime_crypto:'تعذر تهيئة التشفير',owner_format:'إعداد هوية المالك غير صالح',client_id_format:'إعداد عميل Google غير صالح',client_secret_format:'إعداد سر العميل غير صالح',auth_key_format:'إعداد مصادقة النظام غير صالح',runtime_initialization:'تعذر تهيئة الخدمة'};status.textContent='الخادم يستجيب؛ بوابة الاتصال الخارجي مغلقة. '+stages[d.stage]+'؛ لا يعني ذلك تهيئة مخزن الربط أو المصادقة الفعلية.';}
     else{const r=await transport.status();if(!valid())throw Error('session');connectionState=r.state;connected=r.state==='connected';const labels={connected:'متصل',disconnected:'غير متصل',stopped:'متوقف',reauthorize:'يتطلب تفويضًا جديدًا',revoke_pending:'إلغاء معلق'};status.textContent='حالة المصادقة: '+labels[r.state]+'؛ صلاحيات ملفات الفروع لم تُختبر بعد.';}
    }
-  }catch(e){clearPreview();if(current()&&action==='preview-status'&&['MENU_PREVIEW_STALE','INVALID_REQUEST','NOT_FOUND'].includes(e?.code)){evidence.replaceChildren();status.textContent=e.code==='MENU_PREVIEW_STALE'?'لا يوجد جرد صالح لهذه الجلسة والفرع؛ ابدأ جردًا جديدًا عند الحاجة.':'استعادة الجرد غير متاحة في إصدار الخادم المنشور؛ لم يُجرَ طلب جديد إلى Google.';}else if(current()){server=null;connected=false;connectionState=null;ready=false;check.checked=false;stopCheck.checked=false;evidence.replaceChildren();const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',REAUTHORIZATION_REQUIRED:'انتهى التفويض أو أُلغي؛ يلزم تفويض جديد من المالك.',REFRESH_FAILED:'تعذر تجديد رمز الوصول؛ لم تُقرأ القوائم.',INVALID_TOKEN_RESPONSE:'استجابة تجديد المصادقة غير مطابقة؛ لم تُقرأ القوائم.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.',MENU_PROVIDER_DENIED:'رفضت Google قراءة القائمة.',MENU_PROVIDER_UNAVAILABLE:'تعذر الوصول إلى Google.',MENU_RESPONSE_INVALID:'استجابة قائمة الطعام غير مطابقة.',MENU_RESOURCE_MISMATCH:'تعذر تأكيد هوية الملف التجاري.',MENU_INELIGIBLE:'أحد الملفات غير مؤهل لقائمة الطعام.',INVALID_REQUEST:'هذا الطلب غير متاح في إصدار الخادم الحالي.',NOT_FOUND:'مسار الجرد غير منشور في الخادم الحالي.',MENU_PREVIEW_STALE:'انتهت أو تغيرت نقطة الجرد؛ افحص الخادم واستعد الجرد الحالي قبل البدء من جديد.',MENU_PLAN_CHANGED:'تغيرت بيانات المصدر أو الوجهة أثناء الجرد.',MENU_MEDIA_INVENTORY_INCOMPLETE:'تعذر إكمال جرد الصور ضمن الحدود.',MENU_REQUEST_BUDGET:'بلغ الطلب الحد المسموح للاتصالات الخارجية.',MENU_WRITE_DENIED:'رفضت الخدمة صلاحية الجرد.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة',audit:'قراءة القوائم',compare:'مقارنة القوائم','preview-start':'جرد الصور','preview-next':'متابعة الجرد','preview-status':'استعادة الجرد',stop:'إيقاف الربط'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
+  }catch(e){clearPreview();if(current()&&action==='preview-status'&&['MENU_PREVIEW_STALE','INVALID_REQUEST','NOT_FOUND'].includes(e?.code)){evidence.replaceChildren();status.textContent=e.code==='MENU_PREVIEW_STALE'?'لا يوجد جرد صالح لهذه الجلسة والفرع؛ ابدأ جردًا جديدًا عند الحاجة.':'استعادة الجرد غير متاحة في إصدار الخادم المنشور؛ لم يُجرَ طلب جديد إلى Google.';}else if(current()){server=null;connected=false;connectionState=null;ready=false;check.checked=false;stopCheck.checked=false;evidence.replaceChildren();const codes={FORBIDDEN:'رفض الخادم صلاحية الحساب أو الجلسة (403).',PREPARE_ORIGIN_DENIED:'رفض الخادم مصدر طلب التهيئة؛ لم يبدأ التحقق من الحساب.',PREPARE_AUTH_CHECK_FAILED:'تعذر التحقق من رمز الحساب عبر خدمة المصادقة؛ لم تتم التهيئة.',OWNER_MISMATCH:'الحساب المتحقق منه لا يطابق هوية المالك المعتمدة في خادم الربط.',AUTH_REQUIRED:'يتطلب الخادم جلسة دخول صالحة (401).',SESSION_CHANGED:'تغيرت جلسة الإدارة أثناء الطلب.',EXTERNAL_GATE_CLOSED:'بوابة الاتصال الخارجي مغلقة؛ تحقق من مرحلة الربط.',CONNECTION_DISABLED:'المخزن ليس في حالة التهيئة الأولى.',OAUTH_UNAVAILABLE:'تعذر تهيئة خادم الربط (503).',OAUTH_BUSY:'هناك طلب ربط جارٍ؛ افحص الحالة.',NOT_CONNECTED:'لم يتم ربط الحساب.',REAUTHORIZATION_REQUIRED:'انتهى التفويض أو أُلغي؛ يلزم تفويض جديد من المالك.',REFRESH_FAILED:'تعذر تجديد رمز الوصول؛ لم تُقرأ القوائم.',INVALID_TOKEN_RESPONSE:'استجابة تجديد المصادقة غير مطابقة؛ لم تُقرأ القوائم.',INVALID_RESPONSE:'استجابة الخادم غير مطابقة.',POPUP_BLOCKED:'المتصفح منع نافذة التفويض.',MENU_PROVIDER_DENIED:'رفضت Google قراءة القائمة.',MENU_PROVIDER_UNAVAILABLE:'تعذر الوصول إلى Google.',MENU_RESPONSE_INVALID:'استجابة قائمة الطعام غير مطابقة.',MENU_RESOURCE_MISMATCH:'تعذر تأكيد هوية الملف التجاري.',MENU_INELIGIBLE:'أحد الملفات غير مؤهل لقائمة الطعام.',INVALID_REQUEST:'هذا الطلب غير متاح في إصدار الخادم الحالي.',NOT_FOUND:'مسار الجرد غير منشور في الخادم الحالي.',MENU_PREVIEW_STALE:'انتهت أو تغيرت نقطة الجرد؛ افحص الخادم واستعد الجرد الحالي قبل البدء من جديد.',MENU_PLAN_CHANGED:'تغيرت بيانات المصدر أو الوجهة أثناء الجرد.',MENU_MEDIA_INVENTORY_INCOMPLETE:'تعذر إكمال جرد الصور ضمن الحدود.',MENU_REQUEST_BUDGET:'بلغ الطلب الحد المسموح للاتصالات الخارجية.',MENU_WRITE_DENIED:'رفضت الخدمة صلاحية الجرد.'};const phase={health:'فحص الخادم',prepare:'تهيئة المخزن',connect:'المصادقة',audit:'قراءة القوائم',compare:'مقارنة القوائم','preview-start':'جرد الصور','preview-next':'متابعة الجرد','preview-status':'استعادة الجرد',stop:'إيقاف الربط'}[action];status.textContent=phase+' — '+(Object.hasOwn(codes,e?.code)?codes[e.code]:'تعذر تأكيد العملية أو الجلسة.')+' افحص الخادم مجددًا؛ لا تفترض نجاح الربط.';}}
   finally{clearInterval(timer);clearTimeout(timeout);window.removeEventListener('ff-luxe-session-reset',resetSession);if(active===controller){active=null;previewActive=false;}controls();}
  }
- panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),create('p','ff360-muted','إصدار واجهة الربط F1.7'),status,inspect,label,prepare,connect,audit,compare,target,previewStart,previewNext,previewRecover,previewCancel,stopLabel,stop,evidence);body.append(panel);
+ panel.append(create('h3','','ربط Google الرسمي'),create('p','ff360-muted','المصادقة مقيدة بالحساب المعتمد؛ لا نشر ولا تعديل لقائمة الطعام من هذه الواجهة.'),create('p','ff360-muted','إصدار واجهة الربط F1.8'),status,inspect,label,prepare,connect,audit,compare,target,previewStart,previewNext,previewRecover,previewCancel,stopLabel,stop,evidence);body.append(panel);
  panel.ff360OAuthReset=reset;controls();
- void import('./scripts/ff360-google-oauth.mjs?v=d168-recovery-20261210').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
+ void import('./scripts/ff360-google-oauth.mjs?v=f1-prepare-denial-20261210').then(m=>{if(panel.isConnected){module=m;controls();}}).catch(()=>{if(panel.isConnected)status.textContent='تعذر تحميل وحدة الربط؛ لا إجراء متاح.';});
 }
 function appendOfferReference(body){
  const panel=create('section','ff360-module hidden');panel.hidden=true;panel.dataset.ff360OfferReference='';
@@ -7827,12 +7827,12 @@ render();
    const result=await response.json().catch(()=>({}));return {response,result};
   }finally{clearTimeout(timer)}
  }
- async function ffPushDevice(lease,sub,enabled,closing=false){
+ async function ffPushDevice(lease,payload,enabled,closing=false){
   const token=await ffPushToken(lease,closing);ffPushCheck(lease,closing);
   // Pin the bearer to the captured session, not a mutable client's next auth state.
   const {response,result}=await ffPushHTTP('/rest/v1/rpc/ff27_push_device',{
    method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.key,'Authorization':'Bearer '+token},
-   body:JSON.stringify({p_sub:sub.toJSON(),p_enabled:enabled})
+   body:JSON.stringify({p_sub:payload,p_enabled:enabled})
   });ffPushCheck(lease,closing);
   if(!response.ok||result?.ok!==true||result.enabled!==enabled)throw Error(result?.message||'تعذر تأكيد ربط جهاز الإشعارات');
  }
@@ -7874,13 +7874,13 @@ render();
      if(old.length!==key.length||old.some((b,i)=>b!==key[i])){await sub.unsubscribe();ffPushCheck(lease);sub=null}
     }
     if(!sub){sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});ffPushCheck(lease)}
-    try{await ffPushDevice(lease,sub,true)}
+    try{await ffPushDevice(lease,sub.toJSON(),true)}
     catch(e){
      ffPushCheck(lease);
      if(!/SUBSCRIPTION_OWNED_BY_ANOTHER_USER/.test(String(e?.message)))throw e;
      await sub.unsubscribe();ffPushCheck(lease);
      sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});ffPushCheck(lease);
-     await ffPushDevice(lease,sub,true);
+     await ffPushDevice(lease,sub.toJSON(),true);
     }
     ffPushCheck(lease);ffPushSyncedUser=lease.id;ffPushSyncedAt=Date.now();
     ffPushStatus('✅ إشعارات الخلفية مفعلة لهذا الجهاز — التفعيل مستمر بعد إعادة الدخول');
@@ -7914,14 +7914,24 @@ render();
  window.ffLuxeBeforeLogout=async()=>{
   const lease=ffPushLease();ffPushClosing=true;ffPushSyncedAt=0;ffPushSyncedUser='';
   if(!ffPushCleanup){
+   const previous=ffPushWork;
    const work=(async()=>{
-    if(ffPushWork)await ffPushWork;
-    if(!lease.current())return;
+    const targets=new Map();
     try{
-     const reg=await registration;ffPushCheck(lease,true);const sub=await reg?.pushManager?.getSubscription();ffPushCheck(lease,true);
-     if(sub){try{await ffPushDevice(lease,sub,false,true)}catch{}
-      ffPushCheck(lease,true);try{await sub.unsubscribe()}catch{}}
-    }catch{}
+     const reg=await registration;ffPushCheck(lease,true);const pm=reg?.pushManager;if(!pm)return;
+     // Invalidate captured local subscriptions promptly; the server cleanup is ordered after any in-flight registration.
+     const capture=async()=>{
+      const sub=await pm.getSubscription();ffPushCheck(lease,true);if(!sub)return;
+      const payload=sub.toJSON();if(!payload?.endpoint||targets.has(payload.endpoint))return;
+      const invalidation=Promise.resolve().then(()=>sub.unsubscribe()).catch(()=>{});
+      targets.set(payload.endpoint,{payload,invalidation});
+     };
+     await capture();
+     if(previous)await previous;
+     if(!lease.current())return;
+     await capture();
+     for(const {payload} of targets.values()){try{await ffPushDevice(lease,payload,false,true)}catch{}}
+    }catch{}finally{await Promise.all([...targets.values()].map(x=>x.invalidation))}
    })();
    ffPushCleanup=work;void work.finally(()=>{if(ffPushCleanup===work)ffPushCleanup=null});
   }
@@ -8964,7 +8974,7 @@ const reset=resetUI;resetUI=function(){mode='';document.body.classList.remove('f
 <script src="./scripts/luxe-a07-elements.js?v=20261125-step10" defer></script>
 <script src="./scripts/luxe-a07-design.js?v=20261125-step05" defer></script>
 <script src="./scripts/luxe-a08-dashboard.js?v=20261125-step04" defer></script>
-<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261207-report-drift" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
+<script src="./scripts/luxe-dashboard-studio.js?v=20261125-step08" defer></script><script src="./scripts/luxe-operational-fixes-20261121.js" defer></script><script src="./scripts/luxe-operational-polish-20261121.js" defer></script><script src="./scripts/luxe-driver-cancel-20261122.js" defer></script><script src="./scripts/luxe-foreground-ring-20261122.js" defer></script><script src="./scripts/luxe-cashier-destinations-20261122.js" defer></script><script src="./scripts/luxe-collapsible-sections-manager-create-20261123.js" defer></script><script src="./scripts/luxe-f01-operational-day-20261123.js" defer></script><script src="./scripts/luxe-completed-universal-20261123.js?v=20261125-a10" defer></script><script src="./scripts/luxe-history-period-20261123.js" defer></script><script src="./scripts/luxe-shared-photo-menu-20261123.js?v=20261125-step05" defer></script><script src="./scripts/luxe-burger-kitchen-20261123.js?v=20261123-unified-menu3" defer></script><script src="./scripts/luxe-case-alerts-20261123.js" defer></script><script src="./scripts/luxe-unified-order-inputs-20261123.js?v=20261124-fix08-additions" defer></script><script src="./scripts/luxe-order-customer-edit-20261123.js?v=20261124-first-edit-alert" defer></script><script src="./scripts/luxe-one-time-rewards-20261123.js" defer></script><script src="./scripts/luxe-completed-detail-popup-20261123.js" defer></script><script src="./scripts/luxe-report-center-20261123.js?v=20261210-report-evidence" defer></script><script src="./scripts/luxe-content-studio.js?v=20261125-step10" defer></script><script src="./scripts/luxe-content-delegation.js?v=20261125-step07" defer></script><script src="./scripts/luxe-all-menus-fold-20261123.js?v=20261123-unified-menu3" defer></script><script defer src="scripts/luxe-a05-branch-policy.js"></script><script defer src="./scripts/luxe-a06-navigation.js"></script><script defer src="./scripts/luxe-a11-communications.js?v=20261126-step11"></script><script defer src="./scripts/luxe-a12-recovery.js?v=20261125-a12-legacy"></script><script id="ff360-official-picker-v1">
 /* FF360 Decision 71: one canonical product picker, legacy transport only.
  * No customer information, credentials or order identifiers cross the menu origin.
  * Operational RPCs still enforce their existing session/branch permissions. */
