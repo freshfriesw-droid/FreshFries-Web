@@ -78,46 +78,37 @@ async function boundState(auth, expect) {
 async function assertBound(auth, expect) {
   if (!sameIdentity(await currentIdentity(auth).catch(() => null), expect)) throw fail('USER_CHANGED');
 }
-async function serverConfirmsUser(auth, expect) {
-  const { data, error } = await auth.getUser();
-  if (error || data?.user?.id !== expect.userId) throw fail('USER_CHANGED');
-}
 const notFound = e => e && (e.status === 404 || /not.?found/i.test(e.message || '') || e.code === 'mfa_factor_not_found');
-async function unenrollUnverified(auth, expect, ids) {
-  await serverConfirmsUser(auth, expect);
-  // Re-read the server's list right before deleting: only factors that are still unverified
-  // and still belong to this user are removed; one already gone (another tab) is fine.
-  const fresh = await boundState(auth, expect);
-  for (const id of ids) {
-    const f = fresh.factors.find(x => x.id === id);
-    if (!f) continue;
-    if (f.status !== 'unverified') throw fail(f.status === 'verified' ? 'VERIFIED_FACTOR_LOCKED' : 'FACTOR_STATE_UNKNOWN');
-    await assertBound(auth, expect);
-    const { error } = await auth.mfa.unenroll({ factorId: id });
-    if (error && !notFound(error)) throw fail('CLEANUP_FAILED');
-  }
-}
 
-// An unfinished (unverified) registration may be open in another tab or on another device,
-// so it is never removed automatically: the caller gets PENDING_EXISTS and must ask the user,
-// then call again with replaceUnverified: true.
-export async function startEnrollment(auth, { deviceName, expect, replaceUnverified = false } = {}) {
+// No factor is ever deleted or replaced from the browser. The auth API offers no atomic
+// "delete only if still unverified" call, so a client-side check-then-delete can race a
+// verification on another device. An unfinished (unverified) registration is inert: it
+// cannot raise the session to aal2 without its code. Removing leftovers is a server-side
+// matter that needs an approved atomic contract (not part of this package).
+//
+// An unfinished registration may be open in another tab or on another device, so by default
+// the caller gets PENDING_EXISTS and must ask the user; with alongsideUnverified: true a new
+// registration is started NEXT TO it (nothing is removed).
+export async function startEnrollment(auth, { deviceName, expect, alongsideUnverified = false } = {}) {
   const state = await loadState(auth);
   if (!state.signedIn) throw fail('AUTH_REQUIRED');
   if (!sameIdentity(state.identity, expect)) throw fail('USER_CHANGED');
   if (state.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
   if (state.factors.some(f => f.status === 'unknown')) throw fail('FACTOR_STATE_UNKNOWN');
-  const unfinished = state.factors.filter(f => f.status === 'unverified').map(f => f.id);
-  if (unfinished.length && !replaceUnverified) throw fail('PENDING_EXISTS');
-  if (unfinished.length) await unenrollUnverified(auth, expect, unfinished);
+  if (state.factors.some(f => f.status === 'unverified') && !alongsideUnverified) throw fail('PENDING_EXISTS');
   const name = String(deviceName ?? '').trim().slice(0, 40) || 'هاتف';
-  // After any cleanup, and right before creating the factor, the same session must hold.
-  await boundState(auth, expect);
-  const { data, error } = await auth.mfa.enroll({ factorType: 'totp', friendlyName: name + ' ' + new Date().toISOString().slice(0, 10), issuer: ISSUER });
+  // Right before creating the factor, the same session must hold.
+  await assertBound(auth, expect);
+  // Friendly names must be unique per user; the time to the second keeps a new attempt
+  // distinct from an unfinished one left in place.
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const { data, error } = await auth.mfa.enroll({ factorType: 'totp', friendlyName: name + ' ' + stamp, issuer: ISSUER });
   if (error || !data?.id || !data?.totp?.qr_code || !data?.totp?.secret) throw fail('ENROLL_FAILED');
   if (!/^data:image\/svg\+xml[;,]/.test(data.totp.qr_code)) throw fail('ENROLL_FAILED');
-  // The secret is only returned if the same session is still current after the call.
-  await boundState(auth, expect);
+  // The secret is only returned if the same session is still current after the call, and
+  // only if no factor was verified meanwhile (e.g. an earlier attempt on another device).
+  const after = await boundState(auth, expect);
+  if (after.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
   return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret, identity: expect };
 }
 
@@ -126,6 +117,8 @@ export async function confirmEnrollment(auth, factorId, code, expect) {
   const digits = normalizeCode(code);
   const before = await boundState(auth, expect);
   if (!before.factors.some(f => f.id === factorId && f.status === 'unverified')) throw fail('INVALID_FACTOR');
+  // One authenticator per account: if another attempt was verified elsewhere, this one stops.
+  if (before.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
   await assertBound(auth, expect);
   const { error } = await auth.mfa.challengeAndVerify({ factorId, code: digits });
   if (error) throw fail(notFound(error) ? 'INVALID_FACTOR' : /invalid|expired|mismatch/i.test(error.message || '') ? 'WRONG_CODE' : 'VERIFY_FAILED');
@@ -138,17 +131,6 @@ export async function confirmEnrollment(auth, factorId, code, expect) {
   return after;
 }
 
-// Only an unfinished (unverified) registration can be removed here. Removing a verified
-// factor is part of the owner-approved emergency/recovery procedure, not this page.
-export async function cancelEnrollment(auth, factorId, expect) {
-  const state = await boundState(auth, expect);
-  const f = state.factors.find(x => x.id === factorId);
-  if (!f) throw fail('INVALID_FACTOR');
-  if (f.status !== 'unverified') throw fail(f.status === 'verified' ? 'VERIFIED_FACTOR_LOCKED' : 'FACTOR_STATE_UNKNOWN');
-  await unenrollUnverified(auth, expect, [factorId]);
-  return loadState(auth);
-}
-
 export const MESSAGES = Object.freeze({
   AUTH_REQUIRED: 'سجّل الدخول إلى LUXE أولًا من هذا المتصفح، ثم افتح هذه الصفحة.',
   ALREADY_ENROLLED: 'التحقق الثنائي مسجّل لهذا الحساب.',
@@ -157,8 +139,6 @@ export const MESSAGES = Object.freeze({
   VERIFY_FAILED: 'تعذر التحقق الآن؛ حاول مرة أخرى.',
   VERIFY_NOT_CONFIRMED: 'لم يؤكد الخادم التسجيل؛ أعد المحاولة.',
   ENROLL_FAILED: 'تعذر بدء التسجيل؛ حاول لاحقًا.',
-  CLEANUP_FAILED: 'تعذر إزالة محاولة تسجيل سابقة غير مكتملة.',
-  VERIFIED_FACTOR_LOCKED: 'لا يمكن حذف عامل مسجّل من هنا؛ يتم ذلك بإجراء الطوارئ المعتمد.',
   INVALID_FACTOR: 'محاولة التسجيل غير موجودة؛ ابدأ من جديد.',
   SESSION_ERROR: 'تعذر قراءة الجلسة؛ أعد تحميل الصفحة.',
   FACTORS_UNAVAILABLE: 'تعذر قراءة حالة التحقق الثنائي.',
@@ -167,6 +147,6 @@ export const MESSAGES = Object.freeze({
   INVALID_SESSION: 'جلسة الدخول في هذا المتصفح غير صالحة؛ سجّل الدخول إلى LUXE من جديد.',
   FACTOR_STATE_UNKNOWN: 'حالة عامل تحقق مسجّل غير معروفة؛ لم يتغير شيء. راجع المدير.',
   SESSION_CHANGED_AFTER_VERIFY: 'تغيّرت الجلسة أثناء التحقق، فلا يمكن تأكيد النتيجة هنا. أعد تحميل الصفحة لمعرفة الحالة الفعلية.',
-  PENDING_EXISTS: 'توجد محاولة تسجيل غير مكتملة لهذا الحساب، قد تكون مفتوحة في نافذة أو جهاز آخر. يمكنك إلغاؤها والبدء من جديد.'
+  PENDING_EXISTS: 'توجد محاولة تسجيل غير مكتملة لهذا الحساب، قد تكون مفتوحة في نافذة أو جهاز آخر. لا تُحذف من هنا، ولا تصلح للدخول دون رمزها. يمكنك إكمالها هناك، أو بدء تسجيل جديد إلى جانبها.'
 });
 export const message = e => MESSAGES[e?.code] || 'حدث خطأ غير متوقع؛ لم يتغير شيء.';
