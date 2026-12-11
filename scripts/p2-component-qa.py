@@ -89,6 +89,13 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert hashlib.sha1(b'blob '+str(len(oauth_bytes)).encode()+b'\x00'+oauth_bytes).hexdigest()=='f253eaafcd997ac8d2917e4e175805818f94dab6'
  assert oauth_asset not in app_assets(base)
  del current_assets[oauth_asset]
+ # F7/D3 #350: the independently reviewed standalone offline module is an exact
+ # addition, not a general asset exclusion. Its dedicated QA remains mandatory.
+ offline_asset='scripts/ff360-offline-queue.mjs'
+ offline_bytes=(root/offline_asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(offline_bytes)).encode()+b'\x00'+offline_bytes).hexdigest()=='a12a6343cdb40bf34899a5b0f7d349db3d17ae29','offline queue asset changed'
+ assert offline_asset not in app_assets(base)
+ del current_assets[offline_asset]
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
