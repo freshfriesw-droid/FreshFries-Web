@@ -381,6 +381,23 @@ const customParse=vm.runInNewContext(parserSource+'\nff49ParseItemsAndNotes',{
 assert.equal(customParse('1 وجبة الدجاج بدون شطّة').items[0].item_notes,'بدون شطّة');
 assert.equal(customParse('2 عائلي').items[0].name,'عرض الأسرة');
 assert.throws(()=>customParse('1 تشكن'));
+const strictParser=vm.runInNewContext(parserSource+'\nff49ParseItemsAndNotes',{ff49Catalog:[{"id":"a","name":"تشكن فرايز","price":1000,"parser_aliases":["تشكن"]},{"id":"b","name":"فرايز","price":500},{"id":"c","name":"جبن شيدر وذرة","price":100},{"id":"d","name":"عرض الأسرة","price":3000,"parser_aliases":["عائلي"]},{"id":"e","name":"سماش برجر دبل أسمر","price":1200,"parser_aliases":["برجر اسمر دبل"]}]});
+for(const value of ['0x10','0b1010','0o10','1e3','+1000','-100','Infinity','NaN','1.2.3','']){
+ const v=strictParser('1 تشكن | '+value,{allowPartial:true});
+ assert.equal(v.items.length,0,value);assert.ok(v.errors.some(e=>e.line===1),value);
+}
+for(const [value,price] of [['١٠٠٠',1000],['۱۲۳.۵',123.5],['0',0],['1000.5',1000.5]]){
+ const v=strictParser('1 تشكن بدون بسباس | '+value);
+ assert.equal(v.items[0].price,price);assert.equal(v.items[0].item_notes,'بدون بسباس');
+}
+for(const text of ['1 تشكن وفرايز','1 تشكن و فرايز','1 تشكن وعائلي','1 تشكن و 2 فرايز','1 تشكن و2 فرايز','1 تشكن و برجر اسمر دبل']){
+ const v=strictParser(text,{allowPartial:true});assert.equal(v.items.length,0,text);assert.ok(v.errors.some(e=>e.line===1&&e.text===text),text);
+}
+for(const [text,name,note] of [['1 جبن شيدر وذرة','جبن شيدر وذرة',''],['1 تشكن بدون بسباس وبدون كاتشب','تشكن فرايز','بدون بسباس وبدون كاتشب'],['1 برجر اسمر دبل','سماش برجر دبل أسمر',''],['1 تشكن بدون شطّة','تشكن فرايز','بدون شطّة']]){
+ const v=strictParser(text);assert.equal(v.items[0].name,name,text);assert.equal(v.items[0].item_notes,note,text);
+}
+console.log('PASS A02: explicit decimal prices, attached conjunction ambiguity, intact full names and notes');
+
 
 
 // Operational follow-ups: syntax, shared parser and security regression guards.

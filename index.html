@@ -2969,7 +2969,7 @@ function ff49ParseItemsAndNotes(value, options={}){
   if(m){const qty=Number(m[1]);if(!Number.isInteger(qty)||qty<1||qty>100){fail(raw,line,'الكمية يجب أن تكون رقمًا صحيحًا بين 1 و100');continue}
    const after=m[2].split('|');if(after.length>2){fail(raw,line,'اكتب سعر الوحدة مرة واحدة بعد |');continue}
    const itemText=after[0].trim();if(!itemText){fail(raw,line,'اكتب اسم الصنف');continue}
-   let manualPrice=null;if(after.length===2){manualPrice=Number(norm(after[1]));if(!after[1].trim()||!Number.isFinite(manualPrice)||manualPrice<0){fail(raw,line,'سعر الصنف غير صحيح');continue}}
+   let manualPrice=null;if(after.length===2){const priceText=norm(after[1]);if(!/^\d+(?:\.\d+)?$/.test(priceText)||!Number.isFinite(Number(priceText))){fail(raw,line,'سعر الصنف غير صحيح');continue}manualPrice=Number(priceText)}
    // Longest matching alias wins, so "برجر اسمر دبل" never becomes "برجر اسمر" plus an arbitrary note.
    const matched=uniqueAlias.filter(a=>itemText===a.text||itemText.startsWith(a.text+' ')).sort((a,b)=>b.text.length-a.text.length||Number(b.exact)-Number(a.exact));
    let found=null,suffix='';
@@ -2981,7 +2981,12 @@ function ff49ParseItemsAndNotes(value, options={}){
    if(!found){if(manualPrice===null){fail(raw,line,'الصنف غير معروف في المنيو؛ تحقق من الاسم أو العرض');continue}found={name:after[0].trim(),price:manualPrice};warnings.push('السطر '+line+': صنف يدوي، تأكد من الاسم والسعر')}
    // Reject combined items, including conjunctions followed by another recognizable alias.
    const normalizedSuffix=norm(suffix);
-   if(suffix&&(/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s+\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s+(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
+   // The Arabic conjunction may be attached to a second catalog label. Match a full normalized alias prefix, not an arbitrary word substring.
+   const joinedItem=[...normalizedSuffix.matchAll(/(?:^|\s)و\s*(?=\S)/gu)].some(m=>{
+    const tail=normalizedSuffix.slice(m.index+m[0].length);
+    return uniqueAlias.some(a=>a.text&&(tail===a.text||tail.startsWith(a.text+' ')));
+   });
+   if(suffix&&(joinedItem||/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s*\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s*(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
    const price=manualPrice??Number(found.price);if(!Number.isFinite(price)||price<0){fail(raw,line,'سعر الصنف غير صالح');continue}
    // Distinct item_notes are passed as their own field, never merged into the item name.
    items.push({name:found.name,qty,price,item_notes:suffix});details.push({line,kind:'item',raw,value:found.name,qty,price,suffix});continue;
