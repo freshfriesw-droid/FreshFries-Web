@@ -6004,9 +6004,10 @@ function validHrLeaveResult(r,b){
  const leaveRows=create('div','');leaveRows.id='ff360HrLeaveRows';
  const leaveLoad=button('ff360HrLeaveLoad','قراءة مرجع الدوام والإجازات والبدلاء',()=>void readLeave());
  leaveBox.append(create('h3','','مرجع الإجازات والبدلاء'),create('p','ff360-muted','قراءة مرجعية حالية وليست إثباتًا لجدول تاريخي. لا اعتماد إجازة أو تعيين بديل أو تأكيد توافره أو صرف راتب.'),leaveLoad,leaveStatus,leaveRows);if(!reportOnly)panel.append(leaveBox);
- let leaveStamp=0,leaveTimer=null;
- function clearLeave(message=''){if(leaveTimer!==null){clearTimeout(leaveTimer);leaveTimer=null}leaveRows.replaceChildren();leaveStatus.textContent=message;delete leaveStatus.dataset.status;leaveStamp=0}
- function leaveControls(chosen){leaveBox.hidden=!chosen;leaveBox.classList.toggle('hidden',!chosen);leaveLoad.disabled=!chosen||busy;if(leaveStamp&&Date.now()-leaveStamp>60000)clearLeave('انتهت صلاحية القراءة؛ حدّث المرجع.')}
+ let leaveStamp=0,leaveTimer=null,leaveLease=null;
+ function clearLeave(message=''){if(leaveTimer!==null){clearTimeout(leaveTimer);leaveTimer=null}leaveRows.replaceChildren();leaveStatus.textContent=message;delete leaveStatus.dataset.status;leaveStamp=0;leaveLease=null}
+ function expireLeave(){clearLeave('انتهت صلاحية القراءة؛ حدّث المرجع.');leaveStatus.dataset.status='expired'}
+ function leaveControls(chosen){leaveBox.hidden=!chosen;leaveBox.classList.toggle('hidden',!chosen);leaveLoad.disabled=!chosen||busy;if(leaveLease&&Date.now()-leaveStamp>=60000)expireLeave()}
  async function readLeave(){
   if(reportOnly||!validScope()||busy||!roster.some(x=>x.employee_code===emp.value))return;
   const q={action:'hr_leave_reference',branch_id:branch.value,employee_code:emp.value,day:day.value},op=run();clearLeave('جارٍ قراءة المرجع…');leaveStatus.dataset.status='loading';
@@ -6017,7 +6018,8 @@ function validHrLeaveResult(r,b){
    if(!v.substitutes.length)leaveRows.append(create('p','ff360-muted','لا توجد روابط بدلاء في المرجع الحالي؛ لا يعني ذلك عدم وجود بديل.'));
    for(const x of v.substitutes){const item=create('div','ff360-muted');item.dataset.hrLeaveSubstitute=x.employee_code;item.append(create('p','',x.employee_code+' · '+x.position),create('p','','مصدر العلاقة: '+x.source_ref),create('p','',x.identity_state==='verified_same_branch'?'هوية متحققة في الفرع الحالي':'غير متحقق في الفرع الحالي'),create('p','',x.cross_scope_review_required?'تعارض نطاق مراجعة البديل':x.review_status?labels[x.review_status]:'لا مراجعة يومية مثبتة في هذا النطاق'),create('p','','التوافر غير مؤكد؛ لم يُعيّن بديل.'));leaveRows.append(item)}
    leaveRows.append(create('p','ff360-muted','بصمة المرجع: '+v.source_fingerprint));leaveStamp=Date.now();leaveStatus.textContent='مرجع متحقق للقراءة فقط؛ لا اعتماد أو تعيين.';leaveStatus.dataset.status='verified';
-   leaveTimer=setTimeout(()=>{if(panel.isConnected&&leaveStamp&&Date.now()-leaveStamp>=60000)clearLeave('انتهت صلاحية القراءة؛ حدّث المرجع.')},60010);
+   const lease={};leaveLease=lease;
+   leaveTimer=setTimeout(()=>{if(leaveLease===lease)expireLeave()},60000);
   }catch{if(op.valid()){clearLeave('تعذر التحقق من المرجع أو الجلسة.');leaveStatus.dataset.status='unavailable'}}finally{op.finish()}
  }
  let monthStamp=0,monthSnapshot=null,monthTimer=null;

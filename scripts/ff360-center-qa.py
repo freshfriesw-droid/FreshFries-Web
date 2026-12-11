@@ -625,6 +625,18 @@ with sync_playwright() as pw:
    ck(f'{w} HR reference rejects {mode}',leave.locator('#ff360HrLeaveRows').inner_text()=='')
   p.evaluate("()=>__hrLeaveMode='mismatch'");leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=verified]').wait_for()
   ck(f'{w} source drift visible and no automatic assignment','اختلاف مرجعي' in leave.inner_text() and 'لم يُعيّن بديل' in leave.inner_text())
+  # Captured callbacks reproduce a queued expiry after a replacement read.
+  p.evaluate("""()=>{window.__qaLeaveTimers=[];const native=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===60000&&typeof fn==='function')window.__qaLeaveTimers.push(fn);return native.call(this,fn,ms,...args)};window.__qaRestoreLeaveTimers=()=>{window.setTimeout=native}}""")
+  try:
+   leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=verified]').wait_for()
+   p.evaluate("()=>{window.__qaOldLeaveExpiry=__qaLeaveTimers.at(-1);if(typeof __qaOldLeaveExpiry!=='function')throw Error('missing leave expiry callback')}")
+   leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=verified]').wait_for()
+   p.evaluate("()=>__qaOldLeaveExpiry()")
+   ck(f'{w} previous leave timer cannot expire replacement reference',leave.locator('[data-hr-leave-substitute=FF-EMP-0002]').count()==1 and leave.locator('#ff360HrLeaveStatus[data-status=verified]').count()==1)
+   p.evaluate("()=>__qaLeaveTimers.at(-1)()")
+   ck(f'{w} current leave timer expires displayed reference',leave.locator('#ff360HrLeaveRows').inner_text()=='' and leave.locator('#ff360HrLeaveStatus[data-status=expired]').count()==1)
+   leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=verified]').wait_for()
+  finally:p.evaluate("()=>__qaRestoreLeaveTimers()")
   hr.locator('#ff360HrState').select_option('absence_review');hr.locator('#ff360HrEvidence').fill('QA evidence');hr.locator('#ff360HrApproval').fill('QA approval');hr.locator('#ff360HrConfirm').check();hr.locator('#ff360HrSave').click();hr.locator('#ff360HrStatus[data-status=uncertain]').wait_for()
   hr.locator('#ff360HrRecover').click();hr.locator('#ff360HrStatus[data-status=saved]').wait_for()
   ck(f'{w} leave reference cleared after review mutation and recovery',leave.locator('#ff360HrLeaveRows').inner_text()=='')
