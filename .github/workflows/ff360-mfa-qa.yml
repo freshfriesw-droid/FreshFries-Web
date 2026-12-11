@@ -1,0 +1,57 @@
+name: FF360 MFA enrollment QA
+on:
+  pull_request:
+    paths:
+      - 'account/**'
+      - 'scripts/ff360-mfa*.mjs'
+      - 'qa/ff360-mfa*'
+      - '.github/workflows/ff360-mfa-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'account/**'
+      - 'scripts/ff360-mfa*.mjs'
+      - 'qa/ff360-mfa*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mfa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Enrollment logic (fake auth client, no network)
+        run: node --test qa/ff360-mfa.test.mjs
+      - name: Page policy (strict CSP, pinned library with SRI, no enforcement code)
+        run: |
+          set -euo pipefail
+          page=account/mfa.html
+          grep -q "default-src 'none'" "$page"
+          if grep -Eq "unsafe-inline|unsafe-eval" "$page"; then echo "unsafe CSP source" >&2; exit 1; fi
+          if grep -Eiq '[[:space:]]on[a-z]+[[:space:]]*=' "$page"; then echo "inline event handler" >&2; exit 1; fi
+          if grep -Eio '<script[^>]*>' "$page" | grep -viq 'src='; then echo "inline script" >&2; exit 1; fi
+          grep -q 'supabase-js@2.48.1/dist/umd/supabase.js" integrity="sha384-' "$page"
+          if grep -Eqi "require_mfa|aal2.*(raise|exception)" scripts/ff360-mfa.mjs scripts/ff360-mfa-page.mjs; then echo "enforcement code found" >&2; exit 1; fi
+      - name: Library bytes match the SRI pin (from the npm tarball, no install scripts)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm pack @supabase/supabase-js@2.48.1 --ignore-scripts --silent
+          tar -xOzf supabase-supabase-js-2.48.1.tgz package/dist/umd/supabase.js > supabase.js
+          want="$(grep -o 'integrity="sha384-[^"]*"' "$GITHUB_WORKSPACE/account/mfa.html" | sed 's/integrity="//;s/"$//')"
+          got="sha384-$(openssl dgst -sha384 -binary supabase.js | base64 -w0)"
+          test "$want" = "$got"
+      - name: Install browser test driver (system Chrome, no browser download)
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.0
+      - name: Enrollment flow in Chrome with a simulated auth server
+        env:
+          PW_CHANNEL: chrome
+        run: node qa/ff360-mfa-browser.cjs "$RUNNER_TEMP/supabase.js"
