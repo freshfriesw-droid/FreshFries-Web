@@ -56,7 +56,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  preview_after=(root/preview_asset).read_bytes()
  def preview_blob(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()
  assert preview_blob(preview_before)=='1a5c3e0568415420f8afc647d25b0de3f37041b7'
- assert preview_blob(preview_after)=='a8e995383896b478b716a9e297326942b36e1955'
+ assert preview_blob(preview_after)=='36a3b2b9629027374261b24c8e5778342ca1b283'
  current_assets[preview_asset]=hashlib.sha256(preview_before).hexdigest()
  current_assets[asset]=hashlib.sha256(candidate_asset).hexdigest()
  report_asset='scripts/luxe-report-center-20261123.js'

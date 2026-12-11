@@ -10,10 +10,14 @@ def main():
    <select id="ff49ReserveBranch"><option value="b1">b1</option><option value="b2">b2</option></select>
    <textarea id="ff49ReserveItems">1 fixture</textarea><button id="ff49ReserveSave"><span>save reservation</span></button>
    <textarea id="ff50RequestItems">1 fixture</textarea><button id="ff50RequestSave">save change</button>
+   <select id="newBranch"><option value="b1">b1</option><option value="b2">b2</option></select>
+   <textarea id="newItems">1 fixture</textarea><textarea id="ffbQuickInput">1 fixture</textarea>
+   <div id="ff52LatePanel"><textarea id="ff52LateItems">1 fixture</textarea></div>
+   <div data-ff-addition-order="order1"><textarea id="additionItemsInput">1 fixture</textarea></div>
   </main>""")
   page.evaluate("""() => {
    window.user={id:'synthetic'};window.data={role:'manager',orders:[{id:'order1',branch_id:'b1'},{id:'order2',branch_id:'b2'}]};window.ff28Epoch=1;window.canAction=action=>action==='edit_order';
-   window.ff50RequestOrderId='order1';window.ff49Catalog=[];window.ff49CatalogActor=null;window.ff49CatalogAt=0;
+   window.ff50RequestOrderId='order1';window.ff52LateOrderId='order2';window.activeAdditionForm='order1';window.ff49Catalog=[];window.ff49CatalogActor=null;window.ff49CatalogAt=0;
    window.calls=0;window.saves=[];window.delayed=false;window.rpc=async name=>{
     if(name!=='ff49_catalog')throw Error('unexpected RPC');calls++;
     if(delayed)return new Promise(r=>window.resolveCatalog=()=>r([]));return [];
@@ -151,6 +155,35 @@ def main():
   assert area(change).input_value()==before and area('ffUnifiedMenuDialog').is_visible()
   area('ffUnifiedMenuClose').click()
   print("PASS F6 same-context reopen, obsolete response and stale detached control",flush=True)
+  # The same editor is also used by the native order cart and both addition forms.
+  page.evaluate("""() => {
+   data.role='manager';canAction=a=>['create_order','edit_order'].includes(a);
+   data.orders=[{id:'order1',branch_id:'b1',phase:'assigned',driver_id:'d1',cashier_stage:'waiting'},{id:'order2',branch_id:'b2',phase:'on_way',driver_id:'d2'}];
+   activeAdditionForm='order1';ff52LateOrderId='order2';
+   rpc=async()=>[{id:'fixture',name:'fixture',price:1,active:true}];
+  }""")
+  for target in ('newItems','ffbQuickInput','additionItemsInput','ff52LateItems'):
+   area(target).fill('1 fixture')
+   area(target).locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+   area('fixtureMenuTile').wait_for()
+   if target in ('newItems','ffbQuickInput'):
+    page.evaluate("document.getElementById('newBranch').value='b2';document.getElementById('fixtureMenuTile').click()")
+    page.evaluate("document.getElementById('newBranch').value='b1'")
+   elif target=='additionItemsInput':
+    page.evaluate("activeAdditionForm='order2';document.getElementById('fixtureMenuTile').click();activeAdditionForm='order1'")
+   else:
+    page.evaluate("ff52LateOrderId=null;document.getElementById('fixtureMenuTile').click();ff52LateOrderId='order2'")
+   assert area(target).input_value()=='1 fixture' and not area('ffUnifiedMenuDialog').is_visible(), target
+  page.evaluate("""() => {
+   const a=document.getElementById('newItems');ffLuxeOrderText.appendText(a,{name:'fixture',price:1},1);
+  }""")
+  assert area('newItems').input_value()=='2 fixture'
+  assert page.evaluate("ffLuxeOrderText.canUndo(document.getElementById('newItems'))")
+  area('newBranch').select_option('b2')
+  assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('newItems'))")
+  area('newBranch').select_option('b1')
+  assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('newItems'))")
+  print("PASS F6 native cart undo and four additional editor scopes",flush=True)
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)
 if __name__=="__main__":main()

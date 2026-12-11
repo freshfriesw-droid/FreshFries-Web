@@ -138,8 +138,10 @@ try:
                   document.body.replaceChildren();
                   const field=document.createElement('textarea');field.id='newItems';
                   const panel=document.createElement('div');panel.id='ffbCart';panel.style.width='100%';
-                  document.body.append(field,panel);
+                  const branch=document.createElement('select');branch.id='newBranch';branch.add(new Option('synthetic','b1'));
+                  document.body.append(field,panel,branch);
                   const $=id=>document.getElementById(id);
+                  const user={id:'synthetic'},data={role:'manager'},ff28Epoch=1,generation=0,canAction=k=>k==='create_order';
                   const catalog=[{id:'burger',name:'سماش برجر دبل أسمر',price:1500},
                     {id:'chicken',name:'تشكن فرايز',price:1750}];
                   let ff49Catalog=catalog,cart=new Map();
