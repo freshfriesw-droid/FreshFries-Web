@@ -137,95 +137,28 @@ with sync_playwright() as pw:
   search.fill('123');setval(envelope(),None,'stale');ck(f'{w} D157 source unavailable distinct from no matches',results.count()==0 and 'غير متاح' in home.locator('[data-ff360-order-results]').inner_text())
   p.evaluate("()=>{data.orders=window.__qaD157Orders;delete window.__qaD157Orders;data.branches=data.branches.filter(b=>b.id!=='b4')}")
   setval(envelope());search.fill('')
-  # Development progress: synthetic evidence only, no operational writes.
-  def progress_envelope(branch=None):
-   v=envelope(branch);rows=[];dims=['development','integration','knowledge','testing','readiness']
-   for i in range(44):
-    phase=i%13;rows.append(dict(id=f'F{phase}.{i//13+1:02d}',phase=f'F{phase}',dimension=dims[i%5],title='QA criterion '+str(i),status='verified' if i==0 else 'open',evidence='QA evidence',remaining='' if i==0 else 'QA pending'))
-   v['development_progress']=dict(schema_version=1,source='FF360-PROGRESS-V1',source_record=194,scope='global_manager_only',mode='tracked_acceptance_only',commercial_launch=False,as_of=v['as_of'],observed_at='2026-12-03T22:30:00Z',mirrored_at='2026-12-03T22:31:00Z',stale=False,criteria=rows,metrics=dict(materials=dict(approved=1,active=2,pending=1),product_master=dict(registered=2,expected=2),open_gaps=3,latest_pr=dict(number=1,passed=1,failed=0,pending=1,total=2,commit='a'*40,scope='QA push'),field_catalog=4,field_draft=dict(passed=0,total=3),module_registry=dict(registered=12,expected=12),integration_registry=dict(registered=12,expected=12),gates=dict(gl=False,financial=False,inventory=False)))
+  # D163/D166 governance: current authorized read status and links, never legacy metrics.
+  def historical_fixture():
+   v=envelope()
+   v['development_progress']=dict(schema_version=1,source_record=194,stale=False,metrics=dict(overall=99,latest_pr=dict(passed=999,total=999)),criteria=[dict(title='QA_HISTORICAL_MUST_NOT_RENDER')])
    return v
-  home.locator('[data-module=governance]').click();setval(progress_envelope());progress=home.locator('[data-ff360-progress-panel]');overall=progress.locator('[data-ff360-progress-metric=overall]')
-  ck(f'{w} progress exact tracked ratio and phases',overall.inner_text()=='2.3% · 1 / 44' and progress.locator('[data-ff360-progress-phase]').count()==13 and progress.locator('[data-ff360-progress-criterion]').count()==44)
-  ck(f'{w} progress no launch or false total', 'ليس تقديرًا' in progress.inner_text() and progress.locator('[data-ff360-progress-metric=gates]').inner_text()=='3 / 3')
-  ck(f'{w} progress CI breakdown', 'فاشل: 0 · معلق: 1' in progress.inner_text())
-  def weighted_fixture():
-   a=progress_envelope();p0=a['development_progress'];dims=['development','testing','knowledge','integration','field','readiness'];items=[]
-   for i,x in enumerate(p0['criteria']):
-    items.append(dict(id=x['id']+'-01',parent=x['id'],phase=x['phase'],dimension=dims[i%6],weight=1+i%3,done=1 if i==0 else 0,total=1,title='QA atom '+str(i),evidence='QA fixture'))
-   items[1].update(done=12,total=78,weight=2)
-   def score(rows):
-    t=sum(x['weight'] for x in rows);e=sum(x['weight']*x['done']/x['total'] for x in rows);return dict(total=t,earned=round(e,6),percent=round(100*e/t,2) if t else 0)
-   p0['metrics']['functional_v2']=dict(at=p0['observed_at'],schema_version=2,source_record=194,mode='weighted_evidence_coverage_not_launch_or_effort',parent_count=44,items=items,weights={'1':'QA 1','2':'QA 2','3':'QA 3'},method='QA method',limitations='QA limits',overall=score(items),dimensions={d:score([x for x in items if x['dimension']==d]) for d in dims},phases={f'F{i}':score([x for x in items if x['phase']==f'F{i}']) for i in range(13)})
-   return a
-  wf=weighted_fixture();setval(wf);weighted=progress.locator('[data-ff360-functional-progress]');ck(f'{w} weighted evidence score, all parents and independent field metric',weighted.count()==1 and weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-metric=field]').count()==1 and overall.inner_text()=='2.3% · 1 / 44')
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['overall']['percent']=99;setval(bad);ck(f'{w} fabricated weighted score withheld, V1 remains',weighted.count()==0 and overall.count()==1)
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['items'][1]['parent']='F99.99';setval(bad);ck(f'{w} orphan weighted element rejected',weighted.count()==0)
-  long=weighted_fixture();long['development_progress']['metrics']['functional_v2']['limitations']='QA historical methodology. '*70;setval(long);ck(f'{w} full bounded evolving methodology preserved',weighted.count()==1 and long['development_progress']['metrics']['functional_v2']['limitations'].strip() in weighted.inner_text())
-  long_atom=weighted_fixture();long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence']=('دليل اختبار مستقل دون بيانات تشغيلية. '*30)[:522];setval(long_atom);ck(f'{w} V2 source length 522 retained exactly',weighted.count()==1 and weighted.locator('[data-ff360-functional-item="F1.01-01"] p').last.text_content()==long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence'])
-  excessive=weighted_fixture();excessive['development_progress']['metrics']['functional_v2']['items'][1]['evidence']='X'*2001;setval(excessive);ck(f'{w} V2 evidence remains bounded',weighted.count()==0)
-  many=weighted_fixture()
-  for item in many['development_progress']['metrics']['functional_v2']['items']:item['evidence']='X'*2000
-  setval(many);ck(f'{w} V2 large evidence set PDF explicitly bounded but CSV XLSX available',weighted.count()==1 and weighted.locator('[data-ff360-functional-export=pdf]').is_disabled() and weighted.locator('[data-ff360-functional-export=csv]').is_enabled() and weighted.locator('[data-ff360-functional-export=xlsx]').is_enabled())
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['limitations']='X'*8001;setval(bad);ck(f'{w} excessive weighted methodology denied',weighted.count()==0)
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2'].pop('at');setval(bad);ck(f'{w} weighted timestamp required',weighted.count()==0)
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['at']='2026-12-04T00:00:00Z';setval(bad);ck(f'{w} future weighted timestamp denied',weighted.count()==0)
-  bad=weighted_fixture();bad['development_progress']['metrics']['functional_v2']['at']='2026-12-03T22:50:00Z';setval(bad);ck(f'{w} weighted observation after mirror denied',weighted.count()==0)
-  old=weighted_fixture();old['development_progress']['metrics']['functional_v2']['at']='2026-12-03T19:00:00Z';setval(old);ck(f'{w} stale V2 does not invalidate fresh V1',weighted.count()==0 and overall.count()==1 and 'V2 متقادمة' in progress.inner_text())
-  fresh=weighted_fixture();fresh['development_progress'].update(observed_at='2026-12-03T19:00:00Z',mirrored_at='2026-12-03T22:31:00Z',stale=True);setval(fresh);ck(f'{w} independent fresh V2 survives stale V1 without enabling V1 export',weighted.count()==1 and overall.count()==0 and progress.locator('[data-ff360-progress-export]').count()==0 and weighted.locator('[data-ff360-functional-observed-at]').count()==1)
-  weighted.locator('[data-ff360-functional-filter=phase]').select_option('F1')
-  weighted.locator('[data-ff360-functional-filter=dimension]').select_option('testing')
-  weighted.locator('[data-ff360-functional-filter=status]').select_option('partial')
-  ck(f'{w} V2 weighted phase dimension partial filter',weighted.locator('[data-ff360-functional-item]').count()==1 and weighted.locator('[data-ff360-functional-item="F1.01-01"]').count()==1 and overall.count()==0)
-  with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=csv]').click()
-  vrows=list(csv.reader(io.StringIO(Path(vd.value.path()).read_text(encoding='utf-8-sig'))))
-  ck(f'{w} V2 CSV verified units and source',len(vrows)==2 and vrows[1][0]=='F1.01-01 / F1.01' and vrows[1][3:6]==['2','12 / 78','QA fixture'] and vrows[1][6]==fresh['development_progress']['metrics']['functional_v2']['at'])
-  with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=xlsx]').click()
-  ck(f'{w} V2 workbook',zipfile.is_zipfile(vd.value.path()) and vd.value.suggested_filename.endswith('.xlsx'))
-  long_fresh=copy.deepcopy(fresh);long_fresh['development_progress']['metrics']['functional_v2']['items'][1]['evidence']=long_atom['development_progress']['metrics']['functional_v2']['items'][1]['evidence'];setval(long_fresh)
-  with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=csv]').click()
-  long_rows=list(csv.reader(io.StringIO(Path(vd.value.path()).read_text(encoding='utf-8-sig'))))
-  ck(f'{w} V2 exact longer evidence CSV',len(long_rows)==2 and long_rows[1][5]==long_fresh['development_progress']['metrics']['functional_v2']['items'][1]['evidence'])
-  reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
-  p.evaluate("""()=>{window.__qaV2PdfBefore=window.ff360ReportPDF;window.ff360ReportPDF=async(rows,title,valid)=>{if(!valid()||rows.length>250||rows.some(r=>r.length!==5||r.some(x=>typeof x!=='string')))throw Error('PDF contract');window.__qaV2PdfRows=rows;return new Blob(['%PDF-qa fixture'],{type:'application/pdf'})}}""")
-  try:
-   with p.expect_download() as vd: weighted.locator('[data-ff360-functional-export=pdf]').click()
-   ck(f'{w} V2 PDF receives identical authorized rows and rechecks twice',vd.value.suggested_filename.endswith('.pdf') and p.evaluate("()=>__qaV2PdfRows.slice(1).map(r=>r[3]).join('')")==long_rows[1][5] and p.evaluate("()=>__qaV2PdfRows.slice(1).every(r=>r[4].includes('Knowledge Hub / 194'))") and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
-  finally:p.evaluate("()=>{window.ff360ReportPDF=window.__qaV2PdfBefore;delete window.__qaV2PdfBefore}")
-  if os.environ.get('FF360_QA_PDF_BUNDLE'):
-   reads=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
-   with p.expect_download(timeout=30000) as vd: weighted.locator('[data-ff360-functional-export=pdf]').click()
-   raw_pdf=Path(vd.value.path()).read_bytes()
-   ck(f'{w} V2 actual pinned PDF renderer long evidence',raw_pdf.startswith(b'%PDF-') and b'%%EOF' in raw_pdf[-64:] and len(raw_pdf)>1000 and p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")>=reads+2)
-
-  weighted.locator('[data-ff360-functional-filter=query]').fill('no matching atom');ck(f'{w} V2 no match disables export',weighted.locator('[data-ff360-functional-item]').count()==0 and all(x.is_disabled() for x in weighted.locator('[data-ff360-functional-export]').all()))
-  setval(progress_envelope('b1'),'b1');ck(f'{w} V2 outside global scope removed',weighted.count()==0)
-  setval(fresh);ck(f'{w} V2 scope resets filters',weighted.locator('[data-ff360-functional-item]').count()==44 and weighted.locator('[data-ff360-functional-filter=query]').input_value()=='')
-  # A later envelope with the same evidence crosses the V2 expiry boundary; the stale V1 flag is unchanged.
-  near=copy.deepcopy(fresh);near['development_progress']['metrics']['functional_v2']['at']='2026-12-03T21:01:00Z';setval(near);ck(f'{w} V2 remains fresh immediately before expiry',weighted.count()==1)
-  later=json.loads(json.dumps(near).replace('2026-12-03T23:00:00Z','2026-12-03T23:02:00Z'));setval(later);ck(f'{w} elapsed V2 expiry invalidates rendering',weighted.count()==0 and overall.count()==0 and 'V2 متقادمة' in progress.inner_text())
-  setval(progress_envelope());ck(f'{w} V1 remains compatible without V2',weighted.count()==0 and overall.count()==1)
-
-  bad=progress_envelope();bad['development_progress']['metrics']['latest_pr']['pending']=2;setval(bad);ck(f'{w} inconsistent CI breakdown rejected',overall.count()==0)
-  legacy=progress_envelope();legacy['development_progress']['metrics']['latest_pr']=dict(number=1,passed=2,total=2);setval(legacy);ck(f'{w} historical CI summary stays explicit','تفصيل الفاشل والمعلق غير متاح' in progress.inner_text())
-  setval(progress_envelope());progress.locator('[data-ff360-progress-filter=phase]').select_option('F0');progress.locator('[data-ff360-progress-filter=status]').select_option('open')
-  ck(f'{w} progress phase and status filter',progress.locator('[data-ff360-progress-criterion]').count()==3 and overall.inner_text()=='2.3% · 1 / 44')
-  progress.locator('[data-ff360-progress-filter=query]').fill('F0.02')
-  ck(f'{w} progress search one criterion',progress.locator('[data-ff360-progress-criterion="F0.02"]').count()==1 and progress.locator('[data-ff360-progress-criterion]').count()==1)
-  with p.expect_download() as d: progress.locator('[data-ff360-progress-export=csv]').click()
-  rr=list(csv.reader(io.StringIO(Path(d.value.path()).read_text(encoding='utf-8-sig'))));ck(f'{w} filtered progress CSV',len(rr)==2 and rr[1][0]=='F0.02' and rr[1][8]=='Knowledge Hub / 194')
-  with p.expect_download() as d: progress.locator('[data-ff360-progress-export=xlsx]').click()
-  ck(f'{w} filtered progress workbook',zipfile.is_zipfile(d.value.path()) and d.value.suggested_filename.endswith('.xlsx'))
-  progress.locator('[data-ff360-progress-filter=query]').fill('no such criterion');ck(f'{w} empty filter disables export',progress.locator('[data-ff360-progress-criterion]').count()==0 and progress.locator('[data-ff360-progress-export=csv]').is_disabled())
-  progress.locator('[data-ff360-progress-filter=query]').fill('');progress.locator('[data-ff360-progress-filter=phase]').select_option('');progress.locator('[data-ff360-progress-filter=status]').select_option('')
-  bad=progress_envelope();bad['development_progress']['criteria'][1]['id']=bad['development_progress']['criteria'][0]['id'];setval(bad);ck(f'{w} duplicate progress criterion rejected',overall.count()==0)
-  bad=progress_envelope();bad['development_progress']['commercial_launch']=True;setval(bad);ck(f'{w} conflicting launch denied',overall.count()==0)
-  bad=progress_envelope();bad['development_progress']['metrics']['materials']['pending']=999;setval(bad);ck(f'{w} inconsistent material counts rejected',overall.count()==0)
-  bad=progress_envelope();bad['development_progress'].update(observed_at='2026-12-03T19:00:00Z',mirrored_at='2026-12-03T19:01:00Z',stale=True);setval(bad);ck(f'{w} stale progress snapshot withheld',overall.count()==0 and 'متقادمة' in progress.inner_text())
-  setval(progress_envelope());ck(f'{w} fresh global progress before scope change',overall.count()==1)
-  setval(progress_envelope('b1'),'b1');ck(f'{w} global progress withheld for branch scope',p.locator('#ffx-branch').input_value()=='b1' and overall.count()==0 and progress.get_by_role('status').inner_text()=='مؤشرات المشروع متاحة للنطاق العام للمدير فقط.' and progress.locator('[data-ff360-progress-criterion]').count()==0)
-  setval(progress_envelope(),'b1');ck(f'{w} mismatched global envelope denied in branch scope',overall.count()==0 and progress.locator('[data-ff360-progress-criterion]').count()==0)
-  setval(progress_envelope(),None,'wrongkey');ck(f'{w} wrong account scope denied',overall.count()==0)
-  setval(progress_envelope());ck(f'{w} progress restores fresh data without overflow',overall.count()==1 and p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  home.locator('[data-module=governance]').click();setval(historical_fixture());progress=home.locator('[data-ff360-progress-panel]')
+  links=progress.locator('[data-ff360-governance-evidence]')
+  expected=[f'https://github.com/freshfriesw-droid/{repo}/{route}' for repo in ['FreshFries-Web','FreshFries-Backend','freshfries-menu'] for route in ['issues','pulls','actions']]
+  ck(f'{w} D166 current read and exact GitHub destinations',links.count()==9 and [x.get_attribute('href') for x in links.all()]==expected and 'A08' in progress.get_by_role('status').inner_text())
+  ck(f'{w} D166 external navigation has safe isolation',all(x.get_attribute('target')=='_blank' and x.get_attribute('rel')=='noopener noreferrer' for x in links.all()))
+  ck(f'{w} D166 legacy data never rendered or exported', 'QA_HISTORICAL_MUST_NOT_RENDER' not in progress.inner_text() and progress.locator('[data-ff360-progress-metric],[data-ff360-functional-progress],[data-ff360-progress-export],[data-ff360-functional-export],button').count()==0)
+  ck(f'{w} D166 no inferred launch or weighted score', 'لا تعرض هذه اللوحة نسبة تقدم' in progress.inner_text() and 'اعتمادًا مستقلًا' in progress.inner_text())
+  setval(envelope());ck(f'{w} D166 independent of old payload',links.count()==9)
+  setval(envelope('b1'),'b1');ck(f'{w} D166 branch scope denied',links.count()==0 and 'النطاق العام' in progress.get_by_role('status').inner_text())
+  setval(historical_fixture(),'b1');ck(f'{w} D166 mismatched global source denied',links.count()==0)
+  for mode in ['stale','error','wrongkey']:
+   setval(historical_fixture(),None,mode);ck(f'{w} D166 {mode} scope denied',links.count()==0 and 'غير متاحة' in progress.get_by_role('status').inner_text())
+  setval(envelope());ck(f'{w} D166 current authorized scope restored',links.count()==9 and p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  before=p.evaluate("()=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length")
+  home.get_by_role('button',name='تحديث حالة القراءة',exact=True).click()
+  p.wait_for_function("n=>__a06Calls.filter(x=>x.name==='ff80_dashboard_metrics').length>n",arg=before)
+  ck(f'{w} D166 refresh reuses A08',links.count()==9)
   p.locator('#ff360-home-button').click();setval(envelope())
   home.locator('[data-module=integration]').click();p.wait_for_timeout(1100);setval(envelope());ck(f'{w} 12 live eligibility cards',home.locator('[data-ff360-destination]').count()==12 and 'يتطلب اعتمادًا محددًا' in home.locator('[data-ff360-destination=whatsapp_business]').inner_text());ck(f'{w} no misleading connected badge','ليست إثبات اتصال' in home.inner_text());ck(f'{w} audit seven days',home.locator('[data-ff360-audit] tbody tr').count()==7);ck(f'{w} sync health shows mapped scope','26 رمزًا / 30 خيارًا' in home.locator('[data-ff360-sync-health]').inner_text());ck(f'{w} verified catalog counts and legacy separate','فروق السعر: 0' in home.locator('[data-ff360-sync-health]').inner_text() and 'أصناف تشغيلية خارج الربط: 6' in home.locator('[data-ff360-sync-health]').inner_text());bad=envelope();bad['menu_sync']['consistency'].update(consistent=False,price_drift=1);setval(bad);ck(f'{w} contradictory healthy status rejected','غير متاحة' in home.locator('[data-ff360-sync-health]').inner_text());bad['menu_sync']['status']='failed';setval(bad);ck(f'{w} failed status shows observed drift','فروق السعر: 1' in home.locator('[data-ff360-sync-health]').inner_text());bad=envelope();bad['menu_sync']['consistency']=dict(consistent=False,snapshot_valid=False);bad['menu_sync']['status']='failed';setval(bad);ck(f'{w} corrupt snapshot status shown','بصمة النسخة المرجعية غير متحققة' in home.locator('[data-ff360-sync-health]').inner_text());bad=envelope();bad['menu_sync'].pop('consistency');setval(bad);ck(f'{w} missing consistency cannot appear healthy','غير متاحة' in home.locator('[data-ff360-sync-health]').inner_text());bad=envelope();bad['audit']['days'][0]['event_count']=-1;bad['menu_sync']['status']='invented';setval(bad);ck(f'{w} invalid auxiliary results hidden',home.locator('[data-ff360-audit] tbody tr').count()==0 and 'غير متاحة' in home.locator('[data-ff360-sync-health]').inner_text());
   # D132 service reference projection is separate from runtime destinations and never enables them.
