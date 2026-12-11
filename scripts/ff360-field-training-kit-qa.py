@@ -109,14 +109,18 @@ def test_original_matrix(j, matrix):
     print(f"PASS original LUXE traceability: {len(rows)} IDs, {len(refs)} current catalog keys, seven negative controls; no acceptance claim", flush=True)
 
 
-def verify_evidence(j, rows, *, now=None):
+def verify_evidence(j, rows, *, now=None, expected_revision=None):
     """Local worksheet shape only. Never certifies observations or writes results."""
     now = datetime.now(timezone.utc) if now is None else now
     if not rows or rows[0] != HEADER:
         raise ValueError("invalid worksheet header")
     catalog = {r["key"]: r for r in j["cases"]}
+    if expected_revision is not None and not re.fullmatch(r"[a-f0-9]{40}", expected_revision):
+        raise ValueError("invalid expected commit SHA")
     counts = Counter()
     covered = set()
+    executed = set()
+    revisions = set()
     seen = set()
     for index, row in enumerate(rows[1:], 2):
         def reject(reason):
@@ -137,6 +141,13 @@ def verify_evidence(j, rows, *, now=None):
         else:
             if not re.fullmatch(r"[a-f0-9]{40}", revision):
                 reject("missing or invalid tested commit SHA")
+            if expected_revision is not None and revision != expected_revision:
+                reject("observation does not match expected commit SHA")
+            revisions.add(revision)
+            if len(revisions) > 1:
+                reject("mixed commit SHAs; keep separate release worksheets")
+            if state in ("passed", "failed"):
+                executed.add(row[0])
             if not all(x.strip() for x in (branch, role, device, platform, when)):
                 reject("missing execution scope or time")
             try:
@@ -165,6 +176,10 @@ def verify_evidence(j, rows, *, now=None):
     missing = len(catalog.keys() - covered)
     return {state: counts[state] for state in ("not_tested", "passed", "failed", "blocked")} | {
         "missing_catalog_keys": missing, "rows": len(rows)-1,
+        "executed_catalog_keys": len(executed),
+        "unexecuted_catalog_keys": len(catalog.keys() - executed),
+        "distinct_observation_revisions": len(revisions),
+        "expected_revision_checked": expected_revision is not None and bool(revisions),
         "field_acceptance": False, "commercial_launch": False}
 
 def test_evidence_validator(j, rows):
@@ -174,6 +189,9 @@ def test_evidence_validator(j, rows):
         return verify_evidence(j, data, now=clock)
     initial = check(rows)
     assert initial["not_tested"] == j["active"] and initial["missing_catalog_keys"] == 0
+    assert initial["executed_catalog_keys"] == 0 and initial["unexecuted_catalog_keys"] == j["active"]
+    assert initial["distinct_observation_revisions"] == 0
+    assert not verify_evidence(j, rows, now=clock, expected_revision="a"*40)["expected_revision_checked"]
     base = copy.deepcopy(rows)
     base[1][6:] = ["passed", "a"*40, "synthetic-branch", "synthetic-role", "synthetic-device",
                    "synthetic-platform", "2026-12-11T10:00:00+03:00", "synthetic observation",
@@ -181,10 +199,19 @@ def test_evidence_validator(j, rows):
     valid = check(base)
     assert valid["passed"] == 1 and valid["not_tested"] == j["active"]-1
     assert valid["field_acceptance"] is False and valid["commercial_launch"] is False
+    assert valid["executed_catalog_keys"] == 1 and valid["unexecuted_catalog_keys"] == j["active"]-1
+    assert valid["distinct_observation_revisions"] == 1 and not valid["expected_revision_checked"]
+    assert verify_evidence(j, base, now=clock, expected_revision="a"*40)["expected_revision_checked"]
+    for expected in ("b"*40, "invalid"):
+        try:
+            verify_evidence(j, base, now=clock, expected_revision=expected)
+        except ValueError:
+            continue
+        raise AssertionError("wrong or malformed expected revision accepted")
     blocked = copy.deepcopy(base)
     blocked[1][6] = "blocked"
     blocked[1][13:16] = ["", "", "synthetic missing prerequisite"]
-    assert check(blocked)["blocked"] == 1
+    assert check(blocked)["blocked"] == 1 and check(blocked)["executed_catalog_keys"] == 0
     failed = copy.deepcopy(base)
     failed[1][6] = "failed"
     failed[1][15] = "synthetic failure"
@@ -193,7 +220,7 @@ def test_evidence_validator(j, rows):
     second = base[1].copy()
     second[10] = "synthetic-other-device"
     repeated.append(second)
-    assert check(repeated)["passed"] == 2
+    assert check(repeated)["passed"] == 2 and check(repeated)["executed_catalog_keys"] == 1
     assert check(base[:-1])["missing_catalog_keys"] == 1
     def deny(label, data):
         try:
@@ -210,6 +237,10 @@ def test_evidence_validator(j, rows):
     x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
     x = copy.deepcopy(base); x[1][12] = "2026-12-11T12:00:01+03:00"; deny("future observation", x)
     x = copy.deepcopy(base); x[1][15] = "synthetic unresolved blocker"; deny("contradictory passed status", x)
+    mixed = copy.deepcopy(repeated); mixed[-1][7] = "b"*40
+    deny("mixed release observations", mixed)
+    mixed_blocked = copy.deepcopy(blocked); extra = base[1].copy(); extra[7] = "b"*40; mixed_blocked.append(extra)
+    deny("mixed blocked and tested revisions", mixed_blocked)
     deny("duplicate exact observation", base + [base[1].copy()])
     deny("header mismatch", [HEADER[:-1]] + base[1:])
     print("PASS F12 local worksheet validator: source, scope, evidence, duplicates, and no acceptance claim",flush=True)
@@ -225,12 +256,15 @@ def main():
     test_original_matrix(j, matrix)
     parser = argparse.ArgumentParser(description="Validate the unfilled training kit or inspect a local evidence CSV without storing results.")
     parser.add_argument("--evidence", type=Path, help="Local worksheet file; never commit or upload actual evidence.")
+    parser.add_argument("--expected-revision", help="Optional independently verified 40-character deployed commit SHA; required for explicit release matching.")
     args = parser.parse_args()
+    if args.expected_revision is not None and args.evidence is None:
+        parser.error("--expected-revision requires --evidence")
     if args.evidence is not None:
         try:
             with args.evidence.open(encoding="utf-8-sig", newline="") as stream:
                 local = list(csv.reader(stream, strict=True))
-            report = verify_evidence(j, local)
+            report = verify_evidence(j, local, expected_revision=args.expected_revision)
         except (OSError, UnicodeError, csv.Error):
             parser.exit(1, "Invalid or unreadable local worksheet.\n")
         except ValueError as error:
