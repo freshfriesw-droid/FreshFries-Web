@@ -2,6 +2,9 @@ from pathlib import Path
 import ast,re,base64,json,copy,datetime,os,shutil,csv,io,zipfile,xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
 root=Path(os.environ.get('FF_QA_ROOT',Path(__file__).resolve().parents[1])); wr=Path(os.environ.get('FF_QA_OUTPUT',root/'ff360-center-evidence'));wr.mkdir(parents=True,exist_ok=True); source=Path(os.environ.get('FF_QA_INDEX',root/'index.html'))
+# Verify the existing F12 training kit before opening a browser; no live calls.
+import runpy
+runpy.run_path(str(root/'scripts/ff360-field-training-kit-qa.py'),run_name='__main__')
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/'scripts/a06-navigation-qa.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
 # Keep periodic A08 refreshes coherent with explicitly seeded offline fixtures.
 # The shared navigation fixture otherwise returns a legacy envelope without ff360_center.
