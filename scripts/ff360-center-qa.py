@@ -650,7 +650,19 @@ with sync_playwright() as pw:
   month.locator('#ff360HrMonthExport-csv').click();month.locator('#ff360HrMonthStatus[data-status=unavailable]').wait_for()
   ck(f'{w} individual HR export rejects changed evidence',month.locator('#ff360HrMonthRows').inner_text()=='' and month.locator('#ff360HrMonthExport-csv').is_disabled())
   p.evaluate("()=>window.__hrMonthDrift=false")
-  month.locator('#ff360HrMonthLoad').click();month.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+  # Observe the actual installed expiration callback without a 60-second wait.
+  # Only this timer is captured; all other timers still use the browser's native implementation.
+  p.evaluate("""()=>{window.__qaMonthTimers=[];const native=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===60000&&typeof fn==='function')window.__qaMonthTimers.push(fn);return native.call(this,fn,ms,...args)};window.__qaRestoreMonthTimers=()=>{window.setTimeout=native}}""")
+  try:
+   month.locator('#ff360HrMonthLoad').click();month.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+   p.evaluate("()=>{window.__qaOldMonthExpiry=__qaMonthTimers.at(-1);if(typeof __qaOldMonthExpiry!=='function')throw Error('missing expiry callback')}")
+   month.locator('#ff360HrMonthLoad').click();month.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+   p.evaluate("()=>__qaOldMonthExpiry()")
+   ck(f'{w} previous HR month timer cannot expire replacement evidence',month.locator('[data-hr-month-day]').count()==31 and not month.locator('#ff360HrMonthExport-csv').is_disabled())
+   p.evaluate("()=>__qaMonthTimers.at(-1)()")
+   ck(f'{w} month expiry clears displayed evidence and disables every export',month.locator('#ff360HrMonthRows').inner_text()=='' and month.locator('#ff360HrMonthStatus[data-status=expired]').count()==1 and all(month.locator('#ff360HrMonthExport-'+fmt).is_disabled() for fmt in ('csv','xlsx','pdf')))
+   month.locator('#ff360HrMonthLoad').click();month.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+  finally:p.evaluate("()=>__qaRestoreMonthTimers()")
   p.evaluate("()=>__hrLeaveMode='matched'");leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=verified]').wait_for()
   p.evaluate("()=>__hrLeaveMode='hold'");leave.locator('#ff360HrLeaveLoad').click();leave.locator('#ff360HrLeaveStatus[data-status=loading]').wait_for();p.wait_for_function("()=>typeof window.__hrLeaveRelease==='function'")
   setval(hrmap(envelope('b2')),hrids['b2']);ck(f'{w} HR clears previous evidence on scope change',hr.locator('#ff360HrEvidence').input_value()=='' and hr.locator('#ff360HrDayForm').is_hidden());ck(f'{w} individual month clears on scope change',month.locator('#ff360HrMonthRows').inner_text()=='')
@@ -665,7 +677,15 @@ with sync_playwright() as pw:
   with p.expect_download() as download:cm.locator('#ff360HrMonthExport-csv').click()
   ck(f'{w} central HR CSV identical to individual source',list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding='utf-8-sig'))))==mrows and p.evaluate("n=>__hrRequests.slice(n).length===1&&__hrRequests.at(-1).command==='workspace'",nreq))
   p.evaluate("()=>window.__hrMonthDrift=true");cm.locator('#ff360HrMonthExport-csv').click();cm.locator('#ff360HrMonthStatus[data-status=unavailable]').wait_for();ck(f'{w} central HR changed evidence blocks export',cm.locator('#ff360HrMonthExport-csv').is_disabled())
-  p.evaluate("()=>window.__hrMonthDrift=false");cm.locator('#ff360HrMonthLoad').click();cm.locator('#ff360HrMonthStatus[data-status=verified]').wait_for();setval(hrmap(envelope('b2')),hrids['b2']);ck(f'{w} central HR branch change clears personal evidence',cm.locator('#ff360HrMonthRows').inner_text()=='' and cm.is_hidden())
+  p.evaluate("()=>window.__hrMonthDrift=false")
+  p.evaluate("""()=>{window.__qaCentralMonthExpiry=null;const native=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===60000&&typeof fn==='function')window.__qaCentralMonthExpiry=fn;return native.call(this,fn,ms,...args)};window.__qaRestoreCentralTimer=()=>{window.setTimeout=native}}""")
+  try:
+   cm.locator('#ff360HrMonthLoad').click();cm.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+   p.evaluate("()=>{if(typeof __qaCentralMonthExpiry!=='function')throw Error('missing central expiry callback');__qaCentralMonthExpiry()}")
+   ck(f'{w} central report expires individual month display and exports',cm.locator('#ff360HrMonthRows').inner_text()=='' and cm.locator('#ff360HrMonthStatus[data-status=expired]').count()==1 and all(cm.locator('#ff360HrMonthExport-'+fmt).is_disabled() for fmt in ('csv','xlsx','pdf')))
+   cm.locator('#ff360HrMonthLoad').click();cm.locator('#ff360HrMonthStatus[data-status=verified]').wait_for()
+  finally:p.evaluate("()=>__qaRestoreCentralTimer()")
+  setval(hrmap(envelope('b2')),hrids['b2']);ck(f'{w} central HR branch change clears personal evidence',cm.locator('#ff360HrMonthRows').inner_text()=='' and cm.is_hidden())
   # F11 D145: score-only preview; no auto-pass, unverified detail catalog, or storage.
   p.evaluate("""()=>{const old=window.fetch;window.__inspectionRequests=[];window.__inspectionMode='valid';window.fetch=async(u,o)=>{if(String(u).endsWith('/functions/v1/ff360-master-editor')&&o?.body){const b=JSON.parse(o.body);if(b.action==='inspection_score_preview'){__inspectionRequests.push(b);const p=b.payload,complete=p.axis_scores.every(x=>x!==null),total=complete?p.axis_scores.reduce((a,b)=>a+b,0):null,critical=p.findings.filter(x=>x.severity==='critical').length,critical_food_safety=p.findings.filter(x=>x.severity==='critical'&&x.food_safety).length;const result={mode:'development_score_preview_only',source_record:308,decision:145,version:'V1.0',complete,total,max:100,grade:total===null?null:total>=90?'ممتاز':total>=80?'جيد جدًا':total>=70?'جيد':total>=60?'مقبول':'ضعيف',findings:p.findings.length,critical,critical_food_safety,pass_state:critical_food_safety?'blocked_critical_food_safety':complete?'awaiting_authorized_decision':'incomplete',automatic_pass:__inspectionMode==='unsafe',detail_catalog_verified:false,field_acceptance:false,write_authorized:false,branch_id:b.branch_id};return new Response(JSON.stringify({ok:true,result}));}}return old(u,o)};window.__inspectionRestore=()=>window.fetch=old}""")
   setval(hrmap(envelope('b1')),hrids['b1'])
