@@ -186,7 +186,7 @@ with sync_playwright() as pw:
   if not page.locator('#ffA10Grants').evaluate("e=>e.open"):page.locator('#ffA10Grants summary').click()
   page.wait_for_function("!document.getElementById('ffA10GrantSave').disabled")
   page.locator('#ffA10GrantUser').select_option('s1');page.locator('#ffA10GrantSection').select_option('finance');page.locator('#ffA10GrantAllowed').select_option('false');page.locator('#ffA10GrantSave').click()
-  page.wait_for_function("document.getElementById('ffA10GrantStatus').textContent.includes('التحقق')")
+  page.wait_for_function("document.getElementById('ffA10GrantStatus').textContent.includes('أعد إعداد التقرير للتحقق')")
   assert 'تم حفظ التفويض' not in page.locator('#ffA10GrantStatus').text_content()
   assert page.locator('#ffA10GrantSave').is_disabled()
   page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=finance]').wait_for()
