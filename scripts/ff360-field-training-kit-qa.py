@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "implementation"
 PREFIX = "FF360-field-training-"
 KEYS = {"key", "sort_order", "category", "title", "expected", "priority"}
+# D163/D166: the live catalog still contains a conflicting legacy acceptance case.
+# Retain its exact definition and history; the local current-release worksheet must
+# not count it as executed until the reviewed replacement scope is synchronized.
+PENDING_SCOPE_RECONCILIATION = {"ff360_progress_manager_scope"}
 HEADER = ["رمز السيناريو", "ترتيب المصدر", "القسم", "السيناريو", "الأولوية",
           "النتيجة المطلوبة (من الكتالوج)", "حالة محلية", "الإصدار المختبر",
           "الفرع", "الدور", "نوع الجهاز", "النظام والمتصفح",
@@ -135,6 +139,8 @@ def verify_evidence(j, rows, *, now=None, expected_revision=None):
         state, revision, branch, role, device, platform, when, observed, evidence, reason = row[6:]
         if state not in ("not_tested", "passed", "failed", "blocked"):
             reject("invalid local status")
+        if row[0] in PENDING_SCOPE_RECONCILIATION and state in ("passed", "failed"):
+            reject("catalog case awaits approved scope reconciliation; use blocked or not_tested")
         if state == "not_tested":
             if observed.strip() or evidence.strip() or reason.strip():
                 reject("untested row contains outcome evidence")
@@ -178,6 +184,7 @@ def verify_evidence(j, rows, *, now=None, expected_revision=None):
         "missing_catalog_keys": missing, "rows": len(rows)-1,
         "executed_catalog_keys": len(executed),
         "unexecuted_catalog_keys": len(catalog.keys() - executed),
+        "pending_scope_reconciliation_keys": sorted(PENDING_SCOPE_RECONCILIATION & catalog.keys()),
         "distinct_observation_revisions": len(revisions),
         "expected_revision_checked": expected_revision is not None and bool(revisions),
         "field_acceptance": False, "commercial_launch": False}
@@ -232,6 +239,22 @@ def test_evidence_validator(j, rows):
                           (8,""), (12,"2026-12-11T07:00:00Z"), (13,""), (14,"")]:
         x = copy.deepcopy(base); x[1][column] = value
         deny("invalid column "+str(column), x)
+    # The legacy catalog case is retained, but cannot certify execution under
+    # the retired scope. Other catalog cases retain their ordinary behavior.
+    legacy_index = next(i for i, row in enumerate(rows) if row[0] == "ff360_progress_manager_scope")
+    assert initial["pending_scope_reconciliation_keys"] == ["ff360_progress_manager_scope"]
+    for state in ("passed", "failed"):
+        x = copy.deepcopy(rows)
+        x[legacy_index][6:] = base[1][6:]
+        x[legacy_index][6] = state
+        if state == "failed":
+            x[legacy_index][15] = "synthetic failure"
+        deny("legacy scope recorded as " + state, x)
+    x = copy.deepcopy(rows)
+    x[legacy_index][6:] = blocked[1][6:]
+    result = check(x)
+    assert result["blocked"] == 1 and result["executed_catalog_keys"] == 0
+    assert result["missing_catalog_keys"] == 0 and result["field_acceptance"] is False
     x = copy.deepcopy(failed); x[1][15] = ""; deny("missing failure reason", x)
     x = copy.deepcopy(blocked); x[1][15] = ""; deny("missing blocker reason", x)
     x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
