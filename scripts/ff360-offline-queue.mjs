@@ -76,15 +76,18 @@ export function normalizeScope(scope) {
 }
 export const sameScope = (a, b) => !!a && !!b && a.employee_id === b.employee_id && a.branch_id === b.branch_id && a.shift_id === b.shift_id && a.desk_id === b.desk_id;
 
-// A lease = the active scope plus, when the caller provides one, the identifier of the
-// current sign-in session (scope.session_id). Records are owned by the scope only, so they
-// survive a re-login; but an operation that started under one session must not finish its
-// write under another, even for the same employee and shift.
+// A lease = the active scope plus the identifier of the current, verified sign-in session
+// (scope.session_id, REQUIRED). Records are owned by the scope only, so they survive a
+// re-login; but an operation that started under one session must not finish its write under
+// another, even for the same employee and shift. A scope without a session identity is not a
+// lease: the queue treats it as signed out (fail closed). The integration must take the
+// session id from the verified token, never from user input.
 export function normalizeLease(raw) {
   const scope = normalizeScope(raw);
   if (!scope) return null;
   const session = raw.session_id ?? '';
-  if (session !== '' && (typeof session !== 'string' || !SCOPE_VALUE.test(session))) throw fail('INVALID_SCOPE', 'session_id');
+  if (session === '') return null;
+  if (typeof session !== 'string' || !SCOPE_VALUE.test(session)) throw fail('INVALID_SCOPE', 'session_id');
   return { scope, session };
 }
 export const sameLease = (a, b) => !!a && !!b && sameScope(a.scope, b.scope) && a.session === b.session;
@@ -209,7 +212,13 @@ export function createOfflineQueue({
         const r = byId.get(id);
         if (r.state !== STATES.PENDING) continue;
         const deps = r.depends_on.map(d => byId.get(d));
-        if (deps.some(d => !d || TERMINAL_FAILED.has(d.state))) { await set(r, { state: STATES.BLOCKED, last_error: 'DEPENDENCY_FAILED' }); continue; }
+        if (deps.some(d => !d || TERMINAL_FAILED.has(d.state))) {
+          // A local state write like any other: only under the lease this flush started with.
+          if (!(await stillScope())) return { status: 'scope_changed', sent };
+          await set(r, { state: STATES.BLOCKED, last_error: 'DEPENDENCY_FAILED' });
+          if (!(await stillScope())) return { status: 'scope_changed', sent };
+          continue;
+        }
         if (deps.some(d => d.state !== STATES.DONE)) return { status: 'waiting', sent };
         if (r.next_attempt_at > now()) return { status: 'backoff', sent, retry_at: r.next_attempt_at };
         const payload = resolveRefs(r.payload, ref => byId.get(ref).server_id);
@@ -236,7 +245,10 @@ export function createOfflineQueue({
         }
         if (typeof result?.server_id !== 'string' || !result.server_id) {
           // The server answered but not in the agreed shape: do not guess, stop for review.
+          // Recording it is a fact about this dispatched request_id only; touching any later
+          // record needs the original lease again.
           await set(sending, { state: STATES.CONFLICT, last_error: 'INVALID_RESPONSE' });
+          if (!(await stillScope())) return { status: 'scope_changed', sent };
           continue;
         }
         // The reply is a fact about this request_id, so it is recorded even if the session

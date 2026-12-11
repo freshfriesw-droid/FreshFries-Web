@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { createOfflineQueue as create, memoryStore, classifyError, STATES, normalizeScope } from '../scripts/ff360-offline-queue.mjs';
 
 // Synthetic scopes (employee, branch, shift, desk). Tests that do not care use SCOPE_A.
-const SCOPE_A = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1' };
-const SCOPE_B = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1' };
+// Every lease carries a session id (required); records keep only the four scope fields.
+const SCOPE_A = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1', session_id: 's-a' };
+const SCOPE_B = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1', session_id: 's-b' };
 const createOfflineQueue = opts => create({ getScope: () => SCOPE_A, ...opts });
 
 function fakeServer() {
@@ -387,4 +388,74 @@ test('flush stops when the session changes during its read, before touching any 
   assert.equal(s.state.calls, 0);
   assert.equal((await inner.all())[0].state, STATES.PENDING);
   assert.deepEqual(await q.flush(), { status: 'idle', sent: 1 }, 'resumes under the new session of the same owner');
+});
+
+test('a scope without a verified session id is not a lease: treated as signed out', async () => {
+  const store = memoryStore(), s = fakeServer();
+  let active = SCOPE_A;
+  const q = create({ store, transport: s.transport, deviceId: 'SS-D1', uuid, getScope: () => active });
+  await q.enqueue({ kind: 'invoice', payload: { total: 1 } });
+  const { session_id, ...noSession } = SCOPE_A;
+  active = noSession;
+  await assert.rejects(q.enqueue({ kind: 'invoice', payload: { total: 2 } }), { code: 'AUTH_REQUIRED' });
+  assert.deepEqual(await q.flush(), { status: 'auth_required', sent: 0 });
+  assert.deepEqual(await q.list(), []);
+  assert.equal(s.state.calls, 0);
+  active = { ...SCOPE_A, session_id: 'bad id!' };
+  await assert.rejects(q.enqueue({ kind: 'invoice', payload: { total: 3 } }), { code: 'INVALID_SCOPE' });
+  assert.equal((await store.all()).length, 1);
+});
+
+// Two dependent commands (invoice -> collection) plus an independent one. The invoice's
+// reply is delayed; the account switches while it is in flight; the reply is a failure.
+// The dispatched invoice's own outcome is recorded (a fact about that request_id), but
+// nothing after it is touched under the obsolete lease.
+for (const [label, reply] of [
+  ['rejected', () => { throw Object.assign(new Error('bad'), { code: '22023' }); }],
+  ['malformed receipt', () => ({})],
+]) {
+  test(`delayed ${label} + account switch: later records are not touched`, async () => {
+    const store = memoryStore(), s = fakeServer();
+    let active = SCOPE_A, release;
+    const delayed = new Promise(r => { release = r; });
+    const transport = { send: async cmd => {
+      if (cmd.kind === 'invoice' && cmd.payload.total === 10) { await delayed; return reply(); }
+      return s.transport.send(cmd);
+    } };
+    const q = create({ store, transport, deviceId: 'DF-D1', uuid, getScope: () => active });
+    const inv = await q.enqueue({ kind: 'invoice', payload: { total: 10 } });
+    const col = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id } }, dependsOn: [inv.id] });
+    const other = await q.enqueue({ kind: 'invoice', payload: { total: 11 } });
+    const op = q.flush();
+    await new Promise(r => setTimeout(r, 5));
+    active = SCOPE_B; release();
+    assert.deepEqual(await op, { status: 'scope_changed', sent: 0 });
+    const byId = new Map((await store.all()).map(r => [r.id, r]));
+    assert.equal(byId.get(inv.id).state, label === 'rejected' ? STATES.REJECTED : STATES.CONFLICT, 'own outcome recorded');
+    assert.equal(byId.get(col.id).state, STATES.PENDING, 'dependent not blocked under the obsolete lease');
+    assert.equal(byId.get(other.id).state, STATES.PENDING, 'independent not sent');
+    assert.equal(s.state.calls, 0);
+    // Back under the owner's lease, the dependent is blocked as usual and the other one sent.
+    active = SCOPE_A;
+    assert.deepEqual(await q.flush(), { status: 'idle', sent: 1 });
+    assert.equal((await store.all()).find(r => r.id === col.id).state, STATES.BLOCKED);
+  });
+}
+
+test('dependency-failed state is written only while the original lease is still active', async () => {
+  const store = memoryStore(), s = fakeServer();
+  let active = SCOPE_A;
+  const q = create({ store, transport: s.transport, deviceId: 'DF-D2', uuid, getScope: () => active });
+  const inv = await q.enqueue({ kind: 'invoice', payload: { total: 12 } });
+  const col = await q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id } }, dependsOn: [inv.id] });
+  s.state.staleShift.add(inv.id);
+  assert.deepEqual(await q.flush(), { status: 'idle', sent: 0 });
+  assert.equal((await store.all()).find(r => r.id === col.id).state, STATES.BLOCKED, 'blocked under the owner lease');
+  // Reset the dependent to pending, then switch the account right after flush's first two
+  // lease reads (start + after the read), i.e. just before the dependency branch.
+  await store.update(col.id, { state: STATES.PENDING, last_error: null });
+  let reads = 0;
+  const q2 = create({ store, transport: s.transport, deviceId: 'DF-D2', uuid, getScope: () => (++reads > 2 ? SCOPE_B : SCOPE_A) });
+  assert.deepEqual(await q2.flush(), { status: 'scope_changed', sent: 0 });
+  assert.equal((await store.all()).find(r => r.id === col.id).state, STATES.PENDING);
 });

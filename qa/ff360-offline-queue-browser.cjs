@@ -12,7 +12,7 @@ const page = `<!doctype html><meta charset="utf-8"><title>offline queue QA</titl
 <script type="module">
 import * as Q from './ff360-offline-queue.mjs';
 window.Q = Q;
-window.activeScope = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1' };
+window.activeScope = { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: 'desk-1', session_id: 'qa-s-a' };
 window.makeQueue = (deviceId, fault) => Q.createOfflineQueue({
   store: Q.indexedDbStore({ name: 'ff360-offline-qa', fault }),
   deviceId,
@@ -111,7 +111,7 @@ window.ready = true;
   await p1.evaluate(async () => { const q = makeQueue('QA-D3'); await q.enqueue({ kind: 'invoice', payload: { total: 1 } }); await q.flush(); });
   online = true;
   const shared = await p1.evaluate(async () => {
-    window.activeScope = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1' };
+    window.activeScope = { employee_id: 'emp-b', branch_id: 'br-1', shift_id: 'sh-2', desk_id: 'desk-1', session_id: 'qa-s-b' };
     const q = makeQueue('QA-D3');
     await q.enqueue({ kind: 'invoice', payload: { total: 2 } });
     const r = await q.flush();
@@ -124,7 +124,7 @@ window.ready = true;
   });
   assert.deepEqual(shared.r, { status: 'idle', sent: 1 });
   assert.deepEqual(shared.listed, ['emp-b:done'], 'B sees only their own commands');
-  assert.deepEqual(shared.stored, ['emp-a:pending', 'emp-b:done']);
+  assert.deepEqual([...shared.stored].sort(), ['emp-a:pending', 'emp-b:done'], 'raw store order is by random key, so compare sorted');
   assert.equal(shared.signedOut, 0, 'signed out: empty list');
   assert.equal(shared.summary.other_scope_unsent, 1);
   assert.equal(scopes.filter(e => e === 'emp-b').length, 1);
