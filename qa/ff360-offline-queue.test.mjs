@@ -212,7 +212,8 @@ test('scope is captured at enqueue and required; dependencies cannot cross scope
   assert.deepEqual(inv.scope, { employee_id: 'emp-a', branch_id: 'br-1', shift_id: 'sh-1', desk_id: '' });
   active = SCOPE_B;
   await assert.rejects(q.enqueue({ kind: 'collection', payload: { invoice: { $ref: inv.id } }, dependsOn: [inv.id] }), { code: 'SCOPE_MISMATCH' });
-  await assert.rejects(q.voidLocal(inv.id, 'ليس من حقي إلغاؤها'), { code: 'SCOPE_MISMATCH' });
+  // Another scope's command is reported as missing: its existence is not disclosed.
+  await assert.rejects(q.voidLocal(inv.id, 'ليس من حقي إلغاؤها'), { code: 'NOT_FOUND' });
   assert.throws(() => normalizeScope({ employee_id: 'a b', branch_id: 'x', shift_id: 'y' }), { code: 'INVALID_SCOPE' });
   assert.throws(() => create({ store, transport: fakeServer().transport, deviceId: 'SH-D1' }), { code: 'INVALID_SCOPE_SOURCE' });
 });
@@ -235,12 +236,14 @@ test('shared device: another employee\'s queue is never replayed under the curre
   assert.ok(seen.every(([id, e]) => e === (id === b1.id ? 'emp-b' : 'emp-a')), 'each command carries its own scope');
   const sb = await q.summary();
   assert.equal(sb.done, 1); assert.equal(sb.other_scope_unsent, 2);
-  assert.ok((await q.list()).filter(r => r.scope.employee_id === 'emp-a').every(r => r.state === STATES.PENDING));
+  // Verified through the store (test only): the cashier-facing list never shows A's records to B.
+  assert.deepEqual((await store.all()).filter(r => r.scope.employee_id === 'emp-a').map(r => r.state), [STATES.PENDING, STATES.PENDING]);
+  assert.deepEqual((await q.list()).map(r => r.scope.employee_id), ['emp-b']);
   // A signs back in: A's commands go, with the same request ids, once each.
   active = SCOPE_A;
   await drain(q, c);
   assert.equal(s.rows.invoice.size, 3);
-  assert.ok((await q.list()).every(r => r.state === STATES.DONE));
+  assert.ok((await store.all()).every(r => r.state === STATES.DONE));
 });
 
 test('scope switch during a flush: stops before the next send; interrupted request resumes under its owner only', async () => {
@@ -257,9 +260,9 @@ test('scope switch during a flush: stops before the next send; interrupted reque
   assert.equal(r.status, 'offline');
   assert.equal(sends, 2);
   // Under B nothing of A's is sent, and nothing changes.
-  const before = JSON.stringify(await q.list());
+  const before = JSON.stringify(await store.all());
   assert.deepEqual(await q.flush(), { status: 'idle', sent: 0 });
-  assert.equal(JSON.stringify(await q.list()), before);
+  assert.equal(JSON.stringify(await store.all()), before);
   // Switch that happens after a successful reply: recorded, then the loop stops.
   active = SCOPE_A; c.advance(61000);
   const t2 = { send: async cmd => { const out = await s.transport.send(cmd); active = SCOPE_B; return out; } };
@@ -303,4 +306,85 @@ test('local cancellation of a dependency chain is atomic: an injected crash leav
     { id: y.id, expect: { state: STATES.PENDING, attempts: 0 }, patch: { state: STATES.VOID_LOCAL } }
   ]), { code: 'CHANGED_CONCURRENTLY' });
   assert.equal((await q2.list())[0].state, STATES.PENDING, 'first member untouched');
+});
+
+// A store whose reads can be paused, to change the session in the middle of an operation.
+function gatedStore() {
+  const inner = memoryStore();
+  let gate = null;
+  const pause = () => { let open; const p = new Promise(r => { open = r; }); gate = { p, reached: null }; gate.reachedP = new Promise(r => { gate.reached = r; }); return { reached: gate.reachedP, open: () => { gate = null; open(); } }; };
+  const store = { ...inner, all: async () => { const g = gate; if (g) { g.reached(); await g.p; } return inner.all(); } };
+  return { store, inner, pause };
+}
+
+test('list(): only the active scope, copies only; signed out or switched mid-read -> nothing', async () => {
+  const { store, inner, pause } = gatedStore();
+  let active = SCOPE_A;
+  const q = create({ store, transport: fakeServer().transport, deviceId: 'LS-D1', uuid, getScope: () => active });
+  await q.enqueue({ kind: 'invoice', payload: { note: 'A only' } });
+  active = SCOPE_B;
+  await q.enqueue({ kind: 'invoice', payload: { note: 'B only' } });
+  const mineB = await q.list();
+  assert.deepEqual(mineB.map(r => [r.scope.employee_id, r.payload.note]), [['emp-b', 'B only']]);
+  assert.ok(!JSON.stringify(mineB).includes('A only'), 'no other-scope payload disclosed');
+  mineB[0].state = 'tampered';
+  assert.equal((await inner.all()).find(r => r.scope.employee_id === 'emp-b').state, STATES.PENDING, 'list returns copies');
+  const sum = await q.summary();
+  assert.equal(sum.pending, 1); assert.equal(sum.other_scope_unsent, 1);
+  active = null;
+  assert.deepEqual(await q.list(), [], 'signed out: empty');
+  // Account switch while the store read is in flight: nothing is returned.
+  active = SCOPE_A;
+  const g = pause();
+  const pending = q.list();
+  await g.reached; active = SCOPE_B; g.open();
+  assert.deepEqual(await pending, []);
+  // Same employee and shift, but a different sign-in session during the read.
+  active = { ...SCOPE_A, session_id: 'sess-1' };
+  const g2 = pause();
+  const pending2 = q.list();
+  await g2.reached; active = { ...SCOPE_A, session_id: 'sess-2' }; g2.open();
+  assert.deepEqual(await pending2, []);
+});
+
+test('enqueue/void re-check the lease after the asynchronous lookup, right before writing', async () => {
+  const { store, inner, pause } = gatedStore();
+  let active = { ...SCOPE_A, session_id: 'sess-1' };
+  const q = create({ store, transport: fakeServer().transport, deviceId: 'LS-D2', uuid, getScope: () => active });
+  const inv = await q.enqueue({ kind: 'invoice', payload: { total: 5 } });
+  // Account switch during enqueue's lookup: refused, nothing appended.
+  let g = pause(); let op = q.enqueue({ kind: 'invoice', payload: { total: 6 } });
+  await g.reached; active = SCOPE_B; g.open();
+  await assert.rejects(op, { code: 'SCOPE_CHANGED' });
+  assert.equal((await inner.all()).length, 1);
+  // Same scope, new session (re-login) during enqueue: also refused.
+  active = { ...SCOPE_A, session_id: 'sess-1' };
+  g = pause(); op = q.enqueue({ kind: 'invoice', payload: { total: 7 } });
+  await g.reached; active = { ...SCOPE_A, session_id: 'sess-2' }; g.open();
+  await assert.rejects(op, { code: 'SCOPE_CHANGED' });
+  assert.equal((await inner.all()).length, 1);
+  // Sign-out during voidLocal's lookup: refused, the sale stays pending.
+  active = { ...SCOPE_A, session_id: 'sess-2' };
+  g = pause(); op = q.voidLocal(inv.id, 'إلغاء قبل الإرسال');
+  await g.reached; active = null; g.open();
+  await assert.rejects(op, { code: 'SCOPE_CHANGED' });
+  assert.equal((await inner.all())[0].state, STATES.PENDING);
+  // Under the new session of the same owner, the record is still theirs and can be voided.
+  active = { ...SCOPE_A, session_id: 'sess-2' };
+  assert.deepEqual(await q.voidLocal(inv.id, 'إلغاء قبل الإرسال'), [inv.id]);
+  assert.equal(classifyError({ code: 'SCOPE_CHANGED' }), 'auth');
+});
+
+test('flush stops when the session changes during its read, before touching any record', async () => {
+  const { store, inner, pause } = gatedStore();
+  const s = fakeServer();
+  let active = { ...SCOPE_A, session_id: 'sess-1' };
+  const q = create({ store, transport: s.transport, deviceId: 'LS-D3', uuid, getScope: () => active });
+  await q.enqueue({ kind: 'invoice', payload: { total: 9 } });
+  const g = pause(); const op = q.flush();
+  await g.reached; active = { ...SCOPE_A, session_id: 'sess-2' }; g.open();
+  assert.deepEqual(await op, { status: 'scope_changed', sent: 0 });
+  assert.equal(s.state.calls, 0);
+  assert.equal((await inner.all())[0].state, STATES.PENDING);
+  assert.deepEqual(await q.flush(), { status: 'idle', sent: 1 }, 'resumes under the new session of the same owner');
 });

@@ -56,7 +56,7 @@ export function classifyError(error) {
   if (code === '40001' || code === '40P01' || code === '57014' || code === '53300') return 'retry';
   if (Number.isInteger(status) && status >= 500) return 'retry';
   if (status === 429) return 'retry';
-  if (code === '42501' || code === 'AUTH_REQUIRED' || code === 'SCOPE_MISMATCH' || code === 'PGRST301' || status === 401) return 'auth';
+  if (code === '42501' || code === 'AUTH_REQUIRED' || code === 'SCOPE_MISMATCH' || code === 'SCOPE_CHANGED' || code === 'PGRST301' || status === 401) return 'auth';
   if (/^22/.test(code) || code === 'P0001' || code === '23502' || code === '23514') return 'rejected';
   return 'conflict'; // includes 23505 (request reused/duplicate) and 55000 (shift or day closed)
 }
@@ -75,6 +75,19 @@ export function normalizeScope(scope) {
   return out;
 }
 export const sameScope = (a, b) => !!a && !!b && a.employee_id === b.employee_id && a.branch_id === b.branch_id && a.shift_id === b.shift_id && a.desk_id === b.desk_id;
+
+// A lease = the active scope plus, when the caller provides one, the identifier of the
+// current sign-in session (scope.session_id). Records are owned by the scope only, so they
+// survive a re-login; but an operation that started under one session must not finish its
+// write under another, even for the same employee and shift.
+export function normalizeLease(raw) {
+  const scope = normalizeScope(raw);
+  if (!scope) return null;
+  const session = raw.session_id ?? '';
+  if (session !== '' && (typeof session !== 'string' || !SCOPE_VALUE.test(session))) throw fail('INVALID_SCOPE', 'session_id');
+  return { scope, session };
+}
+export const sameLease = (a, b) => !!a && !!b && sameScope(a.scope, b.scope) && a.session === b.session;
 
 function cloneJson(value) {
   const text = JSON.stringify(value);
@@ -133,8 +146,13 @@ export function createOfflineQueue({
   const allowed = new Set(kinds);
 
   const mine = async () => (await store.all()).filter(r => r.device_id === deviceId).sort((a, b) => a.seq - b.seq);
-  // The active scope right now (null when nobody is signed in / no open shift).
-  const activeScope = async () => normalizeScope(await getScope());
+  // The active lease right now (null when nobody is signed in / no open shift).
+  const activeLease = async () => normalizeLease(await getScope());
+  const leaseNow = () => activeLease().catch(() => null);
+  // Re-read the lease and refuse if it moved since the operation began (asynchronous
+  // store reads can take long enough for a sign-out or account switch to happen).
+  const assertLease = async lease => { if (!sameLease(await leaseNow(), lease)) throw fail('SCOPE_CHANGED'); };
+  const clone = r => JSON.parse(JSON.stringify(r));
 
   async function enqueue({ kind, payload, dependsOn = [] } = {}) {
     if (!allowed.has(kind)) throw fail('OFFLINE_KIND_NOT_ALLOWED', String(kind));
@@ -145,9 +163,11 @@ export function createOfflineQueue({
     for (const ref of refs) if (!deps.includes(ref)) throw fail('INVALID_DEPENDENCY', 'reference not declared');
     const id = uuid();
     if (typeof id !== 'string' || !UUID.test(id)) throw fail('INVALID_REQUEST_ID');
-    const scope = await activeScope();
-    if (!scope) throw fail('AUTH_REQUIRED');
+    const lease = await activeLease();
+    if (!lease) throw fail('AUTH_REQUIRED');
+    const { scope } = lease;
     return lock(async () => {
+      await assertLease(lease);
       const existing = new Map((await mine()).map(r => [r.id, r]));
       for (const dep of deps) {
         const d = existing.get(dep);
@@ -156,6 +176,7 @@ export function createOfflineQueue({
         if (TERMINAL_FAILED.has(d.state)) throw fail('DEPENDENCY_FAILED', d.state);
       }
       if (existing.has(id)) throw fail('INVALID_REQUEST_ID', 'reused');
+      await assertLease(lease);
       return store.append(deviceId, seq => ({
         id, device_id: deviceId, seq, local_no: deviceId + '-' + String(seq).padStart(6, '0'),
         kind, payload: body, depends_on: deps, scope, state: STATES.PENDING,
@@ -167,16 +188,22 @@ export function createOfflineQueue({
 
   async function flush() {
     return lock(async () => {
-      const scope = await activeScope();
-      if (!scope) return { status: 'auth_required', sent: 0 };
-      const stillScope = async () => sameScope(await activeScope().catch(() => null), scope);
+      const lease = await leaseNow();
+      if (!lease) return { status: 'auth_required', sent: 0 };
+      const { scope } = lease;
+      const stillScope = async () => sameLease(await leaseNow(), lease);
       const all = await mine();
+      if (!(await stillScope())) return { status: 'scope_changed', sent: 0 };
       const byId = new Map(all.map(r => [r.id, r]));
       // Only this scope's commands; others wait for their own employee/shift session.
       const records = all.filter(r => sameScope(r.scope, scope));
       const set = async (r, patch) => { const next = await store.update(r.id, patch); byId.set(r.id, next); return next; };
       // Crash recovery: an interrupted send is retried with the SAME request_id.
-      for (const r of records) if (r.state === STATES.SENDING) await set(r, { state: STATES.PENDING, last_error: 'INTERRUPTED' });
+      for (const r of records) {
+        if (r.state !== STATES.SENDING) continue;
+        if (!(await stillScope())) return { status: 'scope_changed', sent: 0 };
+        await set(r, { state: STATES.PENDING, last_error: 'INTERRUPTED' });
+      }
       let sent = 0;
       for (const { id } of records) {
         const r = byId.get(id);
@@ -228,13 +255,15 @@ export function createOfflineQueue({
   async function voidLocal(id, reason) {
     const why = String(reason ?? '').trim();
     if (why.length < 5 || why.length > 300) throw fail('INVALID_REASON');
-    const scope = await activeScope();
-    if (!scope) throw fail('AUTH_REQUIRED');
+    const lease = await activeLease();
+    if (!lease) throw fail('AUTH_REQUIRED');
+    const { scope } = lease;
     return lock(async () => {
+      await assertLease(lease);
       const records = await mine();
-      const target = records.find(r => r.id === id);
+      // Another scope's command is reported exactly like a missing one (no disclosure).
+      const target = records.find(r => r.id === id && sameScope(r.scope, scope));
       if (!target) throw fail('NOT_FOUND');
-      if (!sameScope(target.scope, scope)) throw fail('SCOPE_MISMATCH');
       if (target.state !== STATES.PENDING || target.attempts > 0) throw fail('NOT_LOCAL', target.state);
       const doomed = new Set([id]);
       for (const r of records) if (r.depends_on.some(d => doomed.has(d))) doomed.add(r.id);
@@ -244,6 +273,7 @@ export function createOfflineQueue({
         if (r.state !== STATES.PENDING || r.attempts > 0) throw fail('NOT_LOCAL', 'dependent ' + r.state);
       }
       const at = new Date(now()).toISOString();
+      await assertLease(lease);
       // One atomic compare-and-set write for the whole group: a crash or a concurrent
       // change leaves every command as it was.
       await store.updateMany(records.filter(r => doomed.has(r.id)).map(r => ({
@@ -257,17 +287,31 @@ export function createOfflineQueue({
   // Counts for the active scope, plus unsent commands of other scopes on this device
   // (they wait for their own employee/shift session or a manager review).
   async function summary() {
-    const scope = await activeScope().catch(() => null);
+    const lease = await leaseNow();
+    const scope = lease?.scope ?? null;
     const counts = Object.fromEntries(Object.values(STATES).map(s => [s, 0]));
     let other = 0;
     for (const r of await mine()) {
       if (sameScope(r.scope, scope)) counts[r.state]++;
       else if (r.state === STATES.PENDING || r.state === STATES.SENDING) other++;
     }
+    // Counts only for other scopes; if the lease moved while reading, report nothing.
+    if (lease && !sameLease(await leaseNow(), lease)) throw fail('SCOPE_CHANGED');
     return { device_id: deviceId, ...counts, needs_review: counts.conflict + counts.rejected + counts.blocked, other_scope_unsent: other };
   }
 
-  return { enqueue, flush, voidLocal, summary, list: mine };
+  // The cashier-facing list: copies of the ACTIVE scope's commands only. Signed out -> [].
+  // Other employees' commands on a shared device are never returned (summary() gives
+  // their unsent count only). If the lease moves during the read, nothing is returned.
+  async function list() {
+    const lease = await leaseNow();
+    if (!lease) return [];
+    const rows = (await mine()).filter(r => sameScope(r.scope, lease.scope));
+    if (!sameLease(await leaseNow(), lease)) return [];
+    return rows.map(clone);
+  }
+
+  return { enqueue, flush, voidLocal, summary, list };
 }
 
 // ---- Storage -------------------------------------------------------------------
