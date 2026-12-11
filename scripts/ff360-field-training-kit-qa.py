@@ -70,12 +70,18 @@ def verify_original_matrix(j, matrix):
         for n in range(start, stop + 1)} | {f"P{n}" for n in range(8)}
     rows = re.findall(r"(?m)^\| ((?:FIX|DEC|MSG|QA|T|TR|UI)-\d+|P\d+) \|", matrix)
     assert len(expected) == 149 and Counter(rows) == Counter(expected), "original criterion IDs missing, duplicated or changed"
+    # Preserve the complete historical rows (not just IDs). Any intentional future
+    # change needs a reviewed, explicit update of this fingerprint.
+    historical = [line for line in matrix.splitlines()
+                  if re.match(r"^\| ((?:FIX|DEC|MSG|QA|T|TR|UI)-\d+|P\d+) \|", line)]
+    assert hashlib.sha256(("\n".join(historical) + "\n").encode("utf-8")).hexdigest() == "3ce435a774b26b9c067b64baedaa6637742e48262d308f0b0eefd6f256e2653a", "historical criterion row content or order changed"
     marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
     assert matrix.count(marker) == 1, "original-scope reconciliation missing or duplicated"
     section = matrix.split(marker, 1)[1].split("\n## ", 1)[0]
     references = set(re.findall(r"`([a-z0-9_]+)`", section))
     keys = {case["key"] for case in j["cases"]}
-    assert len(references) >= 13 and references <= keys, "scope reconciliation catalog references missing or unknown"
+    expected_refs = set(["backup_restore","ff360_cashbox_shift_reconcile","ff360_d131_independent_operation","ff360_f7_driver_custody_reconcile","ff360_f7_f8_independent_gate_session","ff360_opening_gl_reconcile","ff360_pos_manager_linked_preview","ff360_pos_single_invoice","ff360_stock_count_transfer","reset_lock","rls_audit","settlement_draft","settlement_lock"])
+    assert references == expected_refs and references <= keys, "scope reconciliation catalog references missing, substituted or unknown"
     return rows, references
 
 
@@ -84,7 +90,10 @@ def test_original_matrix(j, matrix):
     marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
     first = next(line for line in matrix.splitlines() if line.startswith(f"| {rows[0]} |"))
     one_ref = sorted(refs)[0]
+    known_other = next(case["key"] for case in j["cases"] if case["key"] not in refs)
     variants = [
+        ("changed historical content", matrix.replace(first, first + " synthetic alteration", 1)),
+        ("substituted known catalog key", matrix.replace(f"`{one_ref}`", f"`{known_other}`")),
         ("missing criterion", matrix.replace(first + "\n", "", 1)),
         ("duplicate criterion", matrix.replace(first, first + "\n" + first, 1)),
         ("unknown criterion", matrix.replace(f"| {rows[0]} |", "| FIX-99 |", 1)),
@@ -97,7 +106,7 @@ def test_original_matrix(j, matrix):
         except AssertionError:
             continue
         raise AssertionError("original-matrix negative control accepted: " + label)
-    print(f"PASS original LUXE traceability: {len(rows)} IDs, {len(refs)} current catalog keys, five negative controls; no acceptance claim", flush=True)
+    print(f"PASS original LUXE traceability: {len(rows)} IDs, {len(refs)} current catalog keys, seven negative controls; no acceptance claim", flush=True)
 
 
 def verify_evidence(j, rows, *, now=None):
