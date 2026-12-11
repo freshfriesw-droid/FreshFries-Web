@@ -5,7 +5,7 @@
 // time. Any sign-out, sign-in or account switch, in this tab or another tab of the same
 // browser, clears the QR, manual key and typed code synchronously and bumps a generation
 // counter; every asynchronous result checks the generation and is dropped if it is stale.
-import { loadState, startEnrollment, confirmEnrollment, cancelEnrollment, message, identityOrNull, sameIdentity } from './ff360-mfa.mjs';
+import { loadState, startEnrollment, confirmEnrollment, message, identityOrNull, sameIdentity } from './ff360-mfa.mjs';
 
 const cfg = document.getElementById('ff360-mfa-config').dataset;
 const $ = id => document.getElementById(id);
@@ -13,6 +13,9 @@ const show = (id, on) => { $(id).hidden = !on; };
 let pending = null;   // { factorId, qr, secret, identity }
 let bound = null;     // identity the page currently shows
 let gen = 0;          // bumped on every identity change
+// Lifecycle comparison only: "signed out" and "signed out" are the same page state, so no
+// re-render is scheduled for it. Authorization still uses sameIdentity (null never matches).
+const sameLifecycle = (a, b) => (a === null && b === null) || sameIdentity(a, b);
 
 function clearSecret() {
   $('qr').removeAttribute('src'); $('secret').textContent = ''; $('code').value = '';
@@ -30,7 +33,7 @@ if (!window.supabase?.createClient) {
 
   // Synchronous: called from event handlers before any await.
   function identityChanged(next) {
-    if (sameIdentity(bound, next)) return false;
+    if (sameLifecycle(bound, next)) return false;
     gen += 1;
     clearSecret();
     show('start', false); show('enrolled', false);
@@ -66,7 +69,7 @@ if (!window.supabase?.createClient) {
     if (!r) return;
     if (!r.ok) { $('status').textContent = message(r.e); return; }
     const s = r.out;
-    if (!sameIdentity(bound, s.identity)) { if (identityChanged(s.identity)) return; }
+    if (!sameLifecycle(bound, s.identity)) { if (identityChanged(s.identity)) return; }
     if (!s.signedIn) { clearSecret(); $('status').textContent = message({ code: 'AUTH_REQUIRED' }); show('start', false); show('enrolled', false); return; }
     const verified = s.factors.some(f => f.status === 'verified');
     if (verified) clearSecret();
@@ -75,9 +78,9 @@ if (!window.supabase?.createClient) {
     if (!pending) $('status').textContent = verified ? '' : 'لم يُسجَّل تطبيق مصادقة بعد.';
   }
 
-  async function begin(replaceUnverified) {
+  async function begin(alongsideUnverified) {
     clearSecret();
-    const r = await step(() => startEnrollment(auth, { deviceName: $('device').value, expect: bound, replaceUnverified }));
+    const r = await step(() => startEnrollment(auth, { deviceName: $('device').value, expect: bound, alongsideUnverified }));
     if (!r) return;
     if (!r.ok) {
       $('status').textContent = message(r.e);
@@ -99,22 +102,28 @@ if (!window.supabase?.createClient) {
     const r = await step(() => confirmEnrollment(auth, p.factorId, $('code').value, p.identity));
     if (!r) return;
     if (!r.ok) {
-      if (r.e?.code === 'INVALID_FACTOR') { clearSecret(); await render(); }
+      if (r.e?.code === 'INVALID_FACTOR' || r.e?.code === 'ALREADY_ENROLLED') {
+        const mine = gen;
+        clearSecret(); await render();
+        if (mine !== gen) return;
+      }
       $('status').textContent = message(r.e);
       return;
     }
+    // Success is written only for the generation and identity that confirmed: render() awaits
+    // the server, and a sign-out or switch during it must not end with a success message.
+    const mine = gen;
     clearSecret();
     await render();
+    if (mine !== gen || !sameIdentity(bound, p.identity)) return;
     $('status').textContent = '✅ تم تسجيل التحقق الثنائي.';
   };
+  // Closing only forgets the QR and key in this page; nothing is deleted on the server.
   $('cancel').onclick = async () => {
-    const p = pending;
+    const mine = gen;
     clearSecret();
-    if (p) {
-      const r = await step(() => cancelEnrollment(auth, p.factorId, p.identity));
-      if (r && !r.ok) $('status').textContent = message(r.e);
-    }
-    render();
+    await render();
+    if (mine === gen) $('status').textContent = 'أُغلقت المحاولة في هذه الصفحة دون حذف شيء.';
   };
   bound = storedIdentity();
   render();

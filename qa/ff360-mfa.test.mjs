@@ -1,7 +1,8 @@
 // Offline tests for scripts/ff360-mfa.mjs with a fake supabase auth client. No network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadState, startEnrollment, confirmEnrollment, cancelEnrollment, normalizeCode, message, sessionIdentity, sameIdentity } from '../scripts/ff360-mfa.mjs';
+import * as mfa from '../scripts/ff360-mfa.mjs';
+const { loadState, startEnrollment, confirmEnrollment, normalizeCode, message, sessionIdentity, sameIdentity } = mfa;
 
 const tok = (sid) => 'h.' + Buffer.from(JSON.stringify({ session_id: sid })).toString('base64url') + '.s';
 const U1 = { userId: 'u1', sessionId: 's1' };
@@ -55,7 +56,7 @@ test('enrollment: QR + secret returned for the bound identity, correct code veri
   const e = await startEnrollment(auth, { deviceName: '  هاتف الكاشير  ', expect: U1 });
   assert.deepEqual(st.unenrolled, [], 'non-TOTP factors are never touched');
   assert.match(e.qr, /^data:image\/svg\+xml/); assert.equal(e.secret, 'FAKESECRET'); assert.deepEqual(e.identity, U1);
-  assert.match(st.factors.at(-1).friendly_name, /^هاتف الكاشير \d{4}-\d{2}-\d{2}$/);
+  assert.match(st.factors.at(-1).friendly_name, /^هاتف الكاشير \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   await assert.rejects(confirmEnrollment(auth, e.factorId, '654321', U1), { code: 'WRONG_CODE' });
   const after = await confirmEnrollment(auth, e.factorId, '١٢٣ ٤٥٦', U1); // Arabic-Indic digits with a space
   assert.equal(after.currentLevel, 'aal2');
@@ -63,29 +64,32 @@ test('enrollment: QR + secret returned for the bound identity, correct code veri
   await assert.rejects(startEnrollment(auth, { expect: U1 }), { code: 'ALREADY_ENROLLED' });
 });
 
-test('an unfinished registration is never deleted automatically: PENDING_EXISTS, then explicit replace', async () => {
+test('no factor is ever deleted from the browser: PENDING_EXISTS, then a new attempt alongside', async () => {
   const { auth, st } = fakeAuth({ factors: [{ id: 'old', factor_type: 'totp', status: 'unverified' }] });
   await assert.rejects(startEnrollment(auth, { expect: U1 }), { code: 'PENDING_EXISTS' });
-  assert.deepEqual(st.unenrolled, [], 'nothing removed without the user choosing to');
-  const e = await startEnrollment(auth, { expect: U1, replaceUnverified: true });
-  assert.deepEqual(st.unenrolled, ['old']);
+  const e = await startEnrollment(auth, { expect: U1, alongsideUnverified: true });
   assert.notEqual(e.factorId, 'old');
+  assert.deepEqual(st.factors.map(f => f.id).includes('old'), true, 'the unfinished attempt is left in place');
+  assert.deepEqual(st.unenrolled, []);
+  for (const name of ['cancelEnrollment', 'unenrollUnverified', 'replaceUnverified']) assert.equal(name in mfa, false, name + ' is not exported');
+  // The option that used to delete is ignored now: it never removes anything.
+  await assert.rejects(startEnrollment(auth, { expect: U1, replaceUnverified: true }), { code: 'PENDING_EXISTS' });
+  assert.deepEqual(st.unenrolled, []);
 });
 
-test('replace: server must confirm the same user; a factor already removed elsewhere is fine; verified is locked', async () => {
-  const other = fakeAuth({ factors: [{ id: 'old', factor_type: 'totp', status: 'unverified' }], serverUser: 'u2' });
-  await assert.rejects(startEnrollment(other.auth, { expect: U1, replaceUnverified: true }), { code: 'USER_CHANGED' });
-  assert.deepEqual(other.st.unenrolled, [], 'no deletion when the server reports another user');
-  const raced = fakeAuth({ factors: [{ id: 'old', factor_type: 'totp', status: 'unverified' }] });
-  const realList = raced.auth.mfa.listFactors; let calls = 0;
-  raced.auth.mfa.listFactors = async () => { calls += 1; if (calls === 2) raced.st.factors = []; return realList(); }; // another tab removed it
-  await startEnrollment(raced.auth, { expect: U1, replaceUnverified: true });
-  assert.deepEqual(raced.st.unenrolled, [], 'already gone: not deleted twice, enrollment continues');
-  const locked = fakeAuth({ factors: [{ id: 'v', factor_type: 'totp', status: 'verified' }, { id: 'u', factor_type: 'totp', status: 'unverified' }] });
-  await assert.rejects(cancelEnrollment(locked.auth, 'v', U1), { code: 'VERIFIED_FACTOR_LOCKED' });
-  await cancelEnrollment(locked.auth, 'u', U1);
-  assert.deepEqual(locked.st.unenrolled, ['u']);
-  await assert.rejects(cancelEnrollment(locked.auth, 'nope', U1), { code: 'INVALID_FACTOR' });
+test('cross-device: an older attempt verified elsewhere wins; this one never deletes or verifies', async () => {
+  // Verified on another device after this page started its new attempt (between enroll and return).
+  const a = fakeAuth({ factors: [{ id: 'old', factor_type: 'totp', status: 'unverified' }] });
+  a.st.hooks.afterEnroll = () => { a.st.factors.find(f => f.id === 'old').status = 'verified'; };
+  await assert.rejects(startEnrollment(a.auth, { expect: U1, alongsideUnverified: true }), { code: 'ALREADY_ENROLLED' });
+  assert.deepEqual(a.st.unenrolled, []);
+  // Verified on another device while this page shows its QR: confirm stops before verify.
+  const b = fakeAuth({ factors: [{ id: 'old', factor_type: 'totp', status: 'unverified' }] });
+  const e = await startEnrollment(b.auth, { expect: U1, alongsideUnverified: true });
+  b.st.factors.find(f => f.id === 'old').status = 'verified';
+  await assert.rejects(confirmEnrollment(b.auth, e.factorId, '123456', U1), { code: 'ALREADY_ENROLLED' });
+  assert.deepEqual(b.st.verifyCodes, [], 'verify not called'); assert.deepEqual(b.st.unenrolled, []);
+  assert.equal(b.st.factors.filter(f => f.status === 'verified').length, 1, 'exactly one verified factor');
 });
 
 test('identity change: stale expect is refused before any call; sign-out during enroll withholds the secret', async () => {
@@ -103,7 +107,6 @@ test('identity change: stale expect is refused before any call; sign-out during 
   const d = fakeAuth({ factors: [{ id: 'u', factor_type: 'totp', status: 'unverified' }] });
   d.st.session = { user: { id: 'u2' }, access_token: tok('s5') };
   await assert.rejects(confirmEnrollment(d.auth, 'u', '123456', U1), { code: 'USER_CHANGED' });
-  await assert.rejects(cancelEnrollment(d.auth, 'u', U1), { code: 'USER_CHANGED' });
   assert.deepEqual(d.st.verifyCodes, []); assert.deepEqual(d.st.unenrolled, []);
 });
 
@@ -120,7 +123,6 @@ test('codes are validated before any server call; a factor removed by another ta
 test('server failures and unexpected QR payloads fail closed with Arabic messages', async () => {
   await assert.rejects(startEnrollment(fakeAuth({ fail: { enroll: true } }).auth, { expect: U1 }), { code: 'ENROLL_FAILED' });
   await assert.rejects(startEnrollment(fakeAuth({ fail: { qr: 'javascript:alert(1)' } }).auth, { expect: U1 }), { code: 'ENROLL_FAILED' });
-  await assert.rejects(startEnrollment(fakeAuth({ factors: [{ id: 'o', factor_type: 'totp', status: 'unverified' }], fail: { unenroll: true } }).auth, { expect: U1, replaceUnverified: true }), { code: 'CLEANUP_FAILED' });
   await assert.rejects(loadState(fakeAuth({ fail: { list: 'x' } }).auth), { code: 'FACTORS_UNAVAILABLE' });
   assert.match(message({ code: 'WRONG_CODE' }), /الرمز/);
   assert.match(message({ code: 'USER_CHANGED' }), /تغيّر الحساب/);
@@ -154,15 +156,16 @@ test('a session change while state is loading is refused (same user, new session
   assert.equal(st.factors.length, 0);
 });
 
-test('stale completion: a session change after cleanup stops before enroll; during unenroll loop it stops too', async () => {
-  const { auth, st } = fakeAuth({ factors: [{ id: 'old1', factor_type: 'totp', status: 'unverified' }, { id: 'old2', factor_type: 'totp', status: 'unverified' }] });
-  const unenroll = auth.mfa.unenroll;
+test('stale completion: a session change right before enroll stops it; no factor created', async () => {
+  const { auth, st } = fakeAuth({ factors: [{ id: 'old1', factor_type: 'totp', status: 'unverified' }] });
   let enrolled = 0; const enroll = auth.mfa.enroll;
   auth.mfa.enroll = async p => { enrolled++; return enroll(p); };
-  auth.mfa.unenroll = async a => { const r = await unenroll(a); st.session = { user: { id: 'u1' }, access_token: tok('s2') }; return r; };
-  await assert.rejects(startEnrollment(auth, { expect: U1, replaceUnverified: true }), { code: 'USER_CHANGED' });
-  assert.deepEqual(st.unenrolled, ['old1'], 'second deletion not attempted under the new session');
+  const getSession = auth.getSession; let reads = 0;
+  // loadState reads the session twice; the switch lands on the third read (right before enroll).
+  auth.getSession = async () => { if (++reads === 3) st.session = { user: { id: 'u1' }, access_token: tok('s2') }; return getSession(); };
+  await assert.rejects(startEnrollment(auth, { expect: U1, alongsideUnverified: true }), { code: 'USER_CHANGED' });
   assert.equal(enrolled, 0, 'no factor created');
+  assert.deepEqual(st.unenrolled, []);
 });
 
 test('verify under one session that ends in another session is not shown as success', async () => {
@@ -184,12 +187,11 @@ test('verify under one session that ends in another session is not shown as succ
   assert.deepEqual(c.st.verifyCodes, [], 'verify never called');
 });
 
-test('a factor with an unknown status is neither replaced nor deleted', async () => {
+test('a factor with an unknown status blocks a new attempt and is never touched', async () => {
   const { auth, st } = fakeAuth({ factors: [{ id: 'q', factor_type: 'totp', status: 'pending_review' }] });
   const s = await loadState(auth);
   assert.equal(s.factors[0].status, 'unknown');
-  await assert.rejects(startEnrollment(auth, { expect: U1, replaceUnverified: true }), { code: 'FACTOR_STATE_UNKNOWN' });
-  await assert.rejects(cancelEnrollment(auth, 'q', U1), { code: 'FACTOR_STATE_UNKNOWN' });
+  await assert.rejects(startEnrollment(auth, { expect: U1, alongsideUnverified: true }), { code: 'FACTOR_STATE_UNKNOWN' });
   assert.deepEqual(st.unenrolled, []);
   assert.equal(st.factors.length, 1);
 });

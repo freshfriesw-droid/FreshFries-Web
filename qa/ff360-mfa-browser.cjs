@@ -18,7 +18,7 @@ const SECRET = { u1: 'QAFAKESECRETONE', u2: 'QAFAKESECRETTWO' };
 async function run({ tamper = false, scenario } = {}) {
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  const users = { u1: [], u2: [] }; const calls = []; const csp = []; const errors = []; const gates = {}; let seq = 0;
+  const users = { u1: [], u2: [] }; const calls = []; const csp = []; const errors = []; const gates = {}; let seq = 0; let userReads = 0; let verifyHeld = false;
   const user = id => ({ id, aud: 'authenticated', role: 'authenticated', email: id + '@example.invalid', factors: users[id], app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' });
   const session = (id, sid, aal = 'aal1') => ({ access_token: jwt(id, sid, aal), token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r-' + sid, user: user(id) });
   const hold = name => { let release; gates[name] = new Promise(r => { release = r; }); return () => { delete gates[name]; release(); }; };
@@ -39,7 +39,11 @@ async function run({ tamper = false, scenario } = {}) {
       const sub = claims((req.headers().authorization || '').replace(/^Bearer /, '')).sub;
       const factors = users[sub];
       if (!factors) return json(401, { msg: 'invalid token' });
-      if (url.pathname === '/auth/v1/user') return json(200, user(sub));
+      if (url.pathname === '/auth/v1/user') {
+        userReads += 1;
+        if (gates.userAt && userReads >= gates.userAt.from) await gates.userAt.p;
+        return json(200, user(sub));
+      }
       if (url.pathname === '/auth/v1/factors' && req.method() === 'POST') {
         if (gates.enroll) await gates.enroll;
         const f = { id: 'fac-' + sub + '-' + (++seq), factor_type: 'totp', status: 'unverified', friendly_name: JSON.parse(req.postData()).friendly_name, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z' };
@@ -50,7 +54,7 @@ async function run({ tamper = false, scenario } = {}) {
       const missing = () => json(404, { code: 'mfa_factor_not_found', error_code: 'mfa_factor_not_found', msg: 'Factor not found' });
       if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)\/challenge$/))) return factors.some(f => f.id === m[1]) ? json(200, { id: 'ch-1', type: 'totp', expires_at: now + 300 }) : missing();
       if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)\/verify$/))) {
-        if (gates.verify) await gates.verify;
+        if (gates.verify) { verifyHeld = true; await gates.verify; }
         const f = factors.find(x => x.id === m[1]);
         if (!f) return missing();
         if (JSON.parse(req.postData()).code !== '246810') return json(422, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered', error_code: 'mfa_verification_failed' });
@@ -156,34 +160,71 @@ async function run({ tamper = false, scenario } = {}) {
     assert.doesNotMatch(await a.textContent('#status'), /✅/, 'stale confirm result is not shown as success');
     assert.equal(await a.textContent('#secret'), '');
   } else if (scenario === 'overlapping-tabs') {
+    // Tab A shows a QR; tab B starts a second attempt next to it (nothing deleted). A verifies
+    // first; B's confirm then stops with ALREADY_ENROLLED before any verify call.
     const a = await open();
     await toQr(a);
     const b = await open();
     await b.locator('#begin').waitFor({ state: 'visible' });
     await b.click('#begin');
     await b.locator('#resume').waitFor({ state: 'visible' });
-    assert.ok(!calls.some(c => c.startsWith('DELETE')), 'no automatic deletion of the other tab\'s attempt');
     await b.click('#restart');
     await b.locator('#verify').waitFor({ state: 'visible' });
-    assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 1, 'deleted only after the explicit choice');
+    assert.equal(users.u1.length, 2, 'two unfinished attempts side by side');
     await a.fill('#code', '246810'); await a.click('#confirm');
-    await statusMatches(a, /غير موجودة/);                           // tab A's attempt was replaced
-    await secretGone(a);
+    await a.locator('#enrolled').waitFor({ state: 'visible' });
+    const verifies = calls.filter(c => /verify$/.test(c)).length;
     await b.fill('#code', '246810'); await b.click('#confirm');
-    await b.locator('#enrolled').waitFor({ state: 'visible' });
+    await statusMatches(b, /مسجّل لهذا الحساب/);
+    await secretGone(b);
+    assert.equal(calls.filter(c => /verify$/.test(c)).length, verifies, 'B never verified a second factor');
+    assert.equal(users.u1.filter(f => f.status === 'verified').length, 1);
+    await b.click('#cancel').catch(() => {});
+  } else if (scenario === 'signed-out-no-loop') {
+    const a = await open();
+    await setSession(a, null);
+    await statusMatches(a, /سجّل الدخول/);
+    await a.evaluate(() => { window.__m = 0; new MutationObserver(l => { window.__m += l.length; }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+    await a.waitForTimeout(1500);
+    const mutations = await a.evaluate(() => window.__m);
+    assert.ok(mutations <= 2, 'signed-out page is stable, not re-rendering in a loop (mutations=' + mutations + ')');
+  } else if (scenario === 'logout-after-verify') {
+    // Verify succeeds; the sign-out lands while the page re-reads its state afterwards.
+    const a = await open(), b = await open();
+    await toQr(a);
+    await a.fill('#code', '246810');
+    const release = hold('verify');
+    await a.click('#confirm');
+    for (let i = 0; i < 250 && !verifyHeld; i++) await a.waitForTimeout(20);
+    assert.ok(verifyHeld, 'verify request is in flight');
+    // After verify: one user read inside confirmEnrollment, then one in the page's render().
+    // Hold the second, so the sign-out lands while render() awaits the server.
+    let open2; gates.userAt = { from: userReads + 2, p: new Promise(r => { open2 = r; }) };
+    release();
+    for (let i = 0; i < 100 && userReads < gates.userAt.from; i++) await a.waitForTimeout(20);
+    // Record every status text from here on: a success written even briefly is a failure.
+    await a.evaluate(() => { const el = document.getElementById('status'); window.__seen = []; new MutationObserver(() => window.__seen.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
+    await setSession(b, null);
+    await statusMatches(a, /سجّل الدخول/);
+    delete gates.userAt; open2();
+    await a.waitForTimeout(500);
+    const seen = await a.evaluate(() => window.__seen);
+    assert.ok(!seen.some(t => /✅/.test(t)), 'success is never written after the session ended: ' + JSON.stringify(seen));
+    assert.equal(await a.textContent('#secret'), '');
   }
   assert.deepEqual(errors, []); assert.deepEqual(csp, []);
+  assert.ok(!calls.some(c => c.startsWith('DELETE')), 'the page never deletes a factor');
   await browser.close();
   return result;
 }
 
 (async () => {
-  for (const scenario of ['happy', 'switch-account', 'logout-during-start', 'logout-during-confirm', 'overlapping-tabs']) {
+  for (const scenario of (process.env.FF360_MFA_ONLY ? [process.env.FF360_MFA_ONLY] : ['happy', 'switch-account', 'logout-during-start', 'logout-during-confirm', 'overlapping-tabs', 'signed-out-no-loop', 'logout-after-verify'])) {
     const r = await run({ scenario });
     console.log('ok   ' + scenario);
     if (scenario === 'happy') assert.ok(r.calls.includes('POST /auth/v1/factors') && r.calls.some(c => /verify$/.test(c)));
   }
   const tampered = await run({ tamper: true });
   assert.ok(!tampered.calls.some(c => c.startsWith('POST')), 'a tampered library is blocked by SRI before any auth call');
-  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, aal2 upgrade, wrong code refused, secret cleared; identity-bound lifecycle (account switch, sign-out during start/confirm, overlapping tabs); no CSP violations; tampered library blocked');
+  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, aal2 upgrade, wrong code refused, secret cleared; identity-bound lifecycle (account switch, sign-out during start/confirm/after verify, overlapping tabs with cross-device verify, stable signed-out page); never deletes a factor; no CSP violations; tampered library blocked');
 })().catch(e => { console.error(e); process.exit(1); });
