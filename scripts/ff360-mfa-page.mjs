@@ -5,7 +5,7 @@
 // time. Any sign-out, sign-in or account switch, in this tab or another tab of the same
 // browser, clears the QR, manual key and typed code synchronously and bumps a generation
 // counter; every asynchronous result checks the generation and is dropped if it is stale.
-import { loadState, startEnrollment, confirmEnrollment, cancelEnrollment, message, sessionIdentity, sameIdentity } from './ff360-mfa.mjs';
+import { loadState, startEnrollment, confirmEnrollment, cancelEnrollment, message, identityOrNull, sameIdentity } from './ff360-mfa.mjs';
 
 const cfg = document.getElementById('ff360-mfa-config').dataset;
 const $ = id => document.getElementById(id);
@@ -40,9 +40,9 @@ if (!window.supabase?.createClient) {
     return true;
   }
   function storedIdentity() {
-    try { return sessionIdentity(JSON.parse(localStorage.getItem(cfg.storage) || 'null')); } catch { return null; }
+    try { return identityOrNull(JSON.parse(localStorage.getItem(cfg.storage) || 'null')); } catch { return null; }
   }
-  auth.onAuthStateChange((_event, session) => { identityChanged(sessionIdentity(session)); });
+  auth.onAuthStateChange((_event, session) => { identityChanged(identityOrNull(session)); });
   window.addEventListener('storage', e => { if (e.key === cfg.storage || e.key === null) identityChanged(storedIdentity()); });
   window.addEventListener('pageshow', () => identityChanged(storedIdentity()));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) identityChanged(storedIdentity()); });

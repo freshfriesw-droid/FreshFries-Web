@@ -17,33 +17,50 @@ export function normalizeCode(input) {
 }
 
 // Identity of the current browser session: user id plus the session id claim of the access
-// token (stable across token refresh, different after sign-out/sign-in or account switch).
+// token (stable across token refresh and the aal2 upgrade, different after sign-out/sign-in
+// or account switch). No user -> null (signed out). A user whose token is malformed, has no
+// usable session_id, or names another subject -> INVALID_SESSION: never an empty identity.
+const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 export function sessionIdentity(session) {
   const userId = session?.user?.id;
   if (!userId) return null;
-  let sessionId = '';
+  let claims;
   try {
     const part = String(session.access_token || '').split('.')[1] || '';
     const json = typeof atob === 'function'
       ? atob(part.replace(/-/g, '+').replace(/_/g, '/'))
       : Buffer.from(part, 'base64url').toString('utf8');
-    sessionId = String(JSON.parse(json).session_id || '');
-  } catch { sessionId = ''; }
+    claims = JSON.parse(json);
+  } catch { throw fail('INVALID_SESSION'); }
+  const sessionId = claims?.session_id;
+  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) throw fail('INVALID_SESSION');
+  if (claims.sub !== undefined && claims.sub !== String(userId)) throw fail('INVALID_SESSION');
   return { userId: String(userId), sessionId };
 }
+// For listeners: an invalid session counts as "no usable identity".
+export const identityOrNull = session => { try { return sessionIdentity(session); } catch { return null; } };
 export const sameIdentity = (a, b) => !!a && !!b && a.userId === b.userId && a.sessionId === b.sessionId;
 
-export async function loadState(auth) {
+async function currentIdentity(auth) {
   const { data: s, error: se } = await auth.getSession();
   if (se) throw fail('SESSION_ERROR');
-  const identity = sessionIdentity(s?.session);
+  return sessionIdentity(s?.session);
+}
+// Factor status as the server gave it; anything but verified/unverified is "unknown" and
+// is treated as not deletable and not replaceable.
+const statusOf = x => (x.status === 'verified' || x.status === 'unverified' ? x.status : 'unknown');
+
+export async function loadState(auth) {
+  const identity = await currentIdentity(auth);
   if (!identity) return { signedIn: false, identity: null, factors: [], currentLevel: null, nextLevel: null };
   const { data: f, error: fe } = await auth.mfa.listFactors();
   if (fe) throw fail('FACTORS_UNAVAILABLE');
   const { data: l, error: le } = await auth.mfa.getAuthenticatorAssuranceLevel();
   if (le) throw fail('LEVEL_UNAVAILABLE');
   const factors = (f?.all || []).filter(x => x.factor_type === 'totp')
-    .map(x => ({ id: x.id, name: x.friendly_name || '', status: x.status === 'verified' ? 'verified' : 'unverified', created_at: x.created_at }));
+    .map(x => ({ id: x.id, name: x.friendly_name || '', status: statusOf(x), created_at: x.created_at }));
+  // The answers above belong to the identity read first only if it is still current.
+  if (!sameIdentity(await currentIdentity(auth), identity)) throw fail('USER_CHANGED');
   return { signedIn: true, identity, userId: identity.userId, factors, currentLevel: l?.currentLevel ?? null, nextLevel: l?.nextLevel ?? null };
 }
 
@@ -56,6 +73,10 @@ async function boundState(auth, expect) {
   if (!state.signedIn) throw fail('AUTH_REQUIRED');
   if (!sameIdentity(state.identity, expect)) throw fail('USER_CHANGED');
   return state;
+}
+// Cheap re-check of the local session right before a state-changing call.
+async function assertBound(auth, expect) {
+  if (!sameIdentity(await currentIdentity(auth).catch(() => null), expect)) throw fail('USER_CHANGED');
 }
 async function serverConfirmsUser(auth, expect) {
   const { data, error } = await auth.getUser();
@@ -70,7 +91,8 @@ async function unenrollUnverified(auth, expect, ids) {
   for (const id of ids) {
     const f = fresh.factors.find(x => x.id === id);
     if (!f) continue;
-    if (f.status === 'verified') throw fail('VERIFIED_FACTOR_LOCKED');
+    if (f.status !== 'unverified') throw fail(f.status === 'verified' ? 'VERIFIED_FACTOR_LOCKED' : 'FACTOR_STATE_UNKNOWN');
+    await assertBound(auth, expect);
     const { error } = await auth.mfa.unenroll({ factorId: id });
     if (error && !notFound(error)) throw fail('CLEANUP_FAILED');
   }
@@ -84,10 +106,13 @@ export async function startEnrollment(auth, { deviceName, expect, replaceUnverif
   if (!state.signedIn) throw fail('AUTH_REQUIRED');
   if (!sameIdentity(state.identity, expect)) throw fail('USER_CHANGED');
   if (state.factors.some(f => f.status === 'verified')) throw fail('ALREADY_ENROLLED');
+  if (state.factors.some(f => f.status === 'unknown')) throw fail('FACTOR_STATE_UNKNOWN');
   const unfinished = state.factors.filter(f => f.status === 'unverified').map(f => f.id);
   if (unfinished.length && !replaceUnverified) throw fail('PENDING_EXISTS');
   if (unfinished.length) await unenrollUnverified(auth, expect, unfinished);
   const name = String(deviceName ?? '').trim().slice(0, 40) || 'هاتف';
+  // After any cleanup, and right before creating the factor, the same session must hold.
+  await boundState(auth, expect);
   const { data, error } = await auth.mfa.enroll({ factorType: 'totp', friendlyName: name + ' ' + new Date().toISOString().slice(0, 10), issuer: ISSUER });
   if (error || !data?.id || !data?.totp?.qr_code || !data?.totp?.secret) throw fail('ENROLL_FAILED');
   if (!/^data:image\/svg\+xml[;,]/.test(data.totp.qr_code)) throw fail('ENROLL_FAILED');
@@ -101,10 +126,14 @@ export async function confirmEnrollment(auth, factorId, code, expect) {
   const digits = normalizeCode(code);
   const before = await boundState(auth, expect);
   if (!before.factors.some(f => f.id === factorId && f.status === 'unverified')) throw fail('INVALID_FACTOR');
+  await assertBound(auth, expect);
   const { error } = await auth.mfa.challengeAndVerify({ factorId, code: digits });
   if (error) throw fail(notFound(error) ? 'INVALID_FACTOR' : /invalid|expired|mismatch/i.test(error.message || '') ? 'WRONG_CODE' : 'VERIFY_FAILED');
-  const after = await loadState(auth);
-  if (!after.signedIn || after.userId !== expect.userId) throw fail('USER_CHANGED');
+  // Success is shown only for the exact session that started: verify upgrades that session
+  // to aal2 and keeps its session_id. Any other session (even the same user) is not success.
+  const after = await loadState(auth).catch(e => { throw fail(e.code === 'USER_CHANGED' || e.code === 'INVALID_SESSION' ? 'SESSION_CHANGED_AFTER_VERIFY' : e.code); });
+  if (!after.signedIn) throw fail('USER_CHANGED');
+  if (!sameIdentity(after.identity, expect)) throw fail(after.userId === expect.userId ? 'SESSION_CHANGED_AFTER_VERIFY' : 'USER_CHANGED');
   if (!after.factors.some(f => f.id === factorId && f.status === 'verified') || after.currentLevel !== 'aal2') throw fail('VERIFY_NOT_CONFIRMED');
   return after;
 }
@@ -115,7 +144,7 @@ export async function cancelEnrollment(auth, factorId, expect) {
   const state = await boundState(auth, expect);
   const f = state.factors.find(x => x.id === factorId);
   if (!f) throw fail('INVALID_FACTOR');
-  if (f.status === 'verified') throw fail('VERIFIED_FACTOR_LOCKED');
+  if (f.status !== 'unverified') throw fail(f.status === 'verified' ? 'VERIFIED_FACTOR_LOCKED' : 'FACTOR_STATE_UNKNOWN');
   await unenrollUnverified(auth, expect, [factorId]);
   return loadState(auth);
 }
@@ -135,6 +164,9 @@ export const MESSAGES = Object.freeze({
   FACTORS_UNAVAILABLE: 'تعذر قراءة حالة التحقق الثنائي.',
   LEVEL_UNAVAILABLE: 'تعذر قراءة مستوى التحقق.',
   USER_CHANGED: 'تغيّر الحساب أو انتهت الجلسة في هذا المتصفح؛ أُغلقت محاولة التسجيل. ابدأ من جديد.',
+  INVALID_SESSION: 'جلسة الدخول في هذا المتصفح غير صالحة؛ سجّل الدخول إلى LUXE من جديد.',
+  FACTOR_STATE_UNKNOWN: 'حالة عامل تحقق مسجّل غير معروفة؛ لم يتغير شيء. راجع المدير.',
+  SESSION_CHANGED_AFTER_VERIFY: 'تغيّرت الجلسة أثناء التحقق، فلا يمكن تأكيد النتيجة هنا. أعد تحميل الصفحة لمعرفة الحالة الفعلية.',
   PENDING_EXISTS: 'توجد محاولة تسجيل غير مكتملة لهذا الحساب، قد تكون مفتوحة في نافذة أو جهاز آخر. يمكنك إلغاؤها والبدء من جديد.'
 });
 export const message = e => MESSAGES[e?.code] || 'حدث خطأ غير متوقع؛ لم يتغير شيء.';
