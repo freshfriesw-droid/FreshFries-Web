@@ -206,11 +206,34 @@ el('ff76Close').onclick=()=>{root.classList.add('ff76-hidden');reportRequest++;p
 [['ff76Today',1,0],['ff76Yesterday',1,-1],['ff76Seven',7,0],['ff76Thirty',30,0]].forEach(x=>el(x[0]).onclick=()=>{period(x[1],x[2]);void load()});
 el('ff76Run').onclick=load;['ff76From','ff76To','ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'].forEach(id=>el(id).addEventListener('change',()=>{if(id==='ff76Branch'){el('ff76Driver').value='';for(const key of ['ffA10Staff','ffA10Area','ffA10Item'])el(key).value=''}invalidate()}));
 el('ff76Mode').onchange=()=>{choices();clearPDF();draw()};el('ff76Trend').onchange=()=>{clearPDF();draw()};
-el('ff76SaveApproval').onclick=async()=>{if(!result||!allowed('approval')||result.role!=='manager'||el('ff76From').value!==el('ff76To').value||el('ff76Driver').value||partial())return;
-const uid=me(),tag=identity;el('ff76SaveApproval').disabled=true;
-try{const res=await rpc('ff76_report_approval_save',{p_day:el('ff76To').value,p_branch:el('ff76Branch').value||null,p_notes:el('ff76ManagerNotes').value,p_manager_name:el('ff76ManagerName').value});
-if(me()!==uid||tag!==identity)return;result.approval={...res,manager_notes:res.notes};el('ff76ManagerName').value=result.approval.manager_name||'';el('ff76ManagerNotes').value=result.approval.manager_notes||'';clearPDF();draw();el('ff76ApprovalStatus').textContent='تم توثيق اعتماد المدير وتاريخ حفظه.'+(reportContent['reports.approval_success']?' — '+reportContent['reports.approval_success']:'')}
-catch(e){if(me()===uid&&tag===identity)el('ff76ApprovalStatus').textContent='فشل الاعتماد: '+e.message+(reportContent['reports.approval_error']?' — '+reportContent['reports.approval_error']:'')}finally{if(me()===uid&&tag===identity)el('ff76SaveApproval').disabled=false}};
+// A mutation response is not proof of a saved report. Confirm the exact approved values in the existing scoped reader.
+function approvalAck(value,notes,name){
+ return !!value&&value.approved===true&&typeof value.manager_name==='string'&&!!value.manager_name.trim()&&(!name.trim()||value.manager_name===name.trim())&&value.notes===notes&&typeof value.approved_at==='string'&&Number.isFinite(Date.parse(value.approved_at));
+}
+function approvalReadback(value,ack){
+ return !!value&&value.manager_name===ack.manager_name&&value.manager_notes===ack.notes&&typeof value.approved_at==='string'&&Date.parse(value.approved_at)===Date.parse(ack.approved_at);
+}
+el('ff76SaveApproval').onclick=async()=>{
+ const button=el('ff76SaveApproval'),uid=me(),tag=identity,request=reportRequest,revision=pdfRevision;
+ if(button.disabled||!auxCurrent(uid,tag,request)||!allowed('approval')||result.role!=='manager'||el('ff76From').value!==el('ff76To').value||el('ff76Driver').value||partial())return;
+ const requested={...snapshotArgs},access=result.access_key,notes=el('ff76ManagerNotes').value,name=el('ff76ManagerName').value;
+ const current=()=>auxCurrent(uid,tag,request)&&result.role==='manager'&&allowed('approval')&&result.access_key===access;
+ button.disabled=true;el('ff76ApprovalStatus').textContent='جارٍ التحقق من التقرير وحفظ الاعتماد...';
+ try{
+  await verifyExport(uid,tag,revision);if(!current()||el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name)throw Error('تغيرت مسودة الاعتماد؛ أعد المحاولة بعد مراجعتها');
+  const res=await rpc('ff76_report_approval_save',{p_day:requested.p_to,p_branch:requested.p_branch,p_notes:notes,p_manager_name:name});
+  if(!current())return;
+  if(!approvalAck(res,notes,name))throw Error('لم يؤكد الخادم الاعتماد المطلوب');
+  const check=await rpc('ff_a10_reporting_center',requested);
+  if(!current())return;
+  if(!exactReportScope(check,requested)||check.role!=='manager'||check.access_key!==access||!check.available_sections.includes('approval')||!approvalReadback(check.approval,res))throw Error('لم تطابق إعادة قراءة الاعتماد النتيجة المطلوبة');
+  const edited=el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name;
+  result=check;clearPDF();choices();draw();
+  if(!edited){el('ff76ManagerName').value=check.approval.manager_name;el('ff76ManagerNotes').value=check.approval.manager_notes}
+  el('ff76ApprovalStatus').textContent='تم توثيق اعتماد المدير وتاريخ حفظه بعد التحقق من إعادة القراءة.'+(edited?' توجد تعديلات جديدة غير محفوظة.':'')+(reportContent['reports.approval_success']?' — '+reportContent['reports.approval_success']:'');
+ }catch(e){if(auxCurrent(uid,tag,request)){clear();el('ff76Status').textContent='تعذر تأكيد الاعتماد: '+(e.message||e)+'؛ أعد إعداد التقرير للتحقق قبل إعادة المحاولة.'}}
+ finally{if(current())button.disabled=false}
+};
  async function refreshGrants(request){
  const who=me(),tag=identity;if(!auxCurrent(who,tag,request)||result.role!=='manager')return;
  const seq=++grantSeq;grantTag='';el('ffA10GrantSave').disabled=true;
@@ -227,9 +250,18 @@ catch(e){if(me()===uid&&tag===identity)el('ff76ApprovalStatus').textContent='ف�
  const u=el('ffA10GrantUser').value,section=el('ffA10GrantSection').value,choice=el('ffA10GrantAllowed').value;
  if(!auxCurrent(who,tag,req)||grantTag!==tag||result.role!=='manager'||!grantsData?.accounts?.some(x=>x.id===u)||!Object.hasOwn(headings,section)||!['inherit','true','false'].includes(choice))return;
  grantTag='';el('ffA10GrantSave').disabled=true;
- try{await rpc('ff_a10_report_grant',{p_user:u,p_section:section,p_allowed:choice==='inherit'?null:choice==='true'});
- if(auxCurrent(who,tag,req)){await refreshGrants(req);if(auxCurrent(who,tag,req)&&grantTag===tag)el('ffA10GrantStatus').textContent='تم حفظ التفويض'}
- }catch(e){if(auxCurrent(who,tag,req))el('ffA10GrantStatus').textContent=e.message}
+ try{
+  const expected=choice==='inherit'?null:choice==='true';
+  const ack=await rpc('ff_a10_report_grant',{p_user:u,p_section:section,p_allowed:expected});
+  if(!auxCurrent(who,tag,req))return;
+  if(ack!==true)throw Error('لم يؤكد الخادم حفظ التفويض؛ أعد إعداد التقرير للتحقق');
+  await refreshGrants(req);
+  if(!auxCurrent(who,tag,req))return;
+  const matching=(grantsData?.grants||[]).filter(g=>g.user_id===u&&g.section===section);
+  if(grantTag!==tag||!grantsData?.accounts?.some(x=>x.id===u)||(expected===null?matching.length!==0:matching.length!==1||matching[0].allowed!==expected))throw Error('إعادة قراءة التفويض لا تطابق المطلوب؛ أعد إعداد التقرير للتحقق');
+  el('ffA10GrantStatus').textContent='تم حفظ التفويض والتحقق منه';
+ }catch(e){if(auxCurrent(who,tag,req)){grantTag='';el('ffA10GrantSave').disabled=true;el('ffA10GrantStatus').textContent=e.message}}
+
  };
 async function refreshPresets(request){
  const viewer=me(),tag=identity;if(!auxCurrent(viewer,tag,request))return;
@@ -244,18 +276,21 @@ async function refreshPresets(request){
  }catch(e){if(seq===presetSeq&&auxCurrent(viewer,tag,request))el('ff76PresetStatus').textContent=e.message}
 }
 el('ff76SavePreset').onclick=async()=>{
- const title=el('ff76PresetName').value.trim(),sections=selected(),request=reportRequest,viewer=me(),tag=identity;
+ const title=el('ff76PresetName').value.trim(),sections=selected().slice(),trend=el('ff76Trend').value,request=reportRequest,viewer=me(),tag=identity;
  if(!auxCurrent(viewer,tag,request)||presetTag!==tag)return;
  if(!title||!sections.length){el('ff76PresetStatus').textContent='أدخل اسم القالب واختر الأقسام';return}
  if(presets.some(p=>p.title===title)&&!confirm('تحديث القالب '+title+'؟'))return;
  if(!auxCurrent(viewer,tag,request)||presetTag!==tag)return;
  presetTag='';el('ff76SavePreset').disabled=true;el('ff76UsePreset').disabled=true;
  try{
-  await rpc('ff_report_preset_save',{p_title:title,p_sections:sections,p_trend:el('ff76Trend').value});
+  await rpc('ff_report_preset_save',{p_title:title,p_sections:sections,p_trend:trend});
   if(!auxCurrent(viewer,tag,request))return;
   await refreshPresets(request);
-  if(auxCurrent(viewer,tag,request)&&presetTag===tag){el('ff76PresetList').value=title;el('ff76PresetStatus').textContent='حُفظ القالب'}
- }catch(e){if(auxCurrent(viewer,tag,request))el('ff76PresetStatus').textContent=e.message}
+  if(!auxCurrent(viewer,tag,request))return;
+  const matches=presets.filter(p=>p.title===title);
+  if(presetTag!==tag||matches.length!==1||matches[0].trend!==trend||JSON.stringify(matches[0].sections)!==JSON.stringify(sections))throw Error('لم تطابق إعادة قراءة القالب الاختيارات المحفوظة؛ أعد إعداد التقرير للتحقق');
+  el('ff76PresetList').value=title;el('ff76PresetStatus').textContent='حُفظ القالب وتم التحقق منه';
+ }catch(e){if(auxCurrent(viewer,tag,request)){presetTag='';el('ff76SavePreset').disabled=true;el('ff76UsePreset').disabled=true;el('ff76PresetStatus').textContent=e.message}}
 };
 clearAux();
 el('ff76UsePreset').onclick=()=>{
