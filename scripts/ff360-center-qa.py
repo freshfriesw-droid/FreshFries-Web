@@ -150,7 +150,15 @@ with sync_playwright() as pw:
   ck(f'{w} D166 legacy data never rendered or exported', 'QA_HISTORICAL_MUST_NOT_RENDER' not in progress.inner_text() and progress.locator('[data-ff360-progress-metric],[data-ff360-functional-progress],[data-ff360-progress-export],[data-ff360-functional-export],button').count()==0)
   ck(f'{w} D166 no inferred launch or weighted score', 'لا تعرض هذه اللوحة نسبة تقدم' in progress.inner_text() and 'اعتمادًا مستقلًا' in progress.inner_text())
   setval(envelope());ck(f'{w} D166 independent of old payload',links.count()==9)
-  setval(envelope('b1'),'b1');ck(f'{w} D166 branch scope denied',links.count()==0 and 'النطاق العام' in progress.get_by_role('status').inner_text())
+  # A previously rendered link must fail synchronously on a branch switch, before repaint.
+  blocked=p.evaluate("""()=>{const link=document.querySelector('[data-ff360-governance-evidence]');const branch=document.getElementById('ffx-branch');branch.value='b1';return !link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))}""")
+  ck(f'{w} D166 stale link cannot navigate on scope change',blocked)
+  setval(envelope('b1'),'b1')
+  # Wait for the scheduled A08/render cycle, not a fixed race with requestAnimationFrame.
+  try:p.wait_for_function("""()=>document.getElementById('ffx-branch').value==='b1'&&!document.querySelector('[data-ff360-governance-evidence]')&&document.querySelector('[data-ff360-progress-panel] [role=status]')?.textContent.includes('النطاق العام')""",timeout=3500)
+  except Exception:
+   print('D166 branch diagnostics',p.evaluate("""()=>({branch:document.getElementById('ffx-branch').value,links:document.querySelectorAll('[data-ff360-governance-evidence]').length,status:document.querySelector('[data-ff360-progress-panel] [role=status]')?.textContent})"""),flush=True);raise
+  ck(f'{w} D166 branch scope denied',links.count()==0 and 'النطاق العام' in progress.get_by_role('status').inner_text())
   setval(historical_fixture(),'b1');ck(f'{w} D166 mismatched global source denied',links.count()==0)
   for mode in ['stale','error','wrongkey']:
    setval(historical_fixture(),None,mode);ck(f'{w} D166 {mode} scope denied',links.count()==0 and 'غير متاحة' in progress.get_by_role('status').inner_text())

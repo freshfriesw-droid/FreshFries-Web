@@ -4185,7 +4185,9 @@ function appendReferenceSync(root,v){
 function paintGovernanceEvidence(v){
  const root=home.querySelector('[data-ff360-progress-panel]');if(!root)return;
  const branch=$x('ffx-branch')?.value||null;
- const ready=!!v&&v.branch_id===null&&!branch&&identity()===actor&&view==='module'&&currentModule==='governance'&&!home.hidden;
+ const owner=actor,epoch=navEpoch;
+ const allowed=x=>!!x&&x.branch_id===null&&!$x('ffx-branch')?.value&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule==='governance'&&!home.hidden;
+ const ready=allowed(v);
  const sig=JSON.stringify([actor,navEpoch,branch,ready,ready?v.as_of:null]);
  if(root.dataset.renderKey===sig)return;root.dataset.renderKey=sig;root.replaceChildren();
  const status=create('p','ff360-muted');status.setAttribute('role','status');root.append(status);
@@ -4197,7 +4199,7 @@ function paintGovernanceEvidence(v){
  for(const [repo,title] of [['FreshFries-Web','النظام والواجهات'],['FreshFries-Backend','الخدمات والاختبارات الفنية'],['freshfries-menu','المنيو الرقمي']]){
   const card=create('article','ff360-module');card.append(create('h3','',title));
   for(const [route,label] of [['issues','المهام'],['pulls','طلبات الدمج'],['actions','الاختبارات والإصدارات']]){
-   const link=create('a','ff360-btn',label);link.href='https://github.com/freshfriesw-droid/'+repo+'/'+route;link.target='_blank';link.rel='noopener noreferrer';link.dataset.ff360GovernanceEvidence=repo+'/'+route;card.append(link);
+   const link=create('a','ff360-btn',label);link.href='https://github.com/freshfriesw-droid/'+repo+'/'+route;link.target='_blank';link.rel='noopener noreferrer';link.dataset.ff360GovernanceEvidence=repo+'/'+route;link.onclick=e=>{if(!root.isConnected||!allowed(centerRead())){e.preventDefault();paintGovernanceEvidence(centerRead());}};card.append(link);
   }
   grid.append(card);
  }
