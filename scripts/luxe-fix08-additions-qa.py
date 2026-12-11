@@ -136,6 +136,42 @@ with sync_playwright() as pw:
         page.wait_for_function("lastToast.includes('لم يؤكد الخادم')")
         assert page.evaluate("ff52LateOrderId==='b' && ff75LateAdditionReview===null")
         assert late.input_value()=='1 جبن ذرة' and page.locator('#ff52LateSave').is_hidden()
+        # A confirmed reply consumes only the exact old review, even if its scope
+        # changed while the RPC was in flight. A newer review must survive.
+        page.evaluate("""window.heldAck=null;const beforeHeld=rpc;rpc=async(name,args)=>{
+          if(['ff52_regular_addition_create','ff52_late_addition_create'].includes(name)){
+            calls.push({name,args});const amount=args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0);
+            return new Promise(resolve=>window.heldAck=()=>{window.heldAck=null;resolve(name==='ff52_regular_addition_create'?{addition_id:'00000000-0000-4000-8000-000000000003',status:'pending',amount}:{addition_id:'00000000-0000-4000-8000-000000000004',state:'awaiting_driver',amount})});
+          }return beforeHeld(name,args)}""")
+        regular.fill('2 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===2")
+        save.click()
+        page.wait_for_function("typeof heldAck==='function'")
+        page.evaluate("data.orders[0].branch_id='other';heldAck()")
+        page.wait_for_function("lastToast.includes('تم حفظ الإضافة') && ff75AdditionReview===null")
+        assert regular.input_value()=='2 تشكن' and save.is_hidden()
+        page.evaluate("data.orders[0].branch_id='cairo'")
+        regular.fill('2 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===2")
+        save.click()
+        page.wait_for_function("typeof heldAck==='function'")
+        regular.fill('3 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===3")
+        page.evaluate("window.newerReview=ff75AdditionReview;heldAck()")
+        page.wait_for_function("lastToast.includes('تم حفظ الإضافة') && ff75AdditionReview===newerReview")
+        assert regular.input_value()=='3 تشكن' and save.is_visible() and save.is_enabled()
+        late.fill('2 جبن ذرة')
+        page.locator('#ff75LatePreview').click()
+        page.wait_for_function("ff75LateAdditionReview?.items[0].quantity===2")
+        page.locator('#ff52LateSave').click()
+        page.wait_for_function("typeof heldAck==='function'")
+        page.evaluate("data.orders[1].branch_id='other';heldAck()")
+        page.wait_for_function("lastToast.includes('تم إرسال الإضافة') && ff75LateAdditionReview===null")
+        assert late.input_value()=='2 جبن ذرة' and page.locator('#ff52LateSave').is_hidden()
+        page.evaluate("data.orders[1].branch_id='cairo'")
         page.evaluate("""data.role='driver';data.orders[0].cashier_stage='handed_over';
           additionData=[{id:'add',order_id:'a',status:'pending',amount:4800,items:[{quantity:3,item_name:'تشكن فرايز',line_total:4800,item_notes:'بدون شطة <script>'}],addition_notes:'اتصال بالعميل'}, {id:'late',order_id:'b',status:'invoiced',amount:600,late_state:'invoiced',items:[]}];
           drawDriver()""")

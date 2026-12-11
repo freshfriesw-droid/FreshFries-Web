@@ -1525,8 +1525,9 @@ document.addEventListener('click',async ev=>{let b=ev.target.closest('button[dat
     if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
     ff360RequireOperationalAck(result,{addition_id:result.addition_id,status:'pending',amount:minor/100});
     if(draftCurrent()){activeAdditionForm=null;additionDraft='';window.ff75AdditionReview=null;}
+    else if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');else window.ff75AdditionReview=null;}
     toast('تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل');await reload(true);
-   }catch(e){if(current()){if(draftCurrent())window.ff75InvalidateAddition(ta,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');toast('تعذر تأكيد حفظ الإضافة: '+e.message);}}
+   }catch(e){if(current()){if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');else window.ff75AdditionReview=null;}toast('تعذر تأكيد حفظ الإضافة: '+e.message);}}
    finally{release();}
    return;
  }
@@ -3573,8 +3574,9 @@ $('ff52LateSave').onclick=async()=>{
   if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
   ff360RequireOperationalAck(result,{addition_id:result.addition_id,state:'awaiting_driver',amount:minor/100});
   if(draftCurrent()){window.ff75LateAdditionReview=null;$('ff52LateClose').click();}
+  else if(window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');
   toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);
- }catch(e){if(current()){if(draftCurrent()){window.ff75LateAdditionReview=null;b.hidden=true;}toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
+ }catch(e){if(current()){if(review&&window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
 };
 function ff52RouteSelections(){
  const b=$('ff52RouteBranch'),old=b.value;b.innerHTML=(data?.branches||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
