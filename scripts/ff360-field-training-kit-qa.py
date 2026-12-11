@@ -61,6 +61,45 @@ def verify(j, rows, md):
     assert j["catalog_digest"] in md and f'{j["active"]} تعريفًا نشطًا' in md
     assert "القرار 171" in md
 
+
+def verify_original_matrix(j, matrix):
+    """Offline traceability guard; never a criterion-level acceptance result."""
+    expected = {f"{prefix}-{n:02d}" for prefix, start, stop in (
+        ("FIX", 1, 20), ("DEC", 1, 10), ("MSG", 1, 5), ("QA", 1, 45),
+        ("T", 1, 20), ("TR", 21, 45), ("UI", 1, 16))
+        for n in range(start, stop + 1)} | {f"P{n}" for n in range(8)}
+    rows = re.findall(r"(?m)^\| ((?:FIX|DEC|MSG|QA|T|TR|UI)-\d+|P\d+) \|", matrix)
+    assert len(expected) == 149 and Counter(rows) == Counter(expected), "original criterion IDs missing, duplicated or changed"
+    marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
+    assert matrix.count(marker) == 1, "original-scope reconciliation missing or duplicated"
+    section = matrix.split(marker, 1)[1].split("\n## ", 1)[0]
+    references = set(re.findall(r"`([a-z0-9_]+)`", section))
+    keys = {case["key"] for case in j["cases"]}
+    assert len(references) >= 13 and references <= keys, "scope reconciliation catalog references missing or unknown"
+    return rows, references
+
+
+def test_original_matrix(j, matrix):
+    rows, refs = verify_original_matrix(j, matrix)
+    marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
+    first = next(line for line in matrix.splitlines() if line.startswith(f"| {rows[0]} |"))
+    one_ref = sorted(refs)[0]
+    variants = [
+        ("missing criterion", matrix.replace(first + "\n", "", 1)),
+        ("duplicate criterion", matrix.replace(first, first + "\n" + first, 1)),
+        ("unknown criterion", matrix.replace(f"| {rows[0]} |", "| FIX-99 |", 1)),
+        ("missing scope note", matrix.replace(marker, "## Historical note", 1)),
+        ("unknown catalog key", matrix.replace(f"`{one_ref}`", "`unknown_original_scope_test`", 1)),
+    ]
+    for label, altered in variants:
+        try:
+            verify_original_matrix(j, altered)
+        except AssertionError:
+            continue
+        raise AssertionError("original-matrix negative control accepted: " + label)
+    print(f"PASS original LUXE traceability: {len(rows)} IDs, {len(refs)} current catalog keys, five negative controls; no acceptance claim", flush=True)
+
+
 def verify_evidence(j, rows, *, now=None):
     """Local worksheet shape only. Never certifies observations or writes results."""
     now = datetime.now(timezone.utc) if now is None else now
@@ -173,6 +212,8 @@ def main():
     rows = list(csv.reader(io.StringIO((DOC / (PREFIX + "kit-20261206.csv")).read_text(encoding="utf-8-sig"), newline="")))
     md = (DOC / (PREFIX + "kit-20261206.md")).read_text(encoding="utf-8")
     verify(j, rows, md)
+    matrix = (DOC / "A12-readiness-review-20261125.md").read_text(encoding="utf-8")
+    test_original_matrix(j, matrix)
     parser = argparse.ArgumentParser(description="Validate the unfilled training kit or inspect a local evidence CSV without storing results.")
     parser.add_argument("--evidence", type=Path, help="Local worksheet file; never commit or upload actual evidence.")
     args = parser.parse_args()
