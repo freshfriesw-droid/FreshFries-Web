@@ -4,7 +4,7 @@ from collections import Counter
 import argparse
 import copy
 import csv
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
@@ -61,8 +61,9 @@ def verify(j, rows, md):
     assert j["catalog_digest"] in md and f'{j["active"]} تعريفًا نشطًا' in md
     assert "القرار 171" in md
 
-def verify_evidence(j, rows):
+def verify_evidence(j, rows, *, now=None):
     """Local worksheet shape only. Never certifies observations or writes results."""
+    now = datetime.now(timezone.utc) if now is None else now
     if not rows or rows[0] != HEADER:
         raise ValueError("invalid worksheet header")
     catalog = {r["key"]: r for r in j["cases"]}
@@ -96,6 +97,10 @@ def verify_evidence(j, rows):
                     reject("time must be ISO 8601 with Sana'a offset +03:00")
             except ValueError:
                 reject("time must be ISO 8601 with Sana'a offset +03:00")
+            if stamp > now:
+                reject("observation time is in the future")
+            if state == "passed" and reason.strip():
+                reject("passed observation contains a failure or blocker reason")
             # Failed observations also need a redacted evidence reference.
             # A blocked row may have no observed output when the prerequisite is absent.
             if state in ("passed", "failed") and not (observed.strip() and evidence.strip()):
@@ -115,32 +120,36 @@ def verify_evidence(j, rows):
         "field_acceptance": False, "commercial_launch": False}
 
 def test_evidence_validator(j, rows):
-    initial = verify_evidence(j, rows)
+    # Deterministic clock: fixtures must remain valid on any CI runner/date.
+    clock = datetime.fromisoformat("2026-12-11T12:00:00+03:00")
+    def check(data):
+        return verify_evidence(j, data, now=clock)
+    initial = check(rows)
     assert initial["not_tested"] == j["active"] and initial["missing_catalog_keys"] == 0
     base = copy.deepcopy(rows)
     base[1][6:] = ["passed", "a"*40, "synthetic-branch", "synthetic-role", "synthetic-device",
                    "synthetic-platform", "2026-12-11T10:00:00+03:00", "synthetic observation",
                    "synthetic redacted reference", ""]
-    valid = verify_evidence(j, base)
+    valid = check(base)
     assert valid["passed"] == 1 and valid["not_tested"] == j["active"]-1
     assert valid["field_acceptance"] is False and valid["commercial_launch"] is False
     blocked = copy.deepcopy(base)
     blocked[1][6] = "blocked"
     blocked[1][13:16] = ["", "", "synthetic missing prerequisite"]
-    assert verify_evidence(j, blocked)["blocked"] == 1
+    assert check(blocked)["blocked"] == 1
     failed = copy.deepcopy(base)
     failed[1][6] = "failed"
     failed[1][15] = "synthetic failure"
-    assert verify_evidence(j, failed)["failed"] == 1
+    assert check(failed)["failed"] == 1
     repeated = copy.deepcopy(base)
     second = base[1].copy()
     second[10] = "synthetic-other-device"
     repeated.append(second)
-    assert verify_evidence(j, repeated)["passed"] == 2
-    assert verify_evidence(j, base[:-1])["missing_catalog_keys"] == 1
+    assert check(repeated)["passed"] == 2
+    assert check(base[:-1])["missing_catalog_keys"] == 1
     def deny(label, data):
         try:
-            verify_evidence(j, data)
+            check(data)
         except ValueError:
             return
         raise AssertionError("evidence negative control accepted: " + label)
@@ -151,11 +160,15 @@ def test_evidence_validator(j, rows):
     x = copy.deepcopy(failed); x[1][15] = ""; deny("missing failure reason", x)
     x = copy.deepcopy(blocked); x[1][15] = ""; deny("missing blocker reason", x)
     x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
+    x = copy.deepcopy(base); x[1][12] = "2026-12-11T12:00:01+03:00"; deny("future observation", x)
+    x = copy.deepcopy(base); x[1][15] = "synthetic unresolved blocker"; deny("contradictory passed status", x)
     deny("duplicate exact observation", base + [base[1].copy()])
     deny("header mismatch", [HEADER[:-1]] + base[1:])
     print("PASS F12 local worksheet validator: source, scope, evidence, duplicates, and no acceptance claim",flush=True)
 
 def main():
+    if not __debug__:
+        raise SystemExit("Refusing optimized Python: source integrity assertions must be enabled.")
     j = json.loads((DOC / (PREFIX + "catalog-20261206.json")).read_text(encoding="utf-8"))
     rows = list(csv.reader(io.StringIO((DOC / (PREFIX + "kit-20261206.csv")).read_text(encoding="utf-8-sig"), newline="")))
     md = (DOC / (PREFIX + "kit-20261206.md")).read_text(encoding="utf-8")
