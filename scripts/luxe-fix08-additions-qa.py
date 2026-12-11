@@ -28,8 +28,8 @@ var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',
 var ff49CatalogAt=0,ff49CatalogActor='',ff49Catalog=[{id:'chicken',name:'تشكن فرايز',price:1500,category:'وجبات',active:true,parser_aliases:['تشكن']},{id:'cheese',name:'جبن شيدر وذرة',price:300,category:'سمبوسة',active:true,parser_aliases:['جبن ذرة']}];
 var data={role:'customer_service',orders:[{id:'a',number:1,driver_id:'driver',status:'sent',phase:'assigned',cashier_stage:'ready',total:2000,delivery_fee:500,branch_id:'cairo'},{id:'b',number:2,driver_id:'driver',status:'sent',phase:'on_way',cashier_stage:'handed_over',total:2500,delivery_fee:500,branch_id:'cairo'}],offers:[]};
 window.calls=[];
-var ff49LoadCatalog=async()=>{};
-var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});if(name==='ff52_late_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000001',state:'awaiting_driver',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};return {addition_id:'fixture'}};
+var catalogAvailable=true,ff49LoadCatalog=async()=>catalogAvailable;
+var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});if(name==='ff52_late_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000001',state:'awaiting_driver',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};if(name==='ff52_regular_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000002',status:'pending',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};return {addition_id:'fixture'}};
 var reload=async()=>{},ffOfferSecondsLeft=()=>0,rejectAllowed=()=>false;
 $('ff52LateClose').onclick=()=>{ff52LateOrderId=null};
 """
@@ -77,6 +77,29 @@ with sync_playwright() as pw:
         page.locator('[data-ff75-preview-addition]').click()
         page.wait_for_function("document.querySelector('#ff75AdditionPreview').textContent.includes('بمنزلتين')")
         assert save.is_hidden() and page.evaluate('ff75AdditionReview===null')
+        # No successful review when catalog read fails, even with an explicit price.
+        page.evaluate('catalogAvailable=false')
+        regular.fill('1 تشكن | 1600')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("document.querySelector('#ff75AdditionPreview').textContent.includes('تعذر تحميل المنيو')")
+        assert save.is_hidden() and page.evaluate('ff75AdditionReview===null')
+        page.evaluate('catalogAvailable=true')
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].unit_price===1500")
+        page.evaluate('ff49Catalog[0].price=1501')
+        save.click()
+        page.wait_for_function("lastToast.includes('تغيرت المعاينة')")
+        assert page.evaluate("!calls.some(c=>c.name==='ff52_regular_addition_create') && ff75AdditionReview===null")
+        page.evaluate('ff49Catalog[0].price=1500')
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].unit_price===1500")
+        page.evaluate("data.orders[0].branch_id='other'")
+        save.click()
+        page.wait_for_function("lastToast.includes('حلّل أصناف الإضافة')")
+        assert page.evaluate("!calls.some(c=>c.name==='ff52_regular_addition_create')")
+        page.evaluate("data.orders[0].branch_id='cairo'")
         regular.fill('3 تشكن بدون شطة | 1600\nملاحظة: اتصال بالعميل')
         page.locator('[data-ff75-preview-addition]').click()
         page.wait_for_function("window.ff75AdditionReview?.items[0].quantity===3")
@@ -84,6 +107,15 @@ with sync_playwright() as pw:
         page.wait_for_function("calls.some(c=>c.name==='ff52_regular_addition_create')")
         result=page.evaluate("calls.find(c=>c.name==='ff52_regular_addition_create').args")
         assert result=={'p_order':'a','p_items':[{'item_name':'تشكن فرايز','quantity':3,'unit_price':1600,'item_notes':'بدون شطة','addition_notes':'اتصال بالعميل'}]}
+        page.wait_for_function("activeAdditionForm===null && lastToast.includes('تم حفظ الإضافة')")
+        page.evaluate("""activeAdditionForm='a';drawOrders();const oldRpc=rpc;rpc=async(n,a)=>{const r=await oldRpc(n,a);return n==='ff52_regular_addition_create'?{...r,amount:r.amount+1}:r}""")
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===1")
+        save.click()
+        page.wait_for_function("lastToast.includes('لم يؤكد الخادم')")
+        assert page.evaluate("activeAdditionForm==='a' && ff75AdditionReview===null")
+        assert regular.input_value()=='1 تشكن' and save.is_hidden()
         late=page.locator('#ff52LateItems')
         late.fill('1 جبن ذرة')
         late.locator('xpath=following-sibling::div[contains(@class,"ff-unified-wrapper")]//button').first.click()
