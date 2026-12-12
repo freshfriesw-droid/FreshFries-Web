@@ -131,15 +131,17 @@ try:
                 source = (root / "index.html").read_text(encoding="utf-8")
                 unified = (root / "scripts/luxe-unified-order-inputs-20261123.js").read_text(encoding="utf-8")
                 parser = source[source.index("const ff49NormalizeInput="):source.index("// Prevent older create callback")]
-                editor = unified[unified.index("function itemRows("):unified.index("window.ffLuxeOrderText=")]
+                editor = unified[unified.index("function previewScope("):unified.index("window.ffLuxeOrderText=")]
                 cart_source = source[source.index(" function change(item,by,line=null){"):source.index(" function fillFromParsed(parsed){")]
                 fixture = """
                 (() => {
                   document.body.replaceChildren();
                   const field=document.createElement('textarea');field.id='newItems';
                   const panel=document.createElement('div');panel.id='ffbCart';panel.style.width='100%';
-                  document.body.append(field,panel);
+                  const branch=document.createElement('select');branch.id='newBranch';branch.add(new Option('synthetic','b1'));
+                  document.body.append(field,panel,branch);
                   const $=id=>document.getElementById(id);
+                  const user={id:'synthetic'},data={role:'manager'},ff28Epoch=1,generation=0,canAction=k=>k==='create_order';
                   const catalog=[{id:'burger',name:'سماش برجر دبل أسمر',price:1500},
                     {id:'chicken',name:'تشكن فرايز',price:1750}];
                   let ff49Catalog=catalog,cart=new Map();

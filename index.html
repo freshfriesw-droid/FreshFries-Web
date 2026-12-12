@@ -1510,13 +1510,26 @@ document.addEventListener('click',async ev=>{let b=ev.target.closest('button[dat
  else if(b.dataset.closeAddition){activeAdditionForm=null;additionDraft='';window.ff75AdditionReview=null;drawOrders();return}
  else if(b.dataset.saveAddition){
    if(!additionReady)throw Error('بيانات الإضافات غير متاحة');
-   const o=(data.orders||[]).find(x=>x.id===b.dataset.saveAddition);
-   if(!o||o.phase!=='assigned'||o.cashier_stage==='handed_over')throw Error('لا يمكن إضافة أصناف بعد تسليم الطلب للموصل');
-   additionDraft=$('additionItemsInput')?.value||'';
-   const review=window.ff75AdditionReview;if(!review||review.actor!==user?.id||review.orderId!==o.id||review.raw!==additionDraft)throw Error('حلّل أصناف الإضافة وراجع المعاينة قبل الإرسال');const items=review.items;
-   if(!confirm('تأكيد إرسال '+items.length+' صنف إضافي للطلب #'+o.number+'؟'))return;
-   await rpc('ff52_regular_addition_create',{p_order:o.id,p_items:items});
-   activeAdditionForm=null;additionDraft='';window.ff75AdditionReview=null;toast('تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل');
+   const ta=$('additionItemsInput'),orderId=b.dataset.saveAddition,o=(data?.orders||[]).find(x=>x.id===orderId);
+   const current=ff360OperationalContext(),review=window.ff75AdditionReview,scope=window.ff75AdditionScope?.(ta);
+   if(!o||!current()||!scope||activeAdditionForm!==orderId||!review||review.scope!==scope||review.raw!==ta.value||review.orderId!==orderId)throw Error('حلّل أصناف الإضافة وراجع المعاينة قبل الإرسال');
+   const release=ff360OperationalLease('regular-create:'+orderId);if(!release)return;
+   const draftCurrent=()=>current()&&ta.isConnected&&$('additionItemsInput')===ta&&activeAdditionForm===orderId&&window.ff75AdditionScope(ta)===scope&&ta.value===review.raw&&window.ff75AdditionReview===review;
+   try{
+    const loaded=await ff49LoadCatalog();if(!draftCurrent())return;
+    if(loaded!==true||!window.ff75AdditionReviewMatches(ta,review))throw Error('تغيرت المعاينة أو تعذر تحميل المنيو؛ أعد المعاينة قبل الإرسال');
+    const items=structuredClone(review.items),minor=items.reduce((n,x)=>n+Math.round(x.unit_price*100)*x.quantity,0);
+    if(!Number.isSafeInteger(minor)||minor<=0)throw Error('إجمالي الإضافة غير صالح');
+    if(!confirm('تأكيد إرسال '+items.length+' صنف إضافي للطلب #'+o.number+'؟')||!draftCurrent())return;
+    const result=await rpc('ff52_regular_addition_create',{p_order:orderId,p_items:items});if(!current())return;
+    if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
+    ff360RequireOperationalAck(result,{addition_id:result.addition_id,status:'pending',amount:minor/100});
+    if(draftCurrent()){activeAdditionForm=null;additionDraft='';window.ff75AdditionReview=null;}
+    else if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');else window.ff75AdditionReview=null;}
+    toast('تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل');await reload(true);
+   }catch(e){if(current()){if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');else window.ff75AdditionReview=null;}toast('تعذر تأكيد حفظ الإضافة: '+e.message);}}
+   finally{release();}
+   return;
  }
  else if(b.dataset.invoiceAddition){
    const a=additionData.find(x=>x.id===b.dataset.invoiceAddition);
@@ -2956,7 +2969,7 @@ function ff49ParseItemsAndNotes(value, options={}){
   if(m){const qty=Number(m[1]);if(!Number.isInteger(qty)||qty<1||qty>100){fail(raw,line,'الكمية يجب أن تكون رقمًا صحيحًا بين 1 و100');continue}
    const after=m[2].split('|');if(after.length>2){fail(raw,line,'اكتب سعر الوحدة مرة واحدة بعد |');continue}
    const itemText=after[0].trim();if(!itemText){fail(raw,line,'اكتب اسم الصنف');continue}
-   let manualPrice=null;if(after.length===2){manualPrice=Number(norm(after[1]));if(!after[1].trim()||!Number.isFinite(manualPrice)||manualPrice<0){fail(raw,line,'سعر الصنف غير صحيح');continue}}
+   let manualPrice=null;if(after.length===2){const priceText=norm(after[1]);if(!/^\d+(?:\.\d+)?$/.test(priceText)||!Number.isFinite(Number(priceText))){fail(raw,line,'سعر الصنف غير صحيح');continue}manualPrice=Number(priceText)}
    // Longest matching alias wins, so "برجر اسمر دبل" never becomes "برجر اسمر" plus an arbitrary note.
    const matched=uniqueAlias.filter(a=>itemText===a.text||itemText.startsWith(a.text+' ')).sort((a,b)=>b.text.length-a.text.length||Number(b.exact)-Number(a.exact));
    let found=null,suffix='';
@@ -2968,7 +2981,12 @@ function ff49ParseItemsAndNotes(value, options={}){
    if(!found){if(manualPrice===null){fail(raw,line,'الصنف غير معروف في المنيو؛ تحقق من الاسم أو العرض');continue}found={name:after[0].trim(),price:manualPrice};warnings.push('السطر '+line+': صنف يدوي، تأكد من الاسم والسعر')}
    // Reject combined items, including conjunctions followed by another recognizable alias.
    const normalizedSuffix=norm(suffix);
-   if(suffix&&(/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s+\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s+(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
+   // The Arabic conjunction may be attached to a second catalog label. Match a full normalized alias prefix, not an arbitrary word substring.
+   const joinedItem=[...normalizedSuffix.matchAll(/(?:^|\s)و\s*(?=\S)/gu)].some(m=>{
+    const tail=normalizedSuffix.slice(m.index+m[0].length);
+    return uniqueAlias.some(a=>a.text&&(tail===a.text||tail.startsWith(a.text+' ')));
+   });
+   if(suffix&&(joinedItem||/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s*\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s*(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
    const price=manualPrice??Number(found.price);if(!Number.isFinite(price)||price<0){fail(raw,line,'سعر الصنف غير صالح');continue}
    // Distinct item_notes are passed as their own field, never merged into the item name.
    items.push({name:found.name,qty,price,item_notes:suffix});details.push({line,kind:'item',raw,value:found.name,qty,price,suffix});continue;
@@ -3078,7 +3096,7 @@ $('ff49ReservationsClose').onclick=()=>{ff49ReserveSeq++;ff49ReserveLoad=null;$(
 $('ff49ReserveSave').onclick=async()=>{
  const b=$('ff49ReserveSave'),actor=user?.id,epoch=ff28Epoch;if(ff49ReserveBusy||!actor||!['manager','customer_service'].includes(data?.role))return;ff49ReserveBusy=true;b.disabled=true;
  const ids=['ff49ReserveBranch','ff49ReserveName','ff49ReservePhone','ff49ReserveNotes','ff49ReserveItems','ff49ReservePickup'];const values=Object.fromEntries(ids.map(id=>[id,$(id).value]));const sameSession=()=>user?.id===actor&&ff28Epoch===epoch;const current=()=>sameSession()&&ids.every(id=>$(id).value===values[id]);
- try{await ff49LoadCatalog();if(!current())throw Error('تغيرت بيانات الحجز؛ راجعها مجددًا');const {items,notes,meta}=ff49ParseItemsAndNotes(values.ff49ReserveItems);if(Object.keys(meta).length)throw Error('اكتب الأصناف والملاحظات فقط؛ بيانات الحجز في الحقول المخصصة');const pickup=values.ff49ReservePickup?new Date(values.ff49ReservePickup+':00+03:00'):null;if(pickup&&(!Number.isFinite(pickup.getTime())||pickup.getTime()<=Date.now()-300000))throw Error('موعد الاستلام غير صالح');
+ try{if(await ff49LoadCatalog()!==true||!current())throw Error('تغيرت بيانات الحجز أو تعذر تحميل المنيو؛ راجعها مجددًا');const parsed=ff49ParseItemsAndNotes(values.ff49ReserveItems);if(!window.ffLuxeOrderText?.reviewMatches($('ff49ReserveItems'),parsed)){window.ffLuxeOrderText?.clearPreview($('ff49ReserveItems'));throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}const {items,notes,meta}=parsed;if(Object.keys(meta).length)throw Error('اكتب الأصناف والملاحظات فقط؛ بيانات الحجز في الحقول المخصصة');const pickup=values.ff49ReservePickup?new Date(values.ff49ReservePickup+':00+03:00'):null;if(pickup&&(!Number.isFinite(pickup.getTime())||pickup.getTime()<=Date.now()-300000))throw Error('موعد الاستلام غير صالح');
   await ff27Submit('reservation',{
    p_branch:$('ff49ReserveBranch').value,p_customer_name:$('ff49ReserveName').value.trim(),
    p_phone:values.ff49ReservePhone.trim(),p_pickup:pickup?.toISOString()||null,p_items:items,
@@ -3205,12 +3223,24 @@ $('ff50Refresh').onclick=ff50Refresh;
 $('ff50Close').onclick=()=>$('ff50ChangesPanel').classList.add('hidden');
 $('ff50RequestCancel').onclick=()=>$('ff50ChangeRequestBox').classList.add('hidden');
 $('ff50RequestSave').onclick=async()=>{
- const b=$('ff50RequestSave');b.disabled=true;
- try{await ff49LoadCatalog();const {items}=ff49ParseItemsAndNotes($('ff50RequestItems').value);
-  await rpc('ff50_change_request',{p_order:ff50RequestOrderId,p_items:items,p_reason:$('ff50RequestReason').value.trim()});
-  toast('تم إرسال طلب التعديل للكاشير قبل تغيير أي صنف');$('ff50ChangeRequestBox').classList.add('hidden');await ff50Refresh();
- }catch(e){toast('تعذر إرسال طلب التعديل: '+e.message)}finally{b.disabled=false}
+ const b=$('ff50RequestSave'),area=$('ff50RequestItems'),box=$('ff50ChangeRequestBox'),session=ff360OperationalContext();
+ const order=ff50RequestOrderId,branch=(data?.orders||[]).find(o=>o.id===order)?.branch_id,text=area.value,reason=$('ff50RequestReason').value;
+ const current=()=>session()&&canAction('edit_order')&&ff50RequestOrderId===order&&(data?.orders||[]).find(o=>o.id===order)?.branch_id===branch&&area.value===text&&$('ff50RequestReason').value===reason&&!box.classList.contains('hidden');
+ if(!order||!branch||!current()||b.disabled)return;
+ const release=ff360OperationalLease('ff50-change-request');if(!release)return;b.disabled=true;
+ try{
+  if(await ff49LoadCatalog()!==true||!current())throw Error('تغيرت بيانات التعديل أو تعذر تحميل المنيو؛ راجعها مجددًا');
+  const parsed=ff49ParseItemsAndNotes(text);
+  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}
+  const x=await rpc('ff50_change_request',{p_order:order,p_items:parsed.items,p_reason:reason.trim()});
+  if(!session())return;
+  if(typeof x?.change_id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x.change_id)||typeof x.difference!=='number'||!Number.isFinite(x.difference))throw Error('لم يؤكد الخادم طلب التعديل؛ حدّث القائمة قبل إعادة المحاولة');
+  ff360RequireOperationalAck(x,{change_id:x.change_id,status:'requested',difference:x.difference});
+  if(current()){window.ffLuxeOrderText.clearPreview(area);box.classList.add('hidden');toast('تم إرسال طلب التعديل للكاشير قبل تغيير أي صنف')}
+  if(session())await ff50Refresh();
+ }catch(e){if(current())toast('تعذر تأكيد طلب التعديل: '+e.message)}finally{release();if(session()&&b.isConnected)b.disabled=false}
 };
+window.addEventListener('ff-luxe-session-reset',()=>{$('ff50RequestSave').disabled=false;});
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-ff50-change],[data-ff50-approve],[data-ff50-reject],[data-ff50-service],[data-ff50-pos]');if(!b)return;
  if(b.dataset.ff50Change){const o=data?.orders?.find(x=>x.id===b.dataset.ff50Change);if(!o)return;
@@ -3537,18 +3567,21 @@ $('ff52LateClose').onclick=()=>{$('ff52LatePanel').classList.add('hidden');ff52L
 $('ff52LateSave').onclick=async()=>{
  const b=$('ff52LateSave'),current=ff360OperationalContext(),orderId=ff52LateOrderId,raw=$('ff52LateItems').value;
  if(!current()||!orderId||b.disabled)return;const release=ff360OperationalLease('late-create:'+orderId);if(!release)return;
- const draftCurrent=()=>current()&&ff52LateOrderId===orderId&&$('ff52LateItems').value===raw;
+ const ta=$('ff52LateItems'),review=window.ff75LateAdditionReview,scope=window.ff75AdditionScope?.(ta);
+ const draftCurrent=()=>current()&&ff52LateOrderId===orderId&&ta.isConnected&&ta.value===raw&&window.ff75AdditionScope?.(ta)===scope&&window.ff75LateAdditionReview===review;
  b.disabled=true;try{
-  await ff49LoadCatalog();if(!draftCurrent())return;
-  const review=window.ff75LateAdditionReview;if(!review||review.actor!==user?.id||review.orderId!==orderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');
+  if(!scope||!review||review.scope!==scope||review.orderId!==orderId||review.raw!==raw)throw Error('يجب تحليل الإضافة ومعاينتها قبل إرسالها');
+  const loaded=await ff49LoadCatalog();if(!draftCurrent())return;
+  if(loaded!==true||!window.ff75AdditionReviewMatches(ta,review))throw Error('تغيرت المعاينة أو تعذر تحميل المنيو؛ أعد المعاينة قبل الإرسال');
   const items=structuredClone(review.items),minor=items.reduce((n,x)=>n+Math.round(x.unit_price*100)*x.quantity,0);
   if(!Number.isSafeInteger(minor)||minor<=0)throw Error('إجمالي الإضافة غير صالح');
   const result=await rpc('ff52_late_addition_create',{p_order:orderId,p_items:items});if(!current())return;
   if(typeof result?.addition_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
   ff360RequireOperationalAck(result,{addition_id:result.addition_id,state:'awaiting_driver',amount:minor/100});
   if(draftCurrent()){window.ff75LateAdditionReview=null;$('ff52LateClose').click();}
+  else if(window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');
   toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);
- }catch(e){if(current()){if(draftCurrent()){window.ff75LateAdditionReview=null;b.hidden=true;}toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
+ }catch(e){if(current()){if(review&&window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
 };
 function ff52RouteSelections(){
  const b=$('ff52RouteBranch'),old=b.value;b.innerHTML=(data?.branches||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
@@ -8614,22 +8647,23 @@ const previewRevisions=new WeakMap();
   if(ta?.id==='ff52LateItems')return {orderId:ff52LateOrderId,area:$('ff75LateReview'),save:lateSave,button:latePreview,key:'ff75LateAdditionReview',heading:'إضافة بعد خروج الموصل'};
   return null;
  }
+ function additionScope(ta){
+  const t=target(ta),role=data?.role,actor=user?.id;
+  const order=(data?.orders||[]).find(o=>o.id===t?.orderId);
+  if(!ta?.isConnected||!actor||!['manager','customer_service'].includes(role)||!canAction('edit_order')||!order?.branch_id||!order.driver_id||['delivered','cancelled'].includes(order.status))return null;
+  if(ta.id==='additionItemsInput'&&(order.phase!=='assigned'||order.cashier_stage==='handed_over'))return null;
+  if(ta.id==='ff52LateItems'&&!['on_way','arrived'].includes(order.phase))return null;
+  return JSON.stringify([actor,role,ff28Epoch,order.id,order.branch_id,order.driver_id,order.phase]);
+ }
+ window.ff75AdditionScope=additionScope;
  function invalidate(ta,message=''){
   const t=target(ta);if(!t)return;
   previewRevisions.set(ta,(previewRevisions.get(ta)||0)+1);window[t.key]=null;
+  if(t.button)t.button.disabled=false;
   if(t.save){t.save.disabled=true;t.save.hidden=true;}
   if(t.area)t.area.textContent=message;
  }
- // One canonical preview/confirmation for text and shared interactive menu.
- window.ff75ReviewAddition=async function(ta){
-  const t=target(ta),actor=user?.id;
-  if(!ta?.isConnected||!t?.orderId||!t.area||!t.save||!actor)return false;
-  invalidate(ta,'جاري التحليل...');
-  const rev=previewRevisions.get(ta),raw=ta.value;
-  const current=()=>ta.isConnected&&ta.value===raw&&previewRevisions.get(ta)===rev&&user?.id===actor&&target(ta)?.orderId===t.orderId;
-  if(t.button)t.button.disabled=true;
-  try{
-   await ff49LoadCatalog();if(!current())return false;
+ function parseAddition(raw){
    const parsed=ff49ParseItemsAndNotes(raw,{allowPartial:true});
    for(const d of parsed.details){
     if(!['item','note','error'].includes(d.kind)){d.kind='error';d.reason='بيانات الطلب الأصلي لا تُعدّل من الإضافة؛ اكتب الأصناف والملاحظات فقط';parsed.errors.push({line:d.line,text:d.raw,reason:d.reason})}
@@ -8637,12 +8671,32 @@ const previewRevisions=new WeakMap();
    const total=parsed.items.reduce((sum,i)=>sum+Number(i.qty)*Number(i.price),0);
    const exact=parsed.items.every(i=>Number.isInteger(i.qty)&&i.qty>=1&&i.qty<=100&&Number.isFinite(i.price)&&i.price>=0&&i.price<1e12&&/^\d+(?:\.\d{1,2})?$/.test(String(i.price)));
    const valid=parsed.errors.length===0&&parsed.items.length>0&&parsed.items.length<=50&&exact&&Number.isFinite(total)&&total>0&&total<1e12;
+  return {parsed,valid};
+ }
+ window.ff75AdditionReviewMatches=function(ta,review){
+  const t=target(ta),scope=additionScope(ta);
+  if(!scope||!review||window[t.key]!==review||review.scope!==scope||review.raw!==ta.value||review.orderId!==t.orderId)return false;
+  const {parsed,valid}=parseAddition(ta.value);
+  return valid&&JSON.stringify(makeItems(parsed))===JSON.stringify(review.items);
+ };
+ window.ff75InvalidateAddition=invalidate;
+ // One canonical preview/confirmation for text and shared interactive menu.
+ window.ff75ReviewAddition=async function(ta){
+  const t=target(ta),actor=user?.id,scope=additionScope(ta);
+  if(!ta?.isConnected||!t?.orderId||!t.area||!t.save||!actor||!scope)return false;
+  invalidate(ta,'جاري التحليل...');
+  const rev=previewRevisions.get(ta),raw=ta.value;
+  const current=()=>ta.isConnected&&ta.value===raw&&previewRevisions.get(ta)===rev&&additionScope(ta)===scope&&target(ta)?.save===t.save;
+  if(t.button)t.button.disabled=true;
+  try{
+   const loaded=await ff49LoadCatalog();if(!current())return false;if(loaded!==true)throw Error('تعذر تحميل المنيو المعتمد');
+   const {parsed,valid}=parseAddition(raw);
    t.area.innerHTML=window.ff75RenderReview(parsed,t.heading);
    if(!valid&&parsed.errors.length===0){const error=document.createElement('p');error.className='ff75-review-error';error.textContent='الإضافة تحتاج من 1 إلى 50 سطر صنف؛ الكمية عدد صحيح، والسعر بمنزلتين عشريتين كحد أقصى، والإجمالي أكبر من صفر وضمن النطاق المسموح.';t.area.append(error)}
-   if(valid){window[t.key]={actor,orderId:t.orderId,raw,items:makeItems(parsed)};t.save.disabled=false;t.save.hidden=false;}
+   if(valid){window[t.key]={actor,orderId:t.orderId,scope,raw,items:makeItems(parsed)};t.save.disabled=false;t.save.hidden=false;}
    return valid;
   }catch(err){if(current())t.area.textContent='تعذر عرض المعاينة: '+err.message;return false}
-  finally{if(t.button?.isConnected)t.button.disabled=false}
+  finally{if(t.button?.isConnected&&previewRevisions.get(ta)===rev)t.button.disabled=false}
  };
  document.addEventListener('click',e=>{
   const b=e.target.closest('[data-ff75-preview-addition]');if(!b)return;
