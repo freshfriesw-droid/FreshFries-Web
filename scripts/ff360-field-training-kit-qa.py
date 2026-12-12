@@ -147,7 +147,9 @@ def verify_evidence(j, rows, *, now=None, expected_revision=None):
         else:
             if not re.fullmatch(r"[a-f0-9]{40}", revision):
                 reject("missing or invalid tested commit SHA")
-            if expected_revision is not None and revision != expected_revision:
+            if expected_revision is None:
+                reject("recorded observations require an independently supplied expected commit SHA")
+            if revision != expected_revision:
                 reject("observation does not match expected commit SHA")
             revisions.add(revision)
             if len(revisions) > 1:
@@ -193,11 +195,12 @@ def test_evidence_validator(j, rows):
     # Deterministic clock: fixtures must remain valid on any CI runner/date.
     clock = datetime.fromisoformat("2026-12-11T12:00:00+03:00")
     def check(data):
-        return verify_evidence(j, data, now=clock)
+        return verify_evidence(j, data, now=clock, expected_revision="a"*40)
     initial = check(rows)
     assert initial["not_tested"] == j["active"] and initial["missing_catalog_keys"] == 0
     assert initial["executed_catalog_keys"] == 0 and initial["unexecuted_catalog_keys"] == j["active"]
     assert initial["distinct_observation_revisions"] == 0
+    assert verify_evidence(j, rows, now=clock)["not_tested"] == j["active"]
     assert not verify_evidence(j, rows, now=clock, expected_revision="a"*40)["expected_revision_checked"]
     base = copy.deepcopy(rows)
     base[1][6:] = ["passed", "a"*40, "synthetic-branch", "synthetic-role", "synthetic-device",
@@ -207,9 +210,9 @@ def test_evidence_validator(j, rows):
     assert valid["passed"] == 1 and valid["not_tested"] == j["active"]-1
     assert valid["field_acceptance"] is False and valid["commercial_launch"] is False
     assert valid["executed_catalog_keys"] == 1 and valid["unexecuted_catalog_keys"] == j["active"]-1
-    assert valid["distinct_observation_revisions"] == 1 and not valid["expected_revision_checked"]
+    assert valid["distinct_observation_revisions"] == 1 and valid["expected_revision_checked"]
     assert verify_evidence(j, base, now=clock, expected_revision="a"*40)["expected_revision_checked"]
-    for expected in ("b"*40, "invalid"):
+    for expected in (None, "b"*40, "invalid"):
         try:
             verify_evidence(j, base, now=clock, expected_revision=expected)
         except ValueError:
@@ -219,6 +222,12 @@ def test_evidence_validator(j, rows):
     blocked[1][6] = "blocked"
     blocked[1][13:16] = ["", "", "synthetic missing prerequisite"]
     assert check(blocked)["blocked"] == 1 and check(blocked)["executed_catalog_keys"] == 0
+    try:
+        verify_evidence(j, blocked, now=clock)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("blocked observation without expected release accepted")
     failed = copy.deepcopy(base)
     failed[1][6] = "failed"
     failed[1][15] = "synthetic failure"
@@ -279,7 +288,7 @@ def main():
     test_original_matrix(j, matrix)
     parser = argparse.ArgumentParser(description="Validate the unfilled training kit or inspect a local evidence CSV without storing results.")
     parser.add_argument("--evidence", type=Path, help="Local worksheet file; never commit or upload actual evidence.")
-    parser.add_argument("--expected-revision", help="Optional independently verified 40-character deployed commit SHA; required for explicit release matching.")
+    parser.add_argument("--expected-revision", help="Independently verified 40-character deployed commit SHA; required whenever a worksheet contains recorded observations.")
     args = parser.parse_args()
     if args.expected_revision is not None and args.evidence is None:
         parser.error("--expected-revision requires --evidence")
