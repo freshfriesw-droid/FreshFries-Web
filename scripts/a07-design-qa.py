@@ -790,7 +790,7 @@ async function step06ConditionalAudit(){
     if(name==='ff60_health')return {stage:6};
     if(name==='ff60_operational_queue')return queue;
     if(name==='ff60_read_policy')return {fast_seconds:180,slow_seconds:600};
-    if(name==='ff_a10_reporting_center')return {from:args.p_from,to:args.p_to,role:'manager',scope:'QA',access_key:'qa',generated_at:stamp,available_sections:['ratings'],branches:[{id:'b1',name:'القاهرة'}],driver_options:[],filter_options:{},totals:{orders:1,rating_avg:2,low_ratings:1},internal_low_ratings:[{rating_id:'qa-rating',order_number:108,rater_role:'cashier',stars:2,note:'QA'}]};
+    if(name==='ff_a10_reporting_center')return {from:args.p_from,to:args.p_to,role:'manager',scope:'QA',access_key:'qa',filters:Object.fromEntries(['branch','driver','staff','area','item','status'].map(k=>[k,args['p_'+k]??null])),generated_at:stamp,available_sections:['ratings'],branches:[{id:'b1',name:'القاهرة'}],driver_options:[],filter_options:{},totals:{orders:1,rating_avg:2,low_ratings:1},internal_low_ratings:[{rating_id:'qa-rating',order_number:108,rater_role:'cashier',stars:2,note:'QA'}]};
     if(name==='ff_luxe_cashier_cancel_alerts')return [{order_id:'qa-cancel',number:104,invoice_ref:'QA',cancel_reason:'QA',items:[]}];
     if(name==='ff_a10_driver_rating_queue')return [{order_id:'qa-done',order_number:105}];
     if(['ff_luxe_ack_cancel','ff49_cashier_invoice','ff_luxe_driver_grievance','ff_luxe_driver_rate_order','ff_luxe_rate_driver_cs','ff_luxe_rate_driver_cashier','ff38_cashier_set_stage','ff_a10_escalate_rating'].includes(name))writes.push(name);

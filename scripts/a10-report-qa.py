@@ -95,7 +95,7 @@ with sync_playwright() as pw:
  print('PASS F11 legacy null/zero distinction, delayed filter response and revalidated CSV denial',flush=True)
  page.evaluate("""()=>{
  const prior=rpc;
- window.a10Revoked=false;window.a10Escalated=false;window.a10DetailsChanged=false;window.a10SourceDrift='';window.a10Presets=[];window.a10Shared=[];
+ window.a10Revoked=false;window.a10Escalated=false;window.a10DetailsChanged=false;window.a10SourceDrift='';window.a10Presets=[];window.a10Shared=[];window.a10GrantRows=[];window.a10Approval=null;window.a10MutationCase='';
  Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
  Object.defineProperty(navigator,'share',{configurable:true,value:async payload=>{const f=payload.files[0];window.a10Shared.push({name:f.name,type:f.type,header:await f.slice(0,4).text()})}});
  window.__a09Content=[{content_key:'reports.section.items',body:'أصناف مخصصة اختباريًا'},{content_key:'reports.section.finance',body:'ملخص مخصص'},{content_key:'reports.pdf_title',body:'عنوان PDF مخصص'},{content_key:'reports.pdf_note',body:'ملاحظة PDF مخصصة'}];
@@ -107,20 +107,21 @@ with sync_playwright() as pw:
  available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
- filters:{branch:args.p_branch,driver:args.p_driver},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
+ filters:{branch:args.p_branch,driver:args.p_driver,staff:args.p_staff,area:args.p_area,item:window.a10SourceDrift==='scope_echo'?'wrong-scope':args.p_item,status:args.p_status},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
  totals:{orders:window.a10SourceDrift==='totals'?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
  finance_evidence:money?{confirmed_received:1400,fee_collection_confirmed:250,draft_received:2200,confirmed_difference:100,closed_statements:1,fees_need_review:0}:undefined,
  items:[{item_name:'=HYPERLINK("bad")',quantity:window.a10SourceDrift==='items'?3:2,revenue:money?1000:undefined}],
  branch_rows:[{branch_name:'القاهرة',orders:window.a10SourceDrift==='branch_rows'?4:3,delivered:2,cancelled:1,net:money?4000:undefined}],
  offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
- cashier_coordination:[],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
- reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
+ cashier_coordination:[],late_orders:[{order_number:123,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='closed_duration'?80:70,status:'delivered',created_at:'2026-11-25T01:00:00Z'},{order_number:124,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='open_duration'?90:75,status:'assigned',created_at:'2026-11-25T01:00:00Z'}],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
+ approval:money&&!args.p_driver&&!args.p_staff&&!args.p_area&&!args.p_item&&!args.p_status&&args.p_from===args.p_to?(window.a10Approval||{}):{},reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
  }
  if(name==='ff_report_preset_list')return window.a10Presets;
- if(name==='ff_report_preset_save'){window.a10Presets=[{id:'preset-1',title:args.p_title,sections:args.p_sections,trend:args.p_trend}];return true}
- if(name==='ff_a10_report_grants')return {accounts:[{id:'s1',name:'موظف تجريبي'}],grants:[]};
- if(name==='ff_a10_report_grant'){window.a10Grant=args;return true}
+ if(name==='ff_report_preset_save'){if(window.a10MutationCase!=='preset_missing')window.a10Presets=[{id:'preset-1',title:args.p_title,sections:args.p_sections,trend:args.p_trend}];return null}
+ if(name==='ff_a10_report_grants')return {accounts:[{id:'s1',name:'موظف تجريبي'}],grants:window.a10GrantRows};
+ if(name==='ff_a10_report_grant'){window.a10Grant=args;if(window.a10MutationCase==='grant_false')return false;if(window.a10MutationCase!=='grant_missing'){window.a10GrantRows=window.a10GrantRows.filter(g=>g.user_id!==args.p_user||g.section!==args.p_section);if(args.p_allowed!==null)window.a10GrantRows.push({user_id:args.p_user,section:args.p_section,allowed:args.p_allowed})}return true}
+ if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:'2026-12-11T00:00:00Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:ack.approved_at};return ack}
  if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {already_exists:false}}
  return prior(name,args);
  };
@@ -179,13 +180,34 @@ with sync_playwright() as pw:
  args=page.evaluate("()=>window.__a06Calls.filter(x=>x.name==='ff_a10_reporting_center').at(-1).args")
  assert args["p_branch"]=="b1" and args["p_driver"]=="d1" and args["p_staff"]=="s1" and args["p_area"]=="منطقة اختبار" and args["p_item"]=="صنف اختبار" and args["p_status"]=="delivered"
  assert page.locator('#ff76ApprovalBox').is_hidden()
+ # Positive and contradictory mutation acknowledgements use only this local RPC fixture.
+ for mode in ('grant_false','grant_missing'):
+  page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
+  if not page.locator('#ffA10Grants').evaluate("e=>e.open"):page.locator('#ffA10Grants summary').click()
+  page.wait_for_function("!document.getElementById('ffA10GrantSave').disabled")
+  page.locator('#ffA10GrantUser').select_option('s1');page.locator('#ffA10GrantSection').select_option('finance');page.locator('#ffA10GrantAllowed').select_option('false');page.locator('#ffA10GrantSave').click()
+  page.wait_for_function("document.getElementById('ffA10GrantStatus').textContent.includes('أعد إعداد التقرير للتحقق')")
+  assert 'تم حفظ التفويض' not in page.locator('#ffA10GrantStatus').text_content()
+  assert page.locator('#ffA10GrantSave').is_disabled()
+  page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=finance]').wait_for()
+ page.evaluate("window.a10MutationCase=''")
+ if page.locator('#ffA10Grants').evaluate("e=>e.open"):page.locator('#ffA10Grants summary').click()
  page.locator('#ffA10Grants summary').click()
  page.locator('#ffA10GrantUser').select_option('s1');page.locator('#ffA10GrantSection').select_option('finance');page.locator('#ffA10GrantAllowed').select_option('false');page.locator('#ffA10GrantSave').click()
  assert page.evaluate("window.a10Grant.p_allowed===false")
+ page.wait_for_function("document.getElementById('ffA10GrantStatus').textContent==='تم حفظ التفويض والتحقق منه'")
  page.locator('#ff76Mode').select_option('custom')
  page.locator('#ff76Choices input').evaluate_all("nodes=>nodes.forEach(n=>{n.checked=n.value==='items';n.dispatchEvent(new Event('change'))})")
  assert page.locator('#ff76Body [data-report-section]').count()==1
  page.locator('details:has(#ff76PresetName) summary').click()
+ page.evaluate("window.a10MutationCase='preset_missing'")
+ page.locator('#ff76PresetName').fill('قالب غير مؤكد')
+ page.locator('#ff76SavePreset').click()
+ page.wait_for_function("document.getElementById('ff76PresetStatus').textContent.includes('لم تطابق')")
+ assert page.locator('#ff76UsePreset').is_disabled()
+ page.evaluate("window.a10MutationCase=''")
+ page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ page.wait_for_function("!document.getElementById('ff76SavePreset').disabled")
  page.locator('#ff76PresetName').fill('اختبار قالب الأصناف')
  page.locator('#ff76SavePreset').click()
  page.wait_for_function("()=>document.querySelector('#ff76PresetStatus').textContent.includes('حُفظ')")
@@ -194,6 +216,25 @@ with sync_playwright() as pw:
  assert page.locator('#ff76Body [data-report-section]').count()==1
  assert page.locator('#ff76Body [data-report-section=items]').count()==1
  print('PASS STEP10 report preset round trip and verified dispatch labels',flush=True)
+ # Administrative approval: keep report scope identical and test exact readback.
+ for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
+ page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
+ for mode in ('approval_false','approval_missing',''):
+  page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
+  page.locator('#ff76ManagerName').fill('QA manager');page.locator('#ff76ManagerNotes').fill('QA notes');page.locator('#ff76SaveApproval').click()
+  if mode:
+   page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد')")
+   assert page.locator('#ff76ApprovalBox').is_hidden()
+   page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
+  else:
+   page.wait_for_function("document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
+   assert page.evaluate("window.a10Approval.manager_notes==='QA notes'")
+ print('PASS F11 explicit approval/grant acknowledgement and exact grant/preset/approval readback',flush=True)
+ # Restore the original scoped items selection for export tests.
+ for field,val in [('ff76Driver','d1'),('ffA10Staff','s1'),('ffA10Area','منطقة اختبار'),('ffA10Item','صنف اختبار'),('ffA10Status','delivered')]:page.locator('#'+field).select_option(val)
+ page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ assert page.locator('#ff76Body [data-report-section]').count()==1
+
  with page.expect_download(timeout=30000) as d:page.locator('#ff76CSV').click()
  d.value.save_as(out/"report.csv")
  csv=(out/"report.csv").read_text(encoding="utf-8-sig")
@@ -270,7 +311,7 @@ with sync_playwright() as pw:
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
 
  # A stable access key does not establish that the exported report values are current.
- for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV')]:
+ for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#'+button).click()
@@ -281,10 +322,40 @@ with sync_playwright() as pw:
   page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
  print('PASS F11 changed item, aggregate, branch, offer and trend evidence blocks stale CSV/XLSX/PDF without role change',flush=True)
 
+ # A changed running timer alone is permitted for the dated snapshot, not a closed measurement.
+ page.evaluate("window.a10SourceDrift='open_duration'")
+ with page.expect_download(timeout=30000) as timer_csv:page.locator('#ff76CSV').click()
+ assert timer_csv.value.suggested_filename.endswith('.csv')
+ page.evaluate("window.a10SourceDrift='scope_echo'")
+ page.locator('#ff76Run').click()
+ page.wait_for_function("()=>document.querySelector('#ff76Status').textContent.includes('لا تطابق الفترة أو النطاق')")
+ assert page.locator('#ff76Excel').is_disabled() and page.locator('#ff76Body').inner_text()==''
+ page.evaluate("window.a10SourceDrift=''")
+ page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ print('PASS F11 strict report scope echo and recorded versus live timer evidence',flush=True)
  page.evaluate("window.a10Revoked=true")
  page.locator('#ff76CSV').click()
  page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''",timeout=20000)
  assert page.locator('#ff76Download').is_disabled() and page.locator('#ff76Excel').is_disabled()
+ # A refreshed report has its own auxiliary control state, including same-user resets.
+ page.evaluate("""()=>{
+   window.a10Revoked=false;const previous=rpc;window.auxPending=[];
+   rpc=async(name,args)=>['ff_a10_report_grants','ff_report_preset_list'].includes(name)?new Promise(resolve=>auxPending.push({name,resolve})):previous(name,args);
+   window.auxOriginal=previous;
+   window.dispatchEvent(new Event('ff-luxe-session-reset'));window.ff76OpenReports();
+ }""")
+ page.wait_for_function("auxPending.length===2")
+ assert page.locator('#ffA10GrantSave').is_disabled() and page.locator('#ff76SavePreset').is_disabled() and page.locator('#ff76UsePreset').is_disabled()
+ assert page.locator('#ffA10GrantUser option').count()==1 and page.locator('#ff76PresetList option').count()==1
+ assert page.locator('#ff76PresetName').input_value()==''
+ page.evaluate("""()=>{window.dispatchEvent(new Event('ff-luxe-session-reset'));rpc=auxOriginal;window.ff76OpenReports()}""")
+ page.locator('#ff76Body [data-report-section=finance]').wait_for(state='attached')
+ # Lifecycle assertion only; the earlier real navigation checks retain visibility coverage.
+ page.wait_for_function("!document.getElementById('ffA10GrantSave').disabled&&!document.getElementById('ff76SavePreset').disabled")
+ page.evaluate("""()=>{for(const entry of auxPending)entry.resolve(entry.name==='ff_a10_report_grants'?{accounts:[{id:'obsolete',name:'obsolete fixture'}],grants:[]}:[{title:'obsolete fixture',sections:['items'],trend:'daily'}])}""")
+ page.wait_for_timeout(100)
+ assert page.locator('#ffA10GrantUser option[value=obsolete]').count()==0 and page.locator('#ff76PresetList option[value="obsolete fixture"]').count()==0
+ print('PASS F11 current report auxiliary controls, same-account reset and obsolete replies',flush=True)
  page.evaluate("()=>{window.a10Revoked=false;data.role='supervisor';user={id:'qa-supervisor'};window.dispatchEvent(new Event('ff-luxe-session-reset'));window.ff76OpenReports()}")
  page.locator('#ff76Body [data-report-section=items]').wait_for()
  assert page.locator('#ff76Body [data-report-section=finance]').count()==0 and page.locator('#ffA10Grants').is_hidden()
