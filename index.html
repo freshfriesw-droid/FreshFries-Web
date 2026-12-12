@@ -1373,7 +1373,7 @@ async function initialize(){if(!window.supabase?.createClient){for(let i=0;i<40&
 }let ffLastSweepAt=0;pollTimer=setInterval(async()=>{if(!user||document.hidden||navigator.onLine===false||ffV12AssemblyActive||window.ffBurgerActive?.())return;/* نبضات الموصل مستقلة؛ تنظيف العروض لا يلزم كل 4 ثوانٍ */if(['manager','customer_service'].includes(data?.role)&&canAction('assign_driver')&&Date.now()-ffLastSweepAt>20000){ffLastSweepAt=Date.now();try{await rpc('ff38_sweep_offers')}catch(e){console.warn('تعذر تنظيف عروض الإسناد',e.code||e.message)}}await reload();},4000);clockTimer=setInterval(tick,1000);window.addEventListener('focus',()=>reload());document.addEventListener('visibilitychange',()=>{if(!document.hidden)reload()});try{signal=client.channel('ff38-live-hint').on('postgres_changes',{event:'*',schema:'public',table:'ff_orders'},()=>reload()).subscribe()}catch{}
 }
 $('loginBtn').onclick=async()=>{let b=$('loginBtn');b.disabled=true;$('loginStatus').textContent='جارٍ التحقق من بيانات الدخول وتحميل الصلاحيات...';try{let {data:auth,error}=await client.auth.signInWithPassword(ff28Credentials($('email').value,$('password').value));if(error)throw error;$('loginStatus').textContent='تم التحقق من بيانات الدخول؛ جارٍ تجهيز واجهة الحساب...';await setSession(auth.session);$('password').value=''}catch(e){$('loginStatus').textContent='فشل الدخول: '+(e.message||e)}finally{b.disabled=false}};
-$('logoutBtn').onclick=async()=>{const b=$('logoutBtn'),seq=ff28Epoch;if(b.disabled)return;b.disabled=true;try{if(data?.role==='driver'){try{await rpc('ff38_clock_out')}catch(e){if(seq===ff28Epoch)toast('لا يمكن الخروج: '+e.message);return}}if(seq!==ff28Epoch)return;const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;if(seq===ff28Epoch)resetUI()}catch(e){if(seq===ff28Epoch)toast('لم يتم تأكيد تسجيل الخروج؛ أعد المحاولة: '+(e?.message||e))}finally{b.disabled=false}};
+$('logoutBtn').onclick=async()=>{const b=$('logoutBtn'),seq=ff28Epoch;if(b.disabled)return;b.disabled=true;try{if(data?.role==='driver'){try{await rpc('ff38_clock_out')}catch(e){if(seq===ff28Epoch)toast('لا يمكن الخروج: '+e.message);return}}if(seq!==ff28Epoch)return;await window.ffLuxeBeforeLogout?.();if(seq!==ff28Epoch)return;const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;if(seq===ff28Epoch)resetUI()}catch(e){if(seq===ff28Epoch)toast('لم يتم تأكيد تسجيل الخروج؛ أعد المحاولة: '+(e?.message||e))}finally{window.ffLuxeAfterLogoutAttempt?.(seq);b.disabled=false}};
 $('refreshBtn').onclick=()=>reload(true);
 for(const id of ['orderSearch','orderBranchFilter','orderStatusFilter'])$(id).addEventListener(id==='orderSearch'?'input':'change',()=>{if(data)drawOrders()});
 $('auditRefreshBtn').onclick=async()=>{let b=$('auditRefreshBtn');b.disabled=true;try{const arr=await rpc('ff38_list_reject_permission_audit');$('auditHistory').className='';$('auditHistory').innerHTML=arr.length?arr.map(a=>`<div class="item"><b>طلب #${esc(a.order_number??'—')}</b> · ${a.new_value?'✅ سماح':'🔒 منع'}<div class="muted">${esc(a.actor_name||'مستخدم')} · ${time(a.changed_at)}</div></div>`).join(''):'<div class="empty">لا توجد تغييرات مسجلة.</div>'}catch(e){toast('تعذر تحميل السجل: '+e.message)}finally{b.disabled=false}};
@@ -7802,72 +7802,96 @@ render();
  const registration='serviceWorker' in navigator&&window.isSecureContext
   ?navigator.serviceWorker.register('./sw.js').catch(e=>{console.warn('SW registration',e);return null})
   :Promise.resolve(null);
- let ffPushBusy=false,ffPushSyncedAt=0,ffPushSyncedUser='';
+ let ffPushWork=null,ffPushCleanup=null,ffPushSyncedAt=0,ffPushSyncedUser='',ffPushClosing=false;
  const ffPushEligible=()=>!!user?.id&&((!!data?.role&&pushRoles.has(data.role))||window.ffBurgerActive?.()===true);
  const ffPushStatus=t=>{const el=document.getElementById('ff-luxe-push-status');if(el)el.textContent=t};
  const ffPushBytes=value=>{
   const raw=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
   return Uint8Array.from(atob(raw+'='.repeat((4-raw.length%4)%4)),c=>c.charCodeAt(0));
  };
- async function ffPushTest(){
-  const {data:session,error}=await client.auth.getSession();
-  if(error||!session?.session?.access_token)throw Error('سجل الدخول مجددًا');
-  const response=await fetch(CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff-push',{
-   method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.key,
-     'Authorization':'Bearer '+session.session.access_token},
-   body:JSON.stringify({action:'test'}),cache:'no-store'
-  });
-  const r=await response.json().catch(()=>({}));
+ const ffPushLease=()=>{
+  const id=user?.id,epoch=ff28Epoch,sb=client;
+  return {id,sb,current:()=>!!id&&user?.id===id&&epoch===ff28Epoch&&sb===client};
+ };
+ const ffPushCheck=(lease,closing=false)=>{
+  if(!lease.current()||(!closing&&(ffPushClosing||!ffPushEligible())))throw Error('PUSH_SESSION_CHANGED');
+ };
+ async function ffPushToken(lease,closing=false){
+  ffPushCheck(lease,closing);const {data:session,error}=await lease.sb.auth.getSession();ffPushCheck(lease,closing);
+  if(error||session?.session?.user?.id!==lease.id||!session?.session?.access_token)throw Error('سجل الدخول مجددًا');
+  return session.session.access_token;
+ }
+ async function ffPushHTTP(path,options={}){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{const response=await fetch(CONFIG.url.replace(/\/$/,'')+path,{...options,signal:controller.signal,cache:'no-store'});
+   const result=await response.json().catch(()=>({}));return {response,result};
+  }finally{clearTimeout(timer)}
+ }
+ async function ffPushDevice(lease,payload,enabled,closing=false){
+  const token=await ffPushToken(lease,closing);ffPushCheck(lease,closing);
+  // Pin the bearer to the captured session, not a mutable client's next auth state.
+  const {response,result}=await ffPushHTTP('/rest/v1/rpc/ff27_push_device',{
+   method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.key,'Authorization':'Bearer '+token},
+   body:JSON.stringify({p_sub:payload,p_enabled:enabled})
+  });ffPushCheck(lease,closing);
+  if(!response.ok||result?.ok!==true||result.enabled!==enabled)throw Error(result?.message||'تعذر تأكيد ربط جهاز الإشعارات');
+ }
+ async function ffPushTest(lease){
+  const token=await ffPushToken(lease);ffPushCheck(lease);
+  const {response,result:r}=await ffPushHTTP('/functions/v1/ff-push',{
+   method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.key,'Authorization':'Bearer '+token},
+   body:JSON.stringify({action:'test'})
+  });ffPushCheck(lease);
   if(!response.ok||!r?.ok)throw Error('خادم الإشعارات لم يستجب للاختبار');
   if(!r.sent)throw Error('لم يصل الاختبار لأي جهاز؛ افحص الإذن والاتصال');
   return r.sent;
  }
  async function ffPushSubscribe(interactive=false,test=false){
-  if(!ffPushEligible()){if(interactive)toast('سجل الدخول بحساب موظف لتفعيل إشعارات الخلفية');return false}
+  if(ffPushClosing||!ffPushEligible()){if(interactive&&!ffPushClosing)toast('سجل الدخول بحساب موظف لتفعيل إشعارات الخلفية');return false}
+  const lease=ffPushLease();
   if(!('Notification' in window)||!('serviceWorker' in navigator)||!window.isSecureContext){
    ffPushStatus('⚠️ إشعارات الخلفية غير مدعومة. جرّب Chrome أو تطبيق الويب المثبت.');
    if(interactive)toast('هذا المتصفح لا يدعم إشعارات الخلفية');return false;
   }
   let permission=Notification.permission;
   if(interactive&&permission==='default')permission=await Notification.requestPermission();
+  if(!lease.current()||ffPushClosing||!ffPushEligible())return false;
   if(permission!=='granted'){
    ffPushStatus(permission==='denied'?'🔕 الإشعارات محظورة في إعدادات المتصفح':'🔔 اسمح بالإشعارات مرة واحدة من زر التفعيل');
    if(interactive)toast('يجب السماح بإشعارات الجهاز');return false;
   }
-  const viewer=String(user.id);
-  if(ffPushBusy)return false;
-  if(!interactive&&viewer===ffPushSyncedUser&&Date.now()-ffPushSyncedAt<7200000)return true;
-  ffPushBusy=true;
-  try{
-   const reg=await registration;if(!reg?.pushManager)throw Error('PushManager غير مدعوم على الجهاز');
-   const response=await fetch(CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff-push',{cache:'no-store'});
-   const config=await response.json().catch(()=>({}));
-   if(!response.ok||!config?.key)throw Error('فشل جلب مفتاح الإشعارات من الخادم');
-   const key=ffPushBytes(config.key),ready=await navigator.serviceWorker.ready;
-   let sub=await ready.pushManager.getSubscription();
-   if(sub?.options?.applicationServerKey){
-    const old=new Uint8Array(sub.options.applicationServerKey);
-    if(old.length!==key.length||old.some((b,i)=>b!==key[i])){await sub.unsubscribe();sub=null}
-   }
-   if(!sub)sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-   try{await rpc('ff27_push_device',{p_sub:sub.toJSON(),p_enabled:true})}
-   catch(e){
-    if(/SUBSCRIPTION_OWNED_BY_ANOTHER_USER/.test(String(e?.message))){
-     await sub.unsubscribe();sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-     await rpc('ff27_push_device',{p_sub:sub.toJSON(),p_enabled:true});
-    }else throw e;
-   }
-   if(viewer!==String(user?.id||''))return false;
-   ffPushSyncedUser=viewer;ffPushSyncedAt=Date.now();
-   ffPushStatus('✅ إشعارات الخلفية مفعلة لهذا الجهاز — التفعيل مستمر بعد إعادة الدخول');
-   if(interactive){
-    if(test){const n=await ffPushTest();toast('🔔 أُرسل إشعار الاختبار إلى '+n+' جهاز')}
-    else toast('تم ربط جهازك بإشعارات فريش فرايز');
-   }
-   return true;
-  }catch(e){ffPushStatus('⚠️ تعذر تشغيل إشعارات الخلفية: '+String(e?.message||e).slice(0,130));
-   if(interactive)toast('تعذر تفعيل إشعارات الخلفية: '+(e?.message||e));return false;
-  }finally{ffPushBusy=false}
+  if(ffPushWork||ffPushCleanup)return false;
+  if(!interactive&&lease.id===ffPushSyncedUser&&Date.now()-ffPushSyncedAt<7200000)return true;
+  const work=(async()=>{
+   try{
+    const reg=await registration;ffPushCheck(lease);if(!reg?.pushManager)throw Error('PushManager غير مدعوم على الجهاز');
+    const {response,result:config}=await ffPushHTTP('/functions/v1/ff-push');ffPushCheck(lease);
+    if(!response.ok||!config?.key)throw Error('فشل جلب مفتاح الإشعارات من الخادم');
+    const key=ffPushBytes(config.key),ready=await navigator.serviceWorker.ready;ffPushCheck(lease);
+    let sub=await ready.pushManager.getSubscription();ffPushCheck(lease);
+    if(sub?.options?.applicationServerKey){
+     const old=new Uint8Array(sub.options.applicationServerKey);
+     if(old.length!==key.length||old.some((b,i)=>b!==key[i])){await sub.unsubscribe();ffPushCheck(lease);sub=null}
+    }
+    if(!sub){sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});ffPushCheck(lease)}
+    try{await ffPushDevice(lease,sub.toJSON(),true)}
+    catch(e){
+     ffPushCheck(lease);
+     if(!/SUBSCRIPTION_OWNED_BY_ANOTHER_USER/.test(String(e?.message)))throw e;
+     await sub.unsubscribe();ffPushCheck(lease);
+     sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});ffPushCheck(lease);
+     await ffPushDevice(lease,sub.toJSON(),true);
+    }
+    ffPushCheck(lease);ffPushSyncedUser=lease.id;ffPushSyncedAt=Date.now();
+    ffPushStatus('✅ إشعارات الخلفية مفعلة لهذا الجهاز — التفعيل مستمر بعد إعادة الدخول');
+    if(interactive){
+     if(test){const n=await ffPushTest(lease);ffPushCheck(lease);toast('🔔 أُرسل إشعار الاختبار إلى '+n+' جهاز')}
+     else toast('تم ربط جهازك بإشعارات فريش فرايز');
+    }
+    return true;
+   }catch(e){if(lease.current()&&!ffPushClosing&&ffPushEligible()){ffPushStatus('⚠️ تعذر تشغيل إشعارات الخلفية: '+String(e?.message||e).slice(0,130));if(interactive)toast('تعذر تفعيل إشعارات الخلفية: '+(e?.message||e))}return false}
+  })();
+  ffPushWork=work;try{return await work}finally{if(ffPushWork===work)ffPushWork=null}
  }
  window.ffLuxeSubscribePush=()=>ffPushSubscribe(true,true);
  if(btn)btn.onclick=()=>void ffPushSubscribe(true,true);
@@ -7883,15 +7907,39 @@ render();
  });
  navigator.serviceWorker?.addEventListener('message',e=>{
   if(e.data?.type==='FF_LUXE_PUSH_SUBSCRIPTION_CHANGED'){ffPushSyncedAt=0;void ffPushSubscribe()}
-  if(e.data?.type==='FF_LUXE_PUSH_RECEIVED'&&!document.hidden&&ffPushEligible()){if(window.ffBurgerActive?.())void window.ffBurgerRefresh?.();else void reload()}
+  if(e.data?.type==='FF_LUXE_PUSH_RECEIVED'&&!document.hidden&&!ffPushClosing&&ffPushEligible()){if(window.ffBurgerActive?.())void window.ffBurgerRefresh?.();else void reload()}
  });
- // Signing out revokes browser subscription rather than letting the next account receive notifications.
- document.getElementById('logoutBtn')?.addEventListener('click',async()=>{
-  ffPushSyncedAt=0;ffPushSyncedUser='';
-  const reg=await registration,sub=await reg?.pushManager?.getSubscription();
-  if(sub){try{await rpc('ff27_push_device',{p_sub:sub.toJSON(),p_enabled:false})}catch{}
-          try{await sub.unsubscribe()}catch{}}
- },true);
+ window.addEventListener('ff-luxe-session-reset',()=>{ffPushSyncedAt=0;ffPushSyncedUser='';ffPushClosing=false;ffPushStatus('')});
+ // Logout must finish the old device cleanup before signOut; block re-registration.
+ window.ffLuxeBeforeLogout=async()=>{
+  const lease=ffPushLease();ffPushClosing=true;ffPushSyncedAt=0;ffPushSyncedUser='';
+  if(!ffPushCleanup){
+   const previous=ffPushWork;
+   const work=(async()=>{
+    const targets=new Map();
+    try{
+     const reg=await registration;ffPushCheck(lease,true);const pm=reg?.pushManager;if(!pm)return;
+     // Invalidate captured local subscriptions promptly; the server cleanup is ordered after any in-flight registration.
+     const capture=async()=>{
+      const sub=await pm.getSubscription();ffPushCheck(lease,true);if(!sub)return;
+      const payload=sub.toJSON();if(!payload?.endpoint||targets.has(payload.endpoint))return;
+      const invalidation=Promise.resolve().then(()=>sub.unsubscribe()).catch(()=>{});
+      targets.set(payload.endpoint,{payload,invalidation});
+     };
+     await capture();
+     if(previous)await previous;
+     if(!lease.current())return;
+     await capture();
+     for(const {payload} of targets.values()){try{await ffPushDevice(lease,payload,false,true)}catch{}}
+    }catch{}finally{await Promise.all([...targets.values()].map(x=>x.invalidation))}
+   })();
+   ffPushCleanup=work;void work.finally(()=>{if(ffPushCleanup===work)ffPushCleanup=null});
+  }
+  // Browser permission/activation/subscription may stall. Never block sign-out
+  // indefinitely; keep subsequent subscriptions excluded until cleanup settles.
+  let timer;try{await Promise.race([ffPushCleanup,new Promise(resolve=>{timer=setTimeout(resolve,10000)})])}finally{clearTimeout(timer)}
+ };
+ window.ffLuxeAfterLogoutAttempt=seq=>{if(seq===ff28Epoch)ffPushClosing=false};
  const dialog=node('dialog');dialog.dir='rtl';dialog.style.cssText='width:min(94vw,560px);max-height:85vh;border:0;border-radius:16px;padding:20px';
  const close=node('button','إغلاق');close.onclick=()=>dialog.close();const content=node('section');
  dialog.append(close,content);document.body.append(dialog);
