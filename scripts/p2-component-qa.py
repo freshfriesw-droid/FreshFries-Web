@@ -105,13 +105,13 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert preview_blob(fixture_before)=='e1be785f9b0d4ebedee4402eb6fd6300b0ad9b2c'
  assert preview_blob(fixture_after)=='b711734154d1694f5017b03aff7eb1a87d5ab461'
  current_assets[fixture]=hashlib.sha256(fixture_before).hexdigest()
- # F7/D3 #350: the independently reviewed standalone offline module is an exact
- # addition, not a general asset exclusion. Its dedicated QA remains mandatory.
- offline_asset='scripts/ff360-offline-queue.mjs'
- offline_bytes=(root/offline_asset).read_bytes()
- assert hashlib.sha1(b'blob '+str(len(offline_bytes)).encode()+b'\x00'+offline_bytes).hexdigest()=='a12a6343cdb40bf34899a5b0f7d349db3d17ae29','offline queue asset changed'
- assert offline_asset not in app_assets(base)
- del current_assets[offline_asset]
+ # F7/D3: allow only the exact separately tested offline queue module (not loaded by index.html).
+ queue_asset='scripts/ff360-offline-queue.mjs'
+ queue_bytes=(root/queue_asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(queue_bytes)).encode()+b'\x00'+queue_bytes).hexdigest()=='a12a6343cdb40bf34899a5b0f7d349db3d17ae29'
+ assert queue_asset not in app_assets(base)
+ assert b'ff360-offline-queue' not in (root/'index.html').read_bytes()
+ del current_assets[queue_asset]
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
