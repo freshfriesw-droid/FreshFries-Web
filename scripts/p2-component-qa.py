@@ -96,6 +96,14 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert queue_asset not in app_assets(base)
  assert b'ff360-offline-queue' not in (root/'index.html').read_bytes()
  del current_assets[queue_asset]
+ # A05: test-only changes approved in #364 and #365; pin both exact Git blobs.
+ qa_asset='scripts/a05-edge-qa.mjs'
+ qa_before=(base/qa_asset).read_bytes()
+ qa_after=(root/qa_asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(qa_before)).encode()+b'\x00'+qa_before).hexdigest()=='b6921f4389f9c2af85134f5253c9d4e481d5cb0f'
+ assert hashlib.sha1(b'blob '+str(len(qa_after)).encode()+b'\x00'+qa_after).hexdigest()=='fa414feb52b67b59b46bad735000440c3832dab4'
+ assert b'a05-edge-qa' not in (root/'index.html').read_bytes()
+ current_assets[qa_asset]=hashlib.sha256(qa_before).hexdigest()
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
