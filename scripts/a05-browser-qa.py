@@ -169,25 +169,32 @@ def check_public_onboarding():
   browser=pw.chromium.launch(channel="chrome")
   for width in (390,1280):
    ctx=browser.new_context(viewport={"width":width,"height":900},is_mobile=width<850,service_workers="block")
-   ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin) else route.abort())
-   ctx.add_init_script(r"""(() => {
-    const original=window.fetch.bind(window);
-    window.qaOnboardingCalls=[];
-    window.fetch=async (input,init={})=>{
-     const url=new URL(typeof input==='string'?input:input.url,location.href);
-     if(url.origin!=='https://api.freshfriesz.com'||url.pathname!=='/functions/v1/ff61-employees')return original(input,init);
-     const body=JSON.parse(init.body);
-     const headers=new Headers(init.headers);
-     window.qaOnboardingCalls.push({body,authorized:headers.has('Authorization')});
-     const reply=(value,status)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
-     if(body.action==='submit'){
-      if(body.application.full_name.trim().split(/\s+/u).length<2)return reply({error:'أدخل اسمك الثنائي على الأقل'},400);
-      return reply({ok:true,application_id:'a'.repeat(64)},201);
-     }
-     if(body.action==='status'&&body.application_id==='a'.repeat(64))return reply({ok:true,status:'pending'},200);
-     return reply({error:'unexpected fixture call'},400);
-    };
-   })();""")
+   calls=[]
+   def route_onboarding(route):
+    req=route.request
+    if req.url.startswith(origin):
+     route.continue_()
+    elif req.url=="https://api.freshfriesz.com/functions/v1/ff61-employees":
+     headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"apikey, content-type, authorization"}
+     if req.method=="OPTIONS":
+      route.fulfill(status=204,headers=headers)
+      return
+     assert req.method=="POST"
+     body=req.post_data_json
+     calls.append({"body":body,"authorized":"authorization" in req.headers})
+     if body["action"]=="submit":
+      if len(body["application"]["full_name"].strip().split())<2:
+       result,status={"error":"أدخل اسمك الثنائي على الأقل"},400
+      else:
+       result,status={"ok":True,"application_id":receipt},201
+     elif body["action"]=="status" and body["application_id"]==receipt:
+      result,status={"ok":True,"status":"pending"},200
+     else:
+      result,status={"error":"unexpected fixture call"},400
+     route.fulfill(status=status,headers=headers,json=result)
+    else:
+     route.abort()
+   ctx.route("**/*",route_onboarding)
    page=ctx.new_page();page.goto(origin,wait_until="load")
    # Keep the fixture in the anonymous login view, with external libraries blocked.
    page.evaluate("""()=>{document.body.dataset.access='locked';document.body.classList.remove('ff-booting');document.getElementById('loginOverlay').classList.remove('hidden')}""")
@@ -199,12 +206,13 @@ def check_public_onboarding():
    form.locator('[name="marital_status"]').select_option("prefer_not_say")
    form.locator('[name="requested_role"]').select_option("cashier")
    page.locator("#ff61ApplySend").click()
-   assert page.evaluate("qaOnboardingCalls.length")==0,"missing consent must not submit"
+   assert len(calls)==0,"missing consent must not submit"
    page.locator("#ff61Consent").check()
+   assert form.evaluate("f=>f.checkValidity()"),form.evaluate("f=>Array.from(f.elements).filter(e=>e.validity&&!e.validity.valid).map(e=>[e.name,e.validationMessage])")
    page.locator("#ff61ApplySend").click()
    page.wait_for_function("document.getElementById('ff61ApplyInfo').textContent.includes('اسمك الثنائي')")
    assert form.locator('[name="full_name"]').input_value()=="اختبار"
-   assert page.evaluate("qaOnboardingCalls.length")==1
+   assert len(calls)==1
    assert not page.locator("#ff61ApplySend").is_disabled()
    form.locator('[name="full_name"]').fill("اسم تجريبي")
    page.locator("#ff61ApplySend").click()
@@ -216,7 +224,6 @@ def check_public_onboarding():
    assert not form.is_visible()
    page.locator("#ff61TrackSend").click()
    page.wait_for_function("document.getElementById('ff61TrackInfo').textContent.includes('قيد المراجعة')")
-   calls=page.evaluate("qaOnboardingCalls")
    assert [c["body"]["action"] for c in calls]==["submit","submit","status"]
    assert all(not c["authorized"] for c in calls)
    assert calls[1]["body"]["application"]["full_name"]=="اسم تجريبي"
