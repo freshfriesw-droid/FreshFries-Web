@@ -231,7 +231,7 @@ def check_public_onboarding():
    assert [c["body"]["action"] for c in calls]==["submit","status"]
    assert all(not c["authorized"] for c in calls)
    assert calls[0]["body"]["application"]["full_name"]=="اسم تجريبي"
-   assert calls[1]["body"]["application"]["privacy_agreement"] is True
+   assert calls[0]["body"]["application"]["privacy_agreement"] is True
    assert calls[1]["body"]["application_id"]==receipt
    assert page.locator("#loginOverlay").is_visible()
    print(f"PASS A05 onboarding Chrome {width}: consent gate, single-word client denial, two-word submission, pending tracking, no login/approval call",flush=True)
