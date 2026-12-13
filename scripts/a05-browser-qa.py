@@ -160,5 +160,85 @@ def check_step09():
    print(f"PASS STEP09 FIX-16 Chrome {width}: two independent contexts; new orders in two branches; same draft/selection/fee/focus and same addition textarea/selection after actual reload; unique requests",flush=True)
    ca.close();cb.close();browser.close()
 
-try: check_step09()
+
+# A05 / FIX-14: browser contract for the public form. A separate Node test
+# executes the actual Edge handler; this scenario deliberately mocks HTTP.
+def check_public_onboarding():
+ receipt="a"*64
+ with sync_playwright() as pw:
+  browser=pw.chromium.launch(channel="chrome")
+  for width in (390,1280):
+   ctx=browser.new_context(viewport={"width":width,"height":900},is_mobile=width<850,service_workers="block")
+   calls=[]
+   def route_onboarding(route):
+    req=route.request
+    if req.url.startswith(origin):
+     route.continue_()
+    elif req.url=="https://api.freshfriesz.com/functions/v1/ff61-employees":
+     headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"apikey, content-type, authorization"}
+     if req.method=="OPTIONS":
+      route.fulfill(status=204,headers=headers)
+      return
+     assert req.method=="POST"
+     body=req.post_data_json
+     calls.append({"body":body,"authorized":"authorization" in req.headers})
+     if body["action"]=="submit":
+      if len(body["application"]["full_name"].strip().split())<2:
+       result,status={"error":"أدخل اسمك الثنائي على الأقل"},400
+      else:
+       result,status={"ok":True,"application_id":receipt},201
+     elif body["action"]=="status" and body["application_id"]==receipt:
+      result,status={"ok":True,"status":"pending"},200
+     else:
+      result,status={"error":"unexpected fixture call"},400
+     route.fulfill(status=status,headers=headers,json=result)
+    else:
+     route.abort()
+   ctx.route("**/*",route_onboarding)
+   page=ctx.new_page();page.goto(origin,wait_until="load")
+   # Keep the fixture in the anonymous login view, with external libraries blocked.
+   page.evaluate("""()=>{document.body.dataset.access='locked';document.body.classList.remove('ff-booting');document.getElementById('loginOverlay').classList.remove('hidden')}""")
+   page.locator("#ff61ApplyToggle").click()
+   form=page.locator("#ff61ApplyForm")
+   assert form.is_visible()
+   for name,value in {"full_name":"اسم تجريبي","phone":"700000000","qualification":"اختبار","address":"عنوان اصطناعي","age_years":"25"}.items():
+    form.locator(f'[name="{name}"]').fill(value)
+   form.locator('[name="marital_status"]').select_option("prefer_not_say")
+   form.locator('[name="requested_role"]').select_option("cashier")
+   assert page.locator("#ff61Consent").evaluate("e=>e.validity.valueMissing")
+   page.locator("#ff61ApplySend").click()
+   assert len(calls)==0,"missing consent must not submit"
+   page.locator("#ff61Consent").check()
+   name_input=form.locator('[name="full_name"]')
+   name_input.fill("اختبار")
+   assert name_input.evaluate("e=>e.validity.customError")
+   assert "الاسم الثنائي" in name_input.evaluate("e=>e.validationMessage")
+   page.locator("#ff61ApplySend").click()
+   assert len(calls)==0,"single-word name must not reach network"
+   assert name_input.input_value()=="اختبار"
+   assert not page.locator("#ff61ApplySend").is_disabled()
+   name_input.fill("اسم تجريبي")
+   assert form.evaluate("f=>f.checkValidity()"),form.evaluate("f=>Array.from(f.elements).filter(e=>e.validity&&!e.validity.valid).map(e=>[e.name,e.validationMessage])")
+   page.locator("#ff61ApplySend").click()
+   page.wait_for_function("document.querySelector('#ff61ApplyInfo input')?.value==='a'.repeat(64)")
+   assert form.locator('[name="full_name"]').input_value()==""
+   assert page.locator("#ff61TrackCode").input_value()==receipt
+   assert not page.locator("#ff61Consent").is_checked()
+   page.locator("#ff61StatusToggle").click()
+   assert not form.is_visible()
+   page.locator("#ff61TrackSend").click()
+   page.wait_for_function("document.getElementById('ff61TrackInfo').textContent.includes('قيد المراجعة')")
+   assert [c["body"]["action"] for c in calls]==["submit","status"]
+   assert all(not c["authorized"] for c in calls)
+   assert calls[0]["body"]["application"]["full_name"]=="اسم تجريبي"
+   assert calls[0]["body"]["application"]["privacy_agreement"] is True
+   assert calls[1]["body"]["application_id"]==receipt
+   assert page.locator("#loginOverlay").is_visible()
+   print(f"PASS A05 onboarding Chrome {width}: consent gate, single-word client denial, two-word submission, pending tracking, no login/approval call",flush=True)
+   ctx.close()
+  browser.close()
+
+try:
+ check_step09()
+ check_public_onboarding()
 finally: server.shutdown()
