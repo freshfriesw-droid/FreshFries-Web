@@ -5,6 +5,8 @@ on:
       - index.html
       - scripts/luxe-a05-branch-policy.js
       - scripts/a05-browser-qa.py
+      - qa/ff360-a05-onboarding.test.mjs
+      - supabase/functions/ff61-employees/index.ts
       - .github/workflows/luxe-a05-browser-qa.yml
   workflow_dispatch:
 permissions:
@@ -19,3 +21,12 @@ jobs:
           python-version: '3.12'
       - run: pip install playwright
       - run: python scripts/a05-browser-qa.py
+
+  onboarding-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - run: node --test qa/ff360-a05-onboarding.test.mjs
