@@ -103,11 +103,11 @@ with sync_playwright() as pw:
  if(name==='ff_a10_reporting_center'){
  window.__a06Calls.push({name,args});
  const manager=data.role==='manager',money=manager&&!window.a10Revoked;
- return {from:args.p_from,to:args.p_to,role:data.role,scope:'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:'2026-11-25T01:00:00Z',
+ return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:'2026-11-25T01:00:00Z',
  available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
- filters:{branch:args.p_branch,driver:args.p_driver,staff:args.p_staff,area:args.p_area,item:window.a10SourceDrift==='scope_echo'?'wrong-scope':args.p_item,status:args.p_status},partial_order_filter:!!(args.p_staff||args.p_area||args.p_item||args.p_status),
+ filters:{branch:args.p_branch,driver:args.p_driver,staff:args.p_staff,area:args.p_area,item:window.a10SourceDrift==='scope_echo'?'wrong-scope':args.p_item,status:args.p_status},partial_order_filter:window.a10SourceDrift==='partial_flag'?!(args.p_staff||args.p_area||args.p_item||args.p_status):!!(args.p_staff||args.p_area||args.p_item||args.p_status),
  totals:{orders:window.a10SourceDrift==='totals'?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
  finance_evidence:money?{confirmed_received:1400,fee_collection_confirmed:250,draft_received:2200,confirmed_difference:100,closed_statements:1,fees_need_review:0}:undefined,
  items:[{item_name:'=HYPERLINK("bad")',quantity:window.a10SourceDrift==='items'?3:2,revenue:money?1000:undefined}],
@@ -311,7 +311,7 @@ with sync_playwright() as pw:
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
 
  # A stable access key does not establish that the exported report values are current.
- for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV')]:
+ for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#'+button).click()
@@ -326,13 +326,14 @@ with sync_playwright() as pw:
  page.evaluate("window.a10SourceDrift='open_duration'")
  with page.expect_download(timeout=30000) as timer_csv:page.locator('#ff76CSV').click()
  assert timer_csv.value.suggested_filename.endswith('.csv')
- page.evaluate("window.a10SourceDrift='scope_echo'")
- page.locator('#ff76Run').click()
- page.wait_for_function("()=>document.querySelector('#ff76Status').textContent.includes('لا تطابق الفترة أو النطاق')")
- assert page.locator('#ff76Excel').is_disabled() and page.locator('#ff76Body').inner_text()==''
- page.evaluate("window.a10SourceDrift=''")
- page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
- print('PASS F11 strict report scope echo and recorded versus live timer evidence',flush=True)
+ for source in ('scope_echo','partial_flag','invalid_stamp','missing_stamp','missing_scope'):
+  page.evaluate("source=>window.a10SourceDrift=source",source)
+  page.locator('#ff76Run').click()
+  page.wait_for_function("()=>document.querySelector('#ff76Status').textContent.includes('لا تطابق الفترة أو النطاق')")
+  assert page.locator('#ff76Excel').is_disabled() and page.locator('#ff76Body').inner_text()==''
+  page.evaluate("window.a10SourceDrift=''")
+  page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ print('PASS F11 strict report scope, partial-filter evidence, source timestamp and recorded versus live timer evidence',flush=True)
  page.evaluate("window.a10Revoked=true")
  page.locator('#ff76CSV').click()
  page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''",timeout=20000)

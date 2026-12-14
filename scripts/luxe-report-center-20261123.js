@@ -174,7 +174,10 @@ el('ff76ApprovalBox').hidden=!allowedApproval;
 ['ff76Preview','ff76Download','ff76Share','ff76CSV','ff76Excel'].forEach(id=>el(id).disabled=!selected().length)}
 function exactReportScope(data,requested){
  if(!data||typeof data!=='object'||!data.totals||typeof data.totals!=='object'||Array.isArray(data.totals)||data.from!==requested.p_from||data.to!==requested.p_to||typeof data.role!=='string'||!data.role||typeof data.access_key!=='string'||!data.access_key||!Array.isArray(data.available_sections)||!data.available_sections.length||new Set(data.available_sections).size!==data.available_sections.length||data.available_sections.some(k=>!Object.hasOwn(headings,k))||!data.filters||typeof data.filters!=='object')return false;
+ // Source time and the partial-order marker are part of the report evidence.
+ if(typeof data.scope!=='string'||!data.scope.trim()||typeof data.generated_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.generated_at)||!Number.isFinite(Date.parse(data.generated_at))||Array.isArray(data.filters))return false;
  const normal=x=>typeof x==='string'?(x.trim()||null):x;
+ if(data.partial_order_filter!==['staff','area','item','status'].some(k=>normal(requested['p_'+k])!=null))return false;
  return ['branch','driver','staff','area','item','status'].every(k=>Object.hasOwn(data.filters,k)&&data.filters[k]===normal(requested['p_'+k]));
 }
 async function load(){
