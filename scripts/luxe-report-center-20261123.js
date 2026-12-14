@@ -172,10 +172,22 @@ const allowedApproval=allowed('approval')&&result.role==='manager'&&el('ff76From
  if(result.role==='manager'&&selected().includes('ratings')&&(result.internal_low_ratings||[]).some(x=>x.rating_id)){const box=document.createElement('div');box.className='r-actions';box.dataset.a10Action='quality';const label=document.createElement('label');label.textContent='تصعيد يدوي لتقييم منخفض (لا يصدّر)';const select=document.createElement('select');select.id='ffA10RatingEscalate';for(const r of result.internal_low_ratings.filter(x=>x.rating_id))select.add(new Option('#'+r.order_number+' — '+r.stars+' نجوم · '+r.rater_role,r.rating_id));label.append(select);const btn=document.createElement('button');btn.type='button';btn.textContent='إنشاء متابعة جودة';btn.onclick=async()=>{const note=prompt('اكتب سبب المتابعة التشغيلية دون نقل الملاحظة الخاصة');if(note===null)return;const who=me(),tag=identity;btn.disabled=true;try{const v=await rpc('ff_a10_escalate_rating',{p_rating:select.value,p_note:note});if(who===me()&&tag===identity){el('ff76Status').textContent=v.already_exists?'توجد متابعة سابقة':'تم إنشاء متابعة جودة في مركز الشكاوى';}}catch(e){if(who===me()&&tag===identity)el('ff76Status').textContent=e.message}finally{btn.disabled=false}};box.append(label,btn);el('ff76Body').append(box)}
 el('ff76ApprovalBox').hidden=!allowedApproval;
 ['ff76Preview','ff76Download','ff76Share','ff76CSV','ff76Excel'].forEach(id=>el(id).disabled=!selected().length)}
+// PostgreSQL timestamptz evidence preserves up to six fractional digits.
+function reportTimeMicros(value){
+ if(typeof value!=='string')return null;
+ const m=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+ if(!m)return null;
+ const local=m[1]+'T'+m[2],base=Date.parse(local+'Z');
+ if(!Number.isFinite(base)||new Date(base).toISOString().slice(0,19)!==local)return null;
+ const hours=Number(m[6]||0),minutes=Number(m[7]||0);
+ if(hours>23||minutes>59)return null;
+ const offset=(m[5]==='-'?-1:1)*(hours*60+minutes);
+ return String(base-offset*60000)+':'+(m[3]||'').padEnd(6,'0');
+}
 function exactReportScope(data,requested){
  if(!data||typeof data!=='object'||!data.totals||typeof data.totals!=='object'||Array.isArray(data.totals)||data.from!==requested.p_from||data.to!==requested.p_to||typeof data.role!=='string'||!data.role||typeof data.access_key!=='string'||!data.access_key||!Array.isArray(data.available_sections)||!data.available_sections.length||new Set(data.available_sections).size!==data.available_sections.length||data.available_sections.some(k=>!Object.hasOwn(headings,k))||!data.filters||typeof data.filters!=='object')return false;
  // Source time and the partial-order marker are part of the report evidence.
- if(typeof data.scope!=='string'||!data.scope.trim()||typeof data.generated_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.generated_at)||!Number.isFinite(Date.parse(data.generated_at))||Array.isArray(data.filters))return false;
+ if(typeof data.scope!=='string'||!data.scope.trim()||reportTimeMicros(data.generated_at)===null||Array.isArray(data.filters))return false;
  const normal=x=>typeof x==='string'?(x.trim()||null):x;
  if(data.partial_order_filter!==['staff','area','item','status'].some(k=>normal(requested['p_'+k])!=null))return false;
  return ['branch','driver','staff','area','item','status'].every(k=>Object.hasOwn(data.filters,k)&&data.filters[k]===normal(requested['p_'+k]));
@@ -211,10 +223,10 @@ el('ff76Run').onclick=load;['ff76From','ff76To','ff76Branch','ff76Driver','ffA10
 el('ff76Mode').onchange=()=>{choices();clearPDF();draw()};el('ff76Trend').onchange=()=>{clearPDF();draw()};
 // A mutation response is not proof of a saved report. Confirm the exact approved values in the existing scoped reader.
 function approvalAck(value,notes,name){
- return !!value&&value.approved===true&&typeof value.manager_name==='string'&&!!value.manager_name.trim()&&(!name.trim()||value.manager_name===name.trim())&&value.notes===notes&&typeof value.approved_at==='string'&&Number.isFinite(Date.parse(value.approved_at));
+ return !!value&&value.approved===true&&typeof value.manager_name==='string'&&!!value.manager_name.trim()&&(!name.trim()||value.manager_name===name.trim())&&value.notes===notes&&reportTimeMicros(value.approved_at)!==null;
 }
 function approvalReadback(value,ack){
- return !!value&&value.manager_name===ack.manager_name&&value.manager_notes===ack.notes&&typeof value.approved_at==='string'&&Date.parse(value.approved_at)===Date.parse(ack.approved_at);
+ return !!value&&value.manager_name===ack.manager_name&&value.manager_notes===ack.notes&&reportTimeMicros(ack.approved_at)!==null&&reportTimeMicros(value.approved_at)===reportTimeMicros(ack.approved_at);
 }
 el('ff76SaveApproval').onclick=async()=>{
  const button=el('ff76SaveApproval'),uid=me(),tag=identity,request=reportRequest,revision=pdfRevision;

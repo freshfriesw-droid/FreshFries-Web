@@ -103,7 +103,7 @@ with sync_playwright() as pw:
  if(name==='ff_a10_reporting_center'){
  window.__a06Calls.push({name,args});
  const manager=data.role==='manager',money=manager&&!window.a10Revoked;
- return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:'2026-11-25T01:00:00Z',
+ return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:window.a10SourceDrift==='calendar_stamp'?'2026-02-31T01:00:00Z':window.a10SourceDrift==='rollover_stamp'?'2026-11-25T24:00:00Z':'2026-11-25T01:00:00Z',
  available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
@@ -121,7 +121,7 @@ with sync_playwright() as pw:
  if(name==='ff_report_preset_save'){if(window.a10MutationCase!=='preset_missing')window.a10Presets=[{id:'preset-1',title:args.p_title,sections:args.p_sections,trend:args.p_trend}];return null}
  if(name==='ff_a10_report_grants')return {accounts:[{id:'s1',name:'موظف تجريبي'}],grants:window.a10GrantRows};
  if(name==='ff_a10_report_grant'){window.a10Grant=args;if(window.a10MutationCase==='grant_false')return false;if(window.a10MutationCase!=='grant_missing'){window.a10GrantRows=window.a10GrantRows.filter(g=>g.user_id!==args.p_user||g.section!==args.p_section);if(args.p_allowed!==null)window.a10GrantRows.push({user_id:args.p_user,section:args.p_section,allowed:args.p_allowed})}return true}
- if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:'2026-12-11T00:00:00Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:ack.approved_at};return ack}
+ if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:window.a10MutationCase==='approval_invalid_time'?'2026-02-31T00:00:00Z':'2026-12-11T00:00:00.123456Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:window.a10MutationCase==='approval_time_drift'?'2026-12-11T00:00:00.123457Z':window.a10MutationCase==='approval_invalid_time'?ack.approved_at:'2026-12-11T03:00:00.123456+03:00'};return ack}
  if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {already_exists:false}}
  return prior(name,args);
  };
@@ -219,12 +219,13 @@ with sync_playwright() as pw:
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
  page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
- for mode in ('approval_false','approval_missing',''):
+ for mode in ('approval_false','approval_missing','approval_time_drift','approval_invalid_time',''):
   page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
   page.locator('#ff76ManagerName').fill('QA manager');page.locator('#ff76ManagerNotes').fill('QA notes');page.locator('#ff76SaveApproval').click()
   if mode:
    page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد')")
    assert page.locator('#ff76ApprovalBox').is_hidden()
+   page.evaluate("window.a10Approval=null")
    page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
   else:
    page.wait_for_function("document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
@@ -311,7 +312,7 @@ with sync_playwright() as pw:
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
 
  # A stable access key does not establish that the exported report values are current.
- for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download')]:
+ for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download'),('calendar_stamp','ff76CSV'),('rollover_stamp','ff76Excel')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#'+button).click()
@@ -326,7 +327,7 @@ with sync_playwright() as pw:
  page.evaluate("window.a10SourceDrift='open_duration'")
  with page.expect_download(timeout=30000) as timer_csv:page.locator('#ff76CSV').click()
  assert timer_csv.value.suggested_filename.endswith('.csv')
- for source in ('scope_echo','partial_flag','invalid_stamp','missing_stamp','missing_scope'):
+ for source in ('scope_echo','partial_flag','invalid_stamp','missing_stamp','missing_scope','calendar_stamp','rollover_stamp'):
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#ff76Run').click()
   page.wait_for_function("()=>document.querySelector('#ff76Status').textContent.includes('لا تطابق الفترة أو النطاق')")
