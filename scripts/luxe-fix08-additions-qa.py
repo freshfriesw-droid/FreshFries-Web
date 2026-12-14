@@ -12,7 +12,9 @@ def section(start,end):
     return html[i:html.index(end,i)]
 parser=section('const ff49NormalizeInput=', '// Prevent older create callback')
 cards=section('function additionsFor(order)', 'function drawMetrics()')
+item_lines=section('function itemLines(order)', 'function rejectAllowed(id)')
 staff=section('function drawOrders()', 'function drawCashier()')
+cashier=section('function drawCashier()', 'function ffA05SyncBranchOptions(')
 driver=section('function drawDriver()', 'function drawRoster()')
 review=re.search(r'<script id="ff75-unified-parser-ux">(.*?)</script>',html,re.S).group(1)
 clicks=section("document.addEventListener('click',async ev=>{let b=ev.target.closest('button[data-auto]", 'initialize().catch')
@@ -24,7 +26,7 @@ fixture="""
 var ff28Epoch=1;var user={id:'cs-fixture'},activeAdditionForm='a',additionDraft='',additionReady=true,additionData=[],lastOfferKey='',rejectPermissionReady=false,ff52LateOrderId='b';
 var $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 var amount=x=>String(x),time=x=>String(x),branchName=x=>x,driverName=x=>x,canAction=()=>true;
-var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',ffLuxeOrderStaffMeta=()=>'',ffLuxeDial=()=>'',ff27DriverCall=()=>'',rejectControl=()=>'',itemLines=()=>'',ding=()=>{},notify=()=>{},toast=m=>window.lastToast=m,confirm=()=>true;
+var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',ffLuxeOrderStaffMeta=()=>'',ffLuxeDial=()=>'',ff27DriverCall=()=>'',rejectControl=()=>'',ding=()=>{},notify=()=>{},toast=m=>window.lastToast=m,confirm=()=>true;
 var ff49CatalogAt=0,ff49CatalogActor='',ff49Catalog=[{id:'chicken',name:'تشكن فرايز',price:1500,category:'وجبات',active:true,parser_aliases:['تشكن']},{id:'cheese',name:'جبن شيدر وذرة',price:300,category:'سمبوسة',active:true,parser_aliases:['جبن ذرة']}];
 var data={role:'customer_service',orders:[{id:'a',number:1,driver_id:'driver',status:'sent',phase:'assigned',cashier_stage:'ready',total:2000,delivery_fee:500,branch_id:'cairo'},{id:'b',number:2,driver_id:'driver',status:'sent',phase:'on_way',cashier_stage:'handed_over',total:2500,delivery_fee:500,branch_id:'cairo'}],offers:[]};
 window.calls=[];
@@ -39,10 +41,33 @@ with sync_playwright() as pw:
         ctx=browser.new_context(viewport={'width':width,'height':850},service_workers='block')
         ctx.route('**/*',lambda route:route.abort())
         page=ctx.new_page()
-        page.set_content('<div id="staffOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
-        for code in (fixture,parser,cards,staff,driver,review,clicks,operational_ack,late_save,photo):
+        page.set_content('<div id="staffOrders"></div><div id="cashierOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
+        for code in (fixture,parser,item_lines,cards,staff,cashier,driver,review,clicks,operational_ack,late_save,photo):
             page.add_script_tag(content=code)
-        page.evaluate('drawOrders()')
+        # Issue #61 / FIX-08: exercise the actual item renderer, not an empty stub.
+        # Distinguish current note, legacy fallback, no note, and order-level note.
+        page.evaluate("""data.orders[0].items=[
+          {qty:2,name:'synthetic item A',price:500,item_notes:'current note <b>literal</b>',notes:'unused legacy note'},
+          {qty:1,name:'synthetic item B',price:300,notes:'legacy note only'},
+          {qty:1,name:'synthetic item C',price:100}];
+          data.orders[0].notes='separate order note'""")
+        for role, renderer, panel in (
+          ('manager','drawOrders','#staffOrders'),
+          ('customer_service','drawOrders','#staffOrders'),
+          ('supervisor','drawOrders','#staffOrders'),
+          ('cashier','drawCashier','#cashierOrders'),
+          ('driver','drawDriver','#driverTasks')):
+            page.evaluate("([role,renderer])=>{data.role=role;window[renderer]()}",[role,renderer])
+            box=page.locator(panel)
+            note=box.locator('.note').filter(has_text='synthetic item A').first
+            text=note.inner_text()
+            assert 'current note <b>literal</b>' in text and 'legacy note only' in text,(role,text)
+            assert 'unused legacy note' not in text and 'separate order note' not in text,(role,text)
+            assert text.count('ملاحظة:')==2 and 'synthetic item C' in text,(role,text)
+            assert '2 × synthetic item A' in text and '1000 ريال' in text,(role,text)
+            assert note.locator('b').count()==0 and 'separate order note' in box.inner_text(),role
+        assert page.evaluate('calls.length')==0
+        page.evaluate("data.role='customer_service';delete data.orders[0].items;delete data.orders[0].notes;drawOrders()")
         page.add_script_tag(content=menu)
         regular=page.locator('#additionItemsInput')
         save=page.locator('[data-save-addition]')
@@ -188,5 +213,5 @@ with sync_playwright() as pw:
         assert page.locator('[data-progress="a"][data-phase="on_way"]').count()==0
         assert page.locator('[data-progress="b"][data-phase="delivered"]').count()==0
         ctx.close()
-        print(f'PASS FIX-08 {width}px: actual parser/menu preview, draft sync, regular/late RPC payloads, notes escaping, invoice totals and delivery guards',flush=True)
+        print(f'PASS FIX-08 {width}px: actual parser/menu preview, draft sync, regular/late RPC payloads, original item notes on five role fixtures, notes escaping, invoice totals and delivery guards',flush=True)
     browser.close()
