@@ -8,7 +8,7 @@ def sql(q):return run("docker","exec","-i",PG,"psql","-U","postgres","-d","postg
 src=(ROOT/"supabase/ff360-f9-f11-daily-review-worklist.sql").read_text()
 definition=re.search(r"CREATE FUNCTION ff_private\.ff360_hr_day_worklist\([\s\S]*?\$function\$\s*;",src).group()
 try:
-    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-worklist-qa-only","postgres:16.11")
+    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-worklist-qa-only","mirror.gcr.io/library/postgres:16.11")
     for _ in range(60):
         try:run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres");break
         except subprocess.CalledProcessError:time.sleep(1)

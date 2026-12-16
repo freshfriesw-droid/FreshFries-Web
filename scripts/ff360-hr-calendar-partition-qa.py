@@ -11,7 +11,7 @@ definition=re.search(r"CREATE OR REPLACE FUNCTION ff_private\.ff360_hr_month_rev
 old=(ROOT/"supabase/ff360-f9-f11-monthly-evidence-rollup.sql").read_text()
 totals=re.search(r"CREATE FUNCTION ff_private\.ff360_hr_month_review_totals\([\s\S]*?\$fn\$\s*;",old).group()
 try:
-    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-calendar-qa-only","postgres:16.11")
+    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-calendar-qa-only","mirror.gcr.io/library/postgres:16.11")
     for _ in range(60):
         try:run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres");break
         except subprocess.CalledProcessError:time.sleep(1)
