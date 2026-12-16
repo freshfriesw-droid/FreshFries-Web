@@ -29,7 +29,19 @@ if (!window.supabase?.createClient) {
     auth: { storageKey: cfg.storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
   const auth = client.auth;
-  const busy = on => { for (const b of document.querySelectorAll('button')) b.disabled = on; };
+  // Busy state is counted per generation: a stale step that finishes while newer work runs
+  // cannot enable the controls, and a stale step that hangs does not block the new identity.
+  const inflight = new Map();
+  const refreshBusy = () => { const on = (inflight.get(gen) || 0) > 0; for (const b of document.querySelectorAll('button')) b.disabled = on; };
+  // Errors that end the attempt shown on the page, whatever the listeners report later:
+  // the QR, manual key and code are cleared at once and every in-flight result is dropped.
+  const ENDS_ATTEMPT = new Set(['USER_CHANGED', 'AUTH_REQUIRED', 'INVALID_SESSION', 'SESSION_CHANGED_AFTER_VERIFY']);
+  function endAttempt() {
+    gen += 1;
+    clearSecret();
+    show('start', false); show('enrolled', false);
+    refreshBusy();
+  }
 
   // Synchronous: called from event handlers before any await.
   function identityChanged(next) {
@@ -37,6 +49,7 @@ if (!window.supabase?.createClient) {
     gen += 1;
     clearSecret();
     show('start', false); show('enrolled', false);
+    refreshBusy();
     bound = next;
     $('status').textContent = next ? 'جارٍ التحقق من الجلسة…' : message({ code: 'AUTH_REQUIRED' });
     setTimeout(render, 0);   // never call auth from inside an auth callback
@@ -53,15 +66,23 @@ if (!window.supabase?.createClient) {
   // Runs an async step for the current generation; returns undefined if it became stale.
   async function step(fn) {
     const mine = gen;
-    busy(true);
+    inflight.set(mine, (inflight.get(mine) || 0) + 1);
+    refreshBusy();
     try {
       const out = await fn();
       return mine === gen ? { ok: true, out } : undefined;
     } catch (e) {
       if (mine !== gen) return undefined;
-      if (e?.code === 'USER_CHANGED' || e?.code === 'AUTH_REQUIRED') { identityChanged(storedIdentity()); if (mine === gen) { clearSecret(); } }
+      if (ENDS_ATTEMPT.has(e?.code)) {
+        endAttempt();                      // synchronous, before any listener delivery
+        identityChanged(storedIdentity());
+      }
       return { ok: false, e };
-    } finally { busy(false); }
+    } finally {
+      const left = (inflight.get(mine) || 1) - 1;
+      if (left) inflight.set(mine, left); else inflight.delete(mine);
+      refreshBusy();
+    }
   }
 
   async function render() {

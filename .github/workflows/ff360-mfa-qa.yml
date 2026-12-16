@@ -30,6 +30,8 @@ jobs:
           node-version: '22'
       - name: Enrollment logic (fake auth client, no network)
         run: node --test qa/ff360-mfa.test.mjs
+      - name: Page lifecycle (DOM double, no events delivered, no network)
+        run: node --test qa/ff360-mfa-page.test.mjs
       - name: Page policy (strict CSP, pinned library with SRI, no enforcement code)
         run: |
           set -euo pipefail

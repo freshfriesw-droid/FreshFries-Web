@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import * as mfa from '../scripts/ff360-mfa.mjs';
 const { loadState, startEnrollment, confirmEnrollment, normalizeCode, message, sessionIdentity, sameIdentity } = mfa;
 
-const tok = (sid) => 'h.' + Buffer.from(JSON.stringify({ session_id: sid })).toString('base64url') + '.s';
+// Supabase access tokens always carry `sub`; the fixtures do too (missing sub is refused).
+const tok = (sid, sub = 'u1') => 'h.' + Buffer.from(JSON.stringify({ sub, session_id: sid })).toString('base64url') + '.s';
 const U1 = { userId: 'u1', sessionId: 's1' };
 
 function fakeAuth({ signedIn = true, factors = [], fail = {}, serverUser = 'u1' } = {}) {
@@ -102,10 +103,10 @@ test('identity change: stale expect is refused before any call; sign-out during 
   b.st.hooks.afterEnroll = () => { b.st.session = null; };
   await assert.rejects(startEnrollment(b.auth, { expect: U1 }), { code: 'AUTH_REQUIRED' });
   const c = fakeAuth();
-  c.st.hooks.afterEnroll = () => { c.st.session = { user: { id: 'u2' }, access_token: tok('s5') }; };
+  c.st.hooks.afterEnroll = () => { c.st.session = { user: { id: 'u2' }, access_token: tok('s5', 'u2') }; };
   await assert.rejects(startEnrollment(c.auth, { expect: U1 }), { code: 'USER_CHANGED' });
   const d = fakeAuth({ factors: [{ id: 'u', factor_type: 'totp', status: 'unverified' }] });
-  d.st.session = { user: { id: 'u2' }, access_token: tok('s5') };
+  d.st.session = { user: { id: 'u2' }, access_token: tok('s5', 'u2') };
   await assert.rejects(confirmEnrollment(d.auth, 'u', '123456', U1), { code: 'USER_CHANGED' });
   assert.deepEqual(d.st.verifyCodes, []); assert.deepEqual(d.st.unenrolled, []);
 });
@@ -135,7 +136,8 @@ const rawTok = claims => 'h.' + Buffer.from(JSON.stringify(claims)).toString('ba
 test('malformed or incomplete session tokens are refused, never an empty identity', async () => {
   const user = { id: 'u1' };
   for (const access_token of ['garbage', 'a.b.c', rawTok({}), rawTok({ session_id: '' }), rawTok({ session_id: 7 }),
-    rawTok({ session_id: 'bad id!' }), rawTok({ session_id: 's1', sub: 'u2' }), undefined]) {
+    rawTok({ session_id: 'bad id!' }), rawTok({ session_id: 's1', sub: 'u2' }),
+    rawTok({ session_id: 's1' }), rawTok({ session_id: 's1', sub: null }), rawTok({ session_id: 's1', sub: '' }), undefined]) {
     assert.throws(() => sessionIdentity({ user, access_token }), { code: 'INVALID_SESSION' }, String(access_token));
   }
   assert.deepEqual(sessionIdentity({ user, access_token: rawTok({ session_id: 's1', sub: 'u1' }) }), U1);
@@ -177,7 +179,7 @@ test('verify under one session that ends in another session is not shown as succ
   // Another user after verify: USER_CHANGED.
   const b = fakeAuth(); const e2 = await startEnrollment(b.auth, { expect: U1 });
   const v2 = b.auth.mfa.challengeAndVerify;
-  b.auth.mfa.challengeAndVerify = async a => { const r = await v2(a); b.st.session = { user: { id: 'u2' }, access_token: tok('s1') }; return r; };
+  b.auth.mfa.challengeAndVerify = async a => { const r = await v2(a); b.st.session = { user: { id: 'u2' }, access_token: tok('s1', 'u2') }; return r; };
   await assert.rejects(confirmEnrollment(b.auth, e2.factorId, '123456', U1), { code: 'USER_CHANGED' });
   // A session change while confirm re-reads the state: refused before verify is called.
   const c = fakeAuth(); const e3 = await startEnrollment(c.auth, { expect: U1 });

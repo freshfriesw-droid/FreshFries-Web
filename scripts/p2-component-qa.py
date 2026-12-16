@@ -114,7 +114,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  del current_assets[worker_qa_asset]
  # S1 #352: the standalone MFA enrollment page's two modules are preparation only. Pin both exact
  # Git blobs; they are absent from the baseline, loaded by no runtime root and not published.
- for mfa_asset,mfa_blob in (('scripts/ff360-mfa.mjs','95afb373e75204ada518ecbafe8b4c0ea527c728'),('scripts/ff360-mfa-page.mjs','264281bb0e139d341ea35507b7804c9c6baac29d')):
+ for mfa_asset,mfa_blob in (('scripts/ff360-mfa.mjs','cd1d7b3fbf2e3315b50f8f832c855a2fdd92715c'),('scripts/ff360-mfa-page.mjs','7518e2c5b4a9d8fdfc84d21a4886450f24c430b6')):
   mfa_bytes=(root/mfa_asset).read_bytes()
   assert hashlib.sha1(b'blob '+str(len(mfa_bytes)).encode()+b'\x00'+mfa_bytes).hexdigest()==mfa_blob
   assert mfa_asset not in app_assets(base)

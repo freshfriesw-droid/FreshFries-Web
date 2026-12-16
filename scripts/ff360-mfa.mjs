@@ -19,7 +19,8 @@ export function normalizeCode(input) {
 // Identity of the current browser session: user id plus the session id claim of the access
 // token (stable across token refresh and the aal2 upgrade, different after sign-out/sign-in
 // or account switch). No user -> null (signed out). A user whose token is malformed, has no
-// usable session_id, or names another subject -> INVALID_SESSION: never an empty identity.
+// usable session_id, or has no subject or names another one -> INVALID_SESSION: never an
+// empty identity. Supabase access tokens always carry `sub`, so a missing one fails closed.
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 export function sessionIdentity(session) {
   const userId = session?.user?.id;
@@ -34,7 +35,7 @@ export function sessionIdentity(session) {
   } catch { throw fail('INVALID_SESSION'); }
   const sessionId = claims?.session_id;
   if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) throw fail('INVALID_SESSION');
-  if (claims.sub !== undefined && claims.sub !== String(userId)) throw fail('INVALID_SESSION');
+  if (typeof claims.sub !== 'string' || claims.sub !== String(userId)) throw fail('INVALID_SESSION');
   return { userId: String(userId), sessionId };
 }
 // For listeners: an invalid session counts as "no usable identity".

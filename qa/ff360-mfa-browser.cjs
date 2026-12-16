@@ -59,7 +59,7 @@ async function run({ tamper = false, scenario } = {}) {
         if (!f) return missing();
         if (JSON.parse(req.postData()).code !== '246810') return json(422, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered', error_code: 'mfa_verification_failed' });
         f.status = 'verified';
-        return json(200, { ...session(sub, claims(req.headers().authorization.slice(7)).session_id, 'aal2') });
+        return json(200, { ...session(sub, gates.verifySid || claims(req.headers().authorization.slice(7)).session_id, 'aal2') });
       }
       if ((m = url.pathname.match(/^\/auth\/v1\/factors\/([^/]+)$/)) && req.method() === 'DELETE') {
         const i = factors.findIndex(f => f.id === m[1]);
@@ -70,8 +70,18 @@ async function run({ tamper = false, scenario } = {}) {
     }
     return route.abort();
   });
-  const open = async () => {
+  const open = async ({ noEvents = false } = {}) => {
     const page = await context.newPage();
+    // Test harness only: drop auth events and storage/visibility listeners, so the page must
+    // react to errors by itself and not because an event happened to arrive.
+    if (noEvents) await page.addInitScript(() => {
+      let lib;
+      Object.defineProperty(window, 'supabase', { configurable: true, set(v) { lib = v; }, get() {
+        return lib && { ...lib, createClient: (...a) => { const c = lib.createClient(...a); c.auth.onAuthStateChange = () => ({ data: { subscription: { unsubscribe() {} } } }); return c; } };
+      } });
+      const add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, ...rest) { if (['storage', 'pageshow', 'visibilitychange'].includes(type)) return; return add.call(this, type, ...rest); };
+    });
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', msg => { if (/Content Security Policy|Refused to/i.test(msg.text())) csp.push(msg.text()); });
     await page.goto(SITE + '/account/mfa.html');
@@ -188,6 +198,23 @@ async function run({ tamper = false, scenario } = {}) {
     await a.waitForTimeout(1500);
     const mutations = await a.evaluate(() => window.__m);
     assert.ok(mutations <= 2, 'signed-out page is stable, not re-rendering in a loop (mutations=' + mutations + ')');
+  } else if (scenario === 'session-change-after-verify-no-events') {
+    // Verify answers with another session of the same user; no auth or storage event reaches
+    // the page. The error must clear the QR, key and code at once, and success is never shown.
+    const a = await open({ noEvents: true });
+    await toQr(a);
+    await a.evaluate(() => { const el = document.getElementById('status'); window.__seen = []; new MutationObserver(() => window.__seen.push({ t: el.textContent, secret: document.getElementById('secret').textContent, qr: document.getElementById('qr').hasAttribute('src'), verifyHidden: document.getElementById('verify').hidden })).observe(el, { childList: true, characterData: true, subtree: true }); });
+    gates.verifySid = 's2';
+    await a.fill('#code', '246810'); await a.click('#confirm');
+    // The error may be replaced quickly by a re-render of the actual state: read the record.
+    await waitUntil(a, () => window.__seen.some(x => /تغيّرت الجلسة أثناء التحقق/.test(x.t)));
+    await a.waitForTimeout(300);
+    const seen = await a.evaluate(() => window.__seen);
+    const shown = seen.find(x => /تغيّرت الجلسة أثناء التحقق/.test(x.t));
+    assert.ok(shown.secret === '' && !shown.qr && shown.verifyHidden, 'cleared before the error was shown: ' + JSON.stringify(shown));
+    await secretGone(a);
+    assert.ok(!seen.some(x => /✅/.test(x.t)), 'success never written');
+    assert.ok(!(await a.content()).includes(SECRET.u1), 'secret no longer in the page');
   } else if (scenario === 'logout-after-verify') {
     // Verify succeeds; the sign-out lands while the page re-reads its state afterwards.
     const a = await open(), b = await open();
@@ -219,12 +246,12 @@ async function run({ tamper = false, scenario } = {}) {
 }
 
 (async () => {
-  for (const scenario of (process.env.FF360_MFA_ONLY ? [process.env.FF360_MFA_ONLY] : ['happy', 'switch-account', 'logout-during-start', 'logout-during-confirm', 'overlapping-tabs', 'signed-out-no-loop', 'logout-after-verify'])) {
+  for (const scenario of (process.env.FF360_MFA_ONLY ? [process.env.FF360_MFA_ONLY] : ['happy', 'switch-account', 'logout-during-start', 'logout-during-confirm', 'overlapping-tabs', 'signed-out-no-loop', 'logout-after-verify', 'session-change-after-verify-no-events'])) {
     const r = await run({ scenario });
     console.log('ok   ' + scenario);
     if (scenario === 'happy') assert.ok(r.calls.includes('POST /auth/v1/factors') && r.calls.some(c => /verify$/.test(c)));
   }
   const tampered = await run({ tamper: true });
   assert.ok(!tampered.calls.some(c => c.startsWith('POST')), 'a tampered library is blocked by SRI before any auth call');
-  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, aal2 upgrade, wrong code refused, secret cleared; identity-bound lifecycle (account switch, sign-out during start/confirm/after verify, overlapping tabs with cross-device verify, stable signed-out page); never deletes a factor; no CSP violations; tampered library blocked');
+  console.log('PASS MFA enrollment page in Chromium: SRI-pinned library, aal2 upgrade, wrong code refused, secret cleared; identity-bound lifecycle (account switch, sign-out during start/confirm/after verify, session change after verify with no events, overlapping tabs with cross-device verify, stable signed-out page); never deletes a factor; no CSP violations; tampered library blocked');
 })().catch(e => { console.error(e); process.exit(1); });
