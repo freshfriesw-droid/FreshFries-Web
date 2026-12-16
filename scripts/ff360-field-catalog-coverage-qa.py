@@ -10,7 +10,7 @@ src=(ROOT/"supabase/ff360-f12-field-catalog-coverage.sql").read_text()
 defs=re.findall(r"CREATE OR REPLACE FUNCTION public\.ff47_test_run_(?:detail|set_state)\([\s\S]*?\$function\$\s*;",src)
 assert len(defs)==2,len(defs)
 try:
-    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-coverage-qa-only","postgres:16.11")
+    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-coverage-qa-only","mirror.gcr.io/library/postgres:16.11")
     for _ in range(60):
         try:run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres");break
         except subprocess.CalledProcessError:time.sleep(1)

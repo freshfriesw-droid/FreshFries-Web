@@ -45,7 +45,7 @@ def blocked(lock,call):
         for p in (worker,holder):
             if p and p.poll() is None:p.kill();p.wait()
 try:
-    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-ff47-qa-only","postgres:16.11")
+    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-ff47-qa-only","mirror.gcr.io/library/postgres:16.11")
     for _ in range(60):
         try:run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres");break
         except subprocess.CalledProcessError:time.sleep(1)

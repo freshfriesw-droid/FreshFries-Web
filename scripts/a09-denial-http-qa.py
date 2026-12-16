@@ -98,7 +98,7 @@ endpoints = [
 ]
 try:
     run("docker","network","create",NETWORK)
-    run("docker","run","-d","--name",PG,"--network",NETWORK,"-e","POSTGRES_PASSWORD=test-only-a09","postgres:16.11")
+    run("docker","run","-d","--name",PG,"--network",NETWORK,"-e","POSTGRES_PASSWORD=test-only-a09","mirror.gcr.io/library/postgres:16.11")
     wait_for(lambda: run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres"),"PostgreSQL")
     sql(fixture + migration + """
 DO $$DECLARE f record; BEGIN
@@ -106,7 +106,7 @@ DO $$DECLARE f record; BEGIN
  LOOP EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon',f.fn); EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',f.fn); END LOOP;
 END $$;
 """)
-    run("docker","run","-d","--name",REST,"--network",NETWORK,"-p","127.0.0.1:18090:3000","-e","PGRST_DB_URI=postgres://authenticator:test-only-a09@a09-pg:5432/postgres","-e","PGRST_DB_SCHEMAS=public","-e","PGRST_DB_ANON_ROLE=anon","-e","PGRST_JWT_SECRET="+SECRET,"postgrest/postgrest:v12.2.12")
+    run("docker","run","-d","--name",REST,"--network",NETWORK,"-p","127.0.0.1:18090:3000","-e","PGRST_DB_URI=postgres://authenticator:test-only-a09@a09-pg:5432/postgres","-e","PGRST_DB_SCHEMAS=public","-e","PGRST_DB_ANON_ROLE=anon","-e","PGRST_JWT_SECRET="+SECRET,"mirror.gcr.io/postgrest/postgrest:v12.2.12")
     wait_for(lambda: urllib.request.urlopen(URL+"/",timeout=2).status==200,"PostgREST")
     for name,args,action,target in endpoints:
         before=int(sql("SELECT count(*) FROM ff82_content_audit;"))
