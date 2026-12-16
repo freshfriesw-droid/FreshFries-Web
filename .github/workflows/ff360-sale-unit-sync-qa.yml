@@ -81,7 +81,7 @@ jobs:
     timeout-minutes: 8
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_PASSWORD: ephemeral-ci-only
           POSTGRES_DB: ff360_qa

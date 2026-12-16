@@ -45,7 +45,7 @@ def check(fn,branch,expected,claim=None):
     sql(q)
     checks+=1
 try:
-    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-gate-qa-only","postgres:16.11")
+    run("docker","run","-d","--name",PG,"-e","POSTGRES_PASSWORD=local-gate-qa-only","mirror.gcr.io/library/postgres:16.11")
     for i in range(60):
         try:
             run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres")
