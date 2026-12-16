@@ -108,7 +108,13 @@ try:
                     picker.wait_for(state='visible')
                     picker_frame=page.frame_locator('#ff360PickerDialog iframe')
                     picker_frame.locator('#choose').click()
-                    picker.wait_for(state='hidden')
+                    try:
+                        picker.wait_for(state='hidden')
+                    except Exception:
+                        # Diagnostic only (intermittent timeout, Web #371): show which parent path kept the dialog open.
+                        print('A04 picker still open; dialog text:',repr(picker.inner_text(timeout=2000)),flush=True)
+                        print('A04 picker calls:',page.evaluate("JSON.stringify((window.__a04Calls||[]).map(c=>c.name))"),flush=True)
+                        raise
                     assert 'بصل مكرمل' in page.locator('#ff360BurgerSummary').inner_text()
                     assert page.locator('[data-burger-item="qa-item"]').input_value()=="2"
                     assert not page.evaluate("window.__a04Calls.some(c=>c.name==='ff_burger_send')")
