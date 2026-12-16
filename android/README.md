@@ -50,6 +50,10 @@ The page sends JSON strings with `FF360NativePrinter.postMessage(...)` and liste
 
 Requirements: JDK 17+, Android SDK platform 35 and build-tools 35.0.0, Gradle 8.14.3. CI: `.github/workflows/ff360-android-shell-qa.yml`.
 
+**Dependencies:**
+- Dependencies are resolved from Google's Maven, then Google's official Maven Central mirror, which avoids Maven Central's HTTP 429 on shared runners, then Maven Central.
+- **Every artifact is pinned by sha256 in `gradle/verification-metadata.xml`**, so a different file from any host fails the build. After a deliberate dependency change, regenerate the file with `gradle --write-verification-metadata sha256 testDebugUnitTest assembleDebug lintDebug` and review its diff.
+
 ```sh
 node android/tools/golden-job.mjs              # golden jobs from the real JavaScript encoder
 cd android && gradle testDebugUnitTest assembleDebug lintDebug
