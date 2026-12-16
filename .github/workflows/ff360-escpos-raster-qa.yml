@@ -1,4 +1,4 @@
-name: FF360 ESC/POS raster encoder QA
+name: FF360 ESC/POS raster encoder and receipt renderer QA
 on:
   pull_request:
     paths:
@@ -33,3 +33,27 @@ jobs:
         run: node --test pos/print/escpos-raster.test.mjs
       - name: Negative controls (every mutant must fail the tests)
         run: node pos/print/escpos-raster.mutants.mjs
+      - name: Receipt renderer unit tests (synthetic receipt, no device, no network)
+        run: node --test pos/print/receipt-render.test.mjs
+      - name: Receipt renderer negative controls (every mutant must fail the tests)
+        run: node pos/print/receipt-render.mutants.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Playwright for Python (same pin as the A04 browser suite)
+        run: python -m pip install playwright==1.51.0
+      - name: Arabic receipt rendered in Chrome, encoded and decoded exactly (served from this checkout only)
+        run: python pos/print/receipt-render-browser-qa.py
+      - name: Keep the rendered receipts as evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: receipt-render-evidence
+          path: receipt-render-evidence/
+          if-no-files-found: warn
