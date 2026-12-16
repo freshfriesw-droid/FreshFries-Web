@@ -15,9 +15,14 @@ const mutants = {
   'no initialise': ['out[o++] = ESC; out[o++] = 0x40;', 'out[o++] = ESC; out[o++] = 0x41;'],
   'fixed band rows': ['const rows = Math.min(bandHeight, height - top);', 'const rows = bandHeight;'],
   'dither error sign': ['const err = level[p] - (black ? 0 : 255);', 'const err = (black ? 0 : 255) - level[p];'],
-  'width limit widened': ['width > dots) fail', 'width > dots + 8) fail'],
+  'width limit widened': ["width > dots) fail('bitmap width", "width > dots + 8) fail('bitmap width"],
   'cut on by default': ['const cut = options.cut ?? false;', 'const cut = options.cut ?? true;'],
   'feed ignored': ['out[o++] = feedLines;', 'out[o++] = 4;'],
+  'decoder row width open': ["if (!ROW_BYTES.has(rowBytes)) fail", "if (!rowBytes) fail"],
+  'decoder zero band': ['if (bandRows < 1 || bandRows > MAX_BAND)', 'if (bandRows > MAX_BAND)'],
+  'decoder height unchecked': ["if (height + bandRows > MAX_HEIGHT) fail('height above ' + MAX_HEIGHT);", ''],
+  'non-binary bits accepted': ["if (v > 1) fail('bits must be 0 or 1');", ''],
+  'build width unchecked': ["if (!Number.isSafeInteger(width) || width < 1 || width > dots) fail('image width", "if (false) fail('image width"],
 };
 const dir = await mkdtemp(join(tmpdir(), 'ff360-escpos-mutants-'));
 let survived = 0;

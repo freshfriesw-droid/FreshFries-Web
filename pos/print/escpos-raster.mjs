@@ -10,6 +10,7 @@ const GS = 0x1d;
 const MAX_HEIGHT = 20000; // about 2.5 m of paper: anything taller is a rendering bug, not a receipt
 const MIN_BAND = 8;
 const MAX_BAND = 255;
+const ROW_BYTES = new Set(Object.values(PAPER_DOTS).map(d => d / 8)); // 48 or 72
 
 function fail(message) {
   throw new RangeError('escpos-raster: ' + message);
@@ -69,8 +70,9 @@ export function toMonochrome(image, options = {}) {
 }
 
 /**
- * Encode a 1-bit bitmap as a complete ESC/POS print job:
- * ESC @, then GS v 0 raster bands (MSB = leftmost dot), then ESC d feed, then an optional GS V cut.
+ * Encode a 1-bit bitmap as a complete ESC/POS print job. `bits` must hold only 0 (paper) or
+ * 1 (ink), one byte per dot, row by row, as toMonochrome returns it; any other value is rejected.
+ * Job layout: ESC @, then GS v 0 raster bands (MSB = leftmost dot), then ESC d feed, then an optional GS V cut.
  * options.paper: 80 (default) or 58. The bitmap is centred if narrower than the printable width.
  * options.bandHeight: rows per GS v 0 command, 8..255 (default 128; small bands suit small printer buffers).
  * options.feedLines: 0..255 lines fed after the image (default 4). options.cut: false (default) or true.
@@ -106,7 +108,9 @@ export function encodeRasterJob(bitmap, options = {}) {
     for (let y = top; y < top + rows; y++) {
       const src = y * width;
       for (let x = 0; x < width; x++) {
-        if (bits[src + x]) {
+        const v = bits[src + x];
+        if (v > 1) fail('bits must be 0 or 1');
+        if (v) {
           const dot = offset + x;
           out[o + (dot >> 3)] |= 0x80 >> (dot & 7);
         }
@@ -121,12 +125,20 @@ export function encodeRasterJob(bitmap, options = {}) {
 }
 
 /** Convenience: RGBA image -> ESC/POS job bytes. Options of both steps are accepted. */
+// The image width is checked against the paper before any per-pixel buffer is allocated.
 export function buildReceiptJob(image, options = {}) {
+  const paper = options.paper ?? 80;
+  const dots = PAPER_DOTS[paper];
+  if (!dots) fail('paper must be 80 or 58');
+  const width = image?.width;
+  if (!Number.isSafeInteger(width) || width < 1 || width > dots) fail('image width must be 1..' + dots + ' dots for ' + paper + ' mm paper');
   return encodeRasterJob(toMonochrome(image, options), options);
 }
 
 /**
  * Strict decoder for exactly what encodeRasterJob emits (tests and golden comparisons).
+ * Rejects, before allocating anything for a band: a row width other than 48 or 72 bytes
+ * (58 or 80 mm), a band of 0 or more than 255 rows, and a total height above MAX_HEIGHT.
  * Returns { dots, height, bits, bands, feedLines, cut }.
  */
 export function decodeRasterJob(bytes) {
@@ -143,6 +155,9 @@ export function decodeRasterJob(bytes) {
     if (bytes[o + 2] !== 0x30 || bytes[o + 3] !== 0) fail('only GS v 0 with m = 0 is expected');
     const rowBytes = bytes[o + 4] | (bytes[o + 5] << 8);
     const bandRows = bytes[o + 6] | (bytes[o + 7] << 8);
+    if (!ROW_BYTES.has(rowBytes)) fail('row width must be 48 or 72 bytes');
+    if (bandRows < 1 || bandRows > MAX_BAND) fail('band rows must be 1..' + MAX_BAND);
+    if (height + bandRows > MAX_HEIGHT) fail('height above ' + MAX_HEIGHT);
     if (dots && rowBytes * 8 !== dots) fail('band width changed');
     dots = rowBytes * 8;
     o += 8;

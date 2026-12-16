@@ -121,6 +121,44 @@ test('decoder rejects anything the encoder would not emit', () => {
   assert.throws(() => decodeRasterJob(Uint8Array.of(0x1b, 0x40, 0x1b, 0x64, 0)), /no raster/);
 });
 
+// Hand-built raster jobs: ESC @, the given bands (header + zero rows), ESC d 0.
+function rawJob(bands) {
+  const parts = [0x1b, 0x40];
+  for (const [rowBytes, rows] of bands) {
+    parts.push(0x1d, 0x76, 0x30, 0, rowBytes & 0xff, rowBytes >> 8, rows & 0xff, rows >> 8);
+    for (let i = 0; i < rowBytes * rows; i++) parts.push(0);
+  }
+  parts.push(0x1b, 0x64, 0);
+  return Uint8Array.from(parts);
+}
+
+test('decoder rejects band sizes and heights the encoder never emits', () => {
+  assert.equal(decodeRasterJob(rawJob([[48, 1]])).height, 1, 'control: a valid one-row 58 mm job decodes');
+  assert.equal(decodeRasterJob(rawJob([[72, 255], [72, 1]])).height, 256, 'control: a full band then one row');
+  assert.throws(() => decodeRasterJob(rawJob([[0, 1]])), /row width/, 'zero-width row');
+  assert.throws(() => decodeRasterJob(rawJob([[1, 1]])), /row width/, '8-dot width');
+  assert.throws(() => decodeRasterJob(rawJob([[49, 1]])), /row width/, 'width between papers');
+  assert.throws(() => decodeRasterJob(rawJob([[48, 0], [48, 1]])), /band rows/, 'zero-height band before a valid one');
+  assert.throws(() => decodeRasterJob(rawJob([[48, 256]])), /band rows/, 'band above 255 rows');
+  // Height check before allocation: headers claim 79 x 255 + 255 rows but the bytes are absent.
+  const headers = [0x1b, 0x40];
+  for (let i = 0; i < 79; i++) headers.push(0x1d, 0x76, 0x30, 0, 48, 0, 255, 0, ...new Uint8Array(48 * 255));
+  headers.push(0x1d, 0x76, 0x30, 0, 48, 0, 255, 0);
+  assert.throws(() => decodeRasterJob(Uint8Array.from(headers)), /height above 20000/);
+});
+
+test('encoder accepts only 0/1 bits; buildReceiptJob checks width before allocating', () => {
+  const bits = new Uint8Array(8); bits[3] = 2;
+  assert.throws(() => encodeRasterJob({ width: 8, height: 1, bits }), /0 or 1/);
+  assert.throws(() => encodeRasterJob({ width: 577, height: 1, bits: new Uint8Array(577) }), /bitmap width must be 1\.\.576/);
+  assert.throws(() => encodeRasterJob({ width: 385, height: 1, bits: new Uint8Array(385) }, { paper: 58 }), /bitmap width must be 1\.\.384/);
+  const huge = { width: 1e6, height: 1, get data() { throw new Error('data must not be read'); } };
+  assert.throws(() => buildReceiptJob(huge), /image width must be 1\.\.576/);
+  assert.throws(() => buildReceiptJob({ width: 385, height: 1, data: new Uint8Array(385 * 4) }, { paper: 58 }), /1\.\.384/);
+  assert.throws(() => buildReceiptJob(image(8, 1), { paper: 57 }), /paper/);
+  assert.equal(buildReceiptJob(image(384, 1), { paper: 58 }).length, 61, 'control: full 58 mm width');
+});
+
 test('Floyd–Steinberg is deterministic and keeps mid-gray near half ink', () => {
   const img = image(384, 64, () => gray(128));
   const a = toMonochrome(img, { dither: 'floyd-steinberg' });
