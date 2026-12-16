@@ -1,4 +1,4 @@
-"""Read-only exact-commit Worker preview verification; no provider credentials."""
+"""Read-only exact-commit Worker preview and production verification; no provider credentials."""
 import base64
 import json
 import re
@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -15,6 +16,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 REPO = 'freshfriesw-droid/FreshFries-Web'
 BOT = 'cloudflare-workers-and-pages[bot]'
+# Existing GM-approved development endpoint; never selected from PR comments.
+PRODUCTION = 'https://freshfries-web.reydan1133.workers.dev'
 HOST = re.compile(r'[a-z0-9][a-z0-9-]{0,62}-freshfries-web\.reydan1133\.workers\.dev')
 MARKER = re.compile(r'^\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)$', re.M)
 BEACON = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]+" integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'\{[^<>\r\n]*\}\' crossorigin="anonymous"></script>\n(?=</body>\s*</html>\s*\Z)')
@@ -80,23 +83,53 @@ def matches(path, expected, actual):
     return count == 1 and clean == expected
 
 
-def verify(base, paths, local, fetch):
+def verify(base, paths, local, fetch, label="preview"):
     for name in paths + ['']:
         path = name or 'index.html'
         status, body = fetch(base + '/' + name + '?qa=' + uuid4().hex, 8 * 1024 * 1024)
-        need(status == 200 and matches(path, local(path), body), 'preview asset mismatch: ' + (name or '/') + ' HTTP ' + str(status))
+        need(status == 200 and matches(path, local(path), body), label + ' asset mismatch: ' + (name or '/') + ' HTTP ' + str(status))
     for name in SENTINELS:
         status, _ = fetch(base + '/' + name + '?qa=' + uuid4().hex, 8 * 1024 * 1024)
         need(status in (404, 410), 'excluded file not denied: ' + name + ' HTTP ' + str(status))
-    print('PASS exact preview:', len(paths), 'allowlisted assets, root,', len(SENTINELS), 'excluded tracked files', flush=True)
+    print('PASS exact ' + label + ':', len(paths), 'allowlisted assets, root,', len(SENTINELS), 'excluded tracked files', flush=True)
 
 
-def main(pr, sha):
-    need(re.fullmatch(r'[1-9][0-9]{0,8}', pr) and re.fullmatch(r'[0-9a-f]{40}', sha), 'invalid PR or revision')
-    need(subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() == sha, 'checkout differs from PR head')
+def checkout_paths(sha):
+    need(re.fullmatch(r'[0-9a-f]{40}', sha), 'invalid revision')
+    need(subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() == sha, 'checkout differs from expected revision')
     paths = sorted(line[2:] for line in (ROOT / '.assetsignore').read_text().splitlines() if line.startswith('!/') and not line.endswith('/'))
     need(len(paths) == len(set(paths)) and all(all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p) for p in path.split('/')) for path in paths), 'unsafe allowlist')
     need(all((ROOT / path).is_file() and path not in paths for path in SENTINELS), 'missing excluded-file witness')
+    return paths
+
+
+def failure_kind(exc):
+    # Fixed categories only; no provider bodies, arbitrary URLs or exception text.
+    if isinstance(exc, json.JSONDecodeError):
+        return 'invalid-json'
+    if isinstance(exc, ValueError):
+        message = str(exc)
+        match = re.fullmatch(r'GitHub comments unavailable: HTTP ([0-9]{3})', message)
+        if match:
+            return 'comments-http-' + match.group(1)
+        if message.startswith(('preview asset mismatch:', 'production asset mismatch:')):
+            return 'asset-mismatch'
+        if message.startswith('excluded file not denied:'):
+            return 'excluded-file-not-denied'
+        return {
+            'ambiguous exact-commit preview': 'ambiguous-preview',
+            'unexpected preview origin': 'unexpected-origin',
+            'invalid preview URL type': 'unexpected-origin',
+            'cross-origin or non-HTTPS redirect refused': 'redirect-refused',
+            'response exceeds bounded size': 'response-too-large',
+            'unexpected comments response': 'unexpected-comments',
+        }.get(message, 'invalid-value')
+    return type(exc).__name__
+
+
+def main(pr, sha):
+    need(re.fullmatch(r'[1-9][0-9]{0,8}', pr), 'invalid PR')
+    paths = checkout_paths(sha)
     api = 'https://api.github.com/repos/' + REPO + '/issues/' + pr + '/comments?per_page=100'
     for attempt in range(10):
         try:
@@ -111,12 +144,28 @@ def main(pr, sha):
             print('Waiting for exact-commit deployed preview', attempt + 1, flush=True)
         except (URLError, TimeoutError, ValueError) as exc:
             # Never log response bodies or arbitrary provider/redirect URLs.
-            print('Preview verification not established on attempt', attempt + 1, type(exc).__name__, flush=True)
+            print('Preview verification not established on attempt', attempt + 1, failure_kind(exc), flush=True)
             if isinstance(exc, ValueError) and str(exc).startswith(('preview asset mismatch:', 'excluded file not denied:')):
                 print(str(exc), flush=True)
         if attempt < 9:
             time.sleep(12)
     raise SystemExit('BLOCKED: exact-commit preview HTTP verification not established')
+
+
+def production_main(sha):
+    # Only the main-push job invokes this; no caller-supplied URL.
+    paths = checkout_paths(sha)
+    for attempt in range(10):
+        try:
+            verify(PRODUCTION, paths, lambda p: (ROOT / p).read_bytes(), read, label='production')
+            return
+        except (URLError, TimeoutError, ValueError) as exc:
+            print('Production verification not established on attempt', attempt + 1, failure_kind(exc), flush=True)
+            if isinstance(exc, ValueError) and str(exc).startswith(('production asset mismatch:', 'excluded file not denied:')):
+                print(str(exc), flush=True)
+        if attempt < 9:
+            time.sleep(12)
+    raise SystemExit('BLOCKED: exact-commit production HTTP verification not established')
 
 
 class Tests(unittest.TestCase):
@@ -165,9 +214,46 @@ class Tests(unittest.TestCase):
             verify(self.base, paths, lambda _: b'changed', fetch)
 
 
+    def test_production_fixed_origin_and_retry(self):
+        with patch(__name__ + '.checkout_paths', return_value=['index.html']) as paths, \
+             patch(__name__ + '.verify', side_effect=[ValueError('production asset mismatch: index.html HTTP 200'), None]) as run, \
+             patch(__name__ + '.time.sleep') as delay:
+            production_main(self.sha)
+            paths.assert_called_once_with(self.sha)
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertEqual(call.args[0], PRODUCTION)
+                self.assertEqual(call.args[1], ['index.html'])
+                self.assertIs(call.args[3], read)
+                self.assertEqual(call.kwargs, {'label': 'production'})
+            delay.assert_called_once_with(12)
+
+    def test_production_fails_closed(self):
+        with patch(__name__ + '.verify') as run:
+            with self.assertRaises(ValueError):
+                production_main('not-a-sha')
+            run.assert_not_called()
+        with patch(__name__ + '.checkout_paths', return_value=['index.html']), \
+             patch(__name__ + '.verify', side_effect=ValueError('excluded file not denied: README.md HTTP 200')) as run, \
+             patch(__name__ + '.time.sleep') as delay:
+            with self.assertRaises(SystemExit):
+                production_main(self.sha)
+            self.assertEqual(run.call_count, 10)
+            self.assertEqual(delay.call_count, 9)
+
+    def test_safe_diagnostics(self):
+        self.assertEqual(failure_kind(ValueError('GitHub comments unavailable: HTTP 403')), 'comments-http-403')
+        self.assertEqual(failure_kind(ValueError('ambiguous exact-commit preview')), 'ambiguous-preview')
+        self.assertEqual(failure_kind(ValueError('unexpected preview origin')), 'unexpected-origin')
+        self.assertEqual(failure_kind(ValueError('cross-origin or non-HTTPS redirect refused')), 'redirect-refused')
+        self.assertEqual(failure_kind(ValueError('provider detail https://example.invalid/synthetic')), 'invalid-value')
+
+
 if __name__ == '__main__':
     if sys.argv[1:] == ['--self-test']:
         unittest.main(argv=[sys.argv[0]])
+    elif len(sys.argv) == 3 and sys.argv[1] == '--production':
+        production_main(sys.argv[2])
     else:
-        need(len(sys.argv) == 3, 'usage: probe PR HEAD_SHA')
+        need(len(sys.argv) == 3, 'usage: probe PR HEAD_SHA | --production MAIN_SHA')
         main(*sys.argv[1:])
