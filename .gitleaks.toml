@@ -14,7 +14,7 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "secret"
 regexes = ['''^sb_publishable_[A-Za-z0-9_-]+$''']
-paths = ['''^(index\.html|Index\.html|supabase/functions/[a-z0-9-]+/(handler\.mjs|index\.ts))$''']
+paths = ['''^(index\.html|Index\.html|account/mfa\.html|supabase/functions/[a-z0-9-]+/(handler\.mjs|index\.ts))$''']
 
 [[allowlists]]
 description = "Dotted content identifiers such as section.group.item1 in the content studio and its inventory"
