@@ -1,0 +1,106 @@
+name: F10 Pages preparation asset boundary
+on:
+  pull_request:
+    paths:
+      - '_config.yml'
+      - '.assetsignore'
+      - 'CNAME'
+      - 'index.html'
+      - 'account/**'
+      - 'scripts/ff360-mfa*.mjs'
+      - 'docs/security/S1-mfa-plan.md'
+      - 'qa/ff360-mfa*'
+      - '.github/workflows/ff360-pages-boundary-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - '_config.yml'
+      - '.assetsignore'
+      - 'CNAME'
+      - 'index.html'
+      - 'account/**'
+      - 'scripts/ff360-mfa*.mjs'
+      - 'docs/security/S1-mfa-plan.md'
+      - 'qa/ff360-mfa*'
+      - '.github/workflows/ff360-pages-boundary-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  pages-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build with the existing Pages Jekyll builder (no deploy)
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: .
+          destination: ./_site
+          future: false
+      - name: Verify prepared sources remain tracked but excluded from Pages output
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          import tempfile
+
+          root = Path('.').resolve()
+          site = root / '_site'
+          excluded = (
+              'account/mfa.html', 'account/mfa.css',
+              'scripts/ff360-mfa.mjs', 'scripts/ff360-mfa-page.mjs',
+              'docs/security/S1-mfa-plan.md', 'qa/ff360-mfa.test.mjs',
+              'qa/ff360-mfa-page.test.mjs', 'qa/ff360-mfa-browser.cjs',
+          )
+          forbidden = (*excluded, 'docs/security/S1-mfa-plan.html')
+          assert all((root / p).is_file() for p in excluded), 'preparation source unexpectedly missing'
+          required = ['CNAME']
+          for line in (root / '.assetsignore').read_text().splitlines():
+              if line.startswith('!/') and not line.endswith('/'):
+                  p = line[2:]
+                  assert p and not any(c in p for c in '*?['), 'unexpected allowlist pattern'
+                  required.append(p)
+          assert len(set(required)) >= 49, 'runtime allowlist unexpectedly incomplete'
+          def verify(output):
+              assert output.is_dir(), 'missing Pages output'
+              for p in forbidden:
+                  assert not (output / p).exists() and not (output / p).is_symlink(), 'excluded preparation path present: ' + p
+              for p in required:
+                  src, dst = root / p, output / p
+                  assert src.is_file() and dst.is_file() and not dst.is_symlink(), 'missing runtime path: ' + p
+                  assert src.read_bytes() == dst.read_bytes(), 'changed runtime asset: ' + p
+          verify(site)
+          print('PASS actual Jekyll output: preparation paths excluded; runtime and CNAME exact')
+          with tempfile.TemporaryDirectory() as td:
+              fixture = Path(td) / 'site'
+              shutil.copytree(site, fixture)
+              for p in forbidden:
+                  f = fixture / p
+                  f.parent.mkdir(parents=True, exist_ok=True)
+                  f.write_bytes(b'synthetic')
+                  try:
+                      verify(fixture)
+                  except AssertionError as e:
+                      assert str(e) == 'excluded preparation path present: ' + p
+                  else:
+                      raise AssertionError('exclusion negative control missed: ' + p)
+                  finally:
+                      f.unlink()
+              f = fixture / 'index.html'
+              f.write_bytes(b'changed')
+              try:
+                  verify(fixture)
+              except AssertionError as e:
+                  assert str(e) == 'changed runtime asset: index.html'
+              else:
+                  raise AssertionError('runtime drift negative control missed')
+          print('PASS exclusion and runtime-drift negative controls')
+          PY
