@@ -1,0 +1,173 @@
+"""Read-only exact-commit Worker preview verification; no provider credentials."""
+import base64
+import json
+import re
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = 'freshfriesw-droid/FreshFries-Web'
+BOT = 'cloudflare-workers-and-pages[bot]'
+HOST = re.compile(r'[a-z0-9][a-z0-9-]{0,62}-freshfries-web\.reydan1133\.workers\.dev')
+MARKER = re.compile(r'^\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)$', re.M)
+BEACON = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]+" integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'\{[^<>\r\n]*\}\' crossorigin="anonymous"></script>\n(?=</body>\s*</html>\s*\Z)')
+SENTINELS = ('.assetsignore', 'wrangler.jsonc', 'README.md', 'scripts/ff360-worker-assets-qa.mjs', 'docs/governance/FF360-EXECUTION-PROTOCOL.md')
+
+
+def need(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def origin(url):
+    need(isinstance(url, str), 'invalid preview URL type')
+    p = urlsplit(url)
+    need(p.scheme == 'https' and HOST.fullmatch(p.netloc) and p.path in ('', '/') and not p.query and not p.fragment, 'unexpected preview origin')
+    return 'https://' + p.netloc
+
+
+def select_preview(comments, sha):
+    candidates = set()
+    for c in comments:
+        if c.get('user', {}).get('login') != BOT:
+            continue
+        for encoded in MARKER.findall(c.get('body', '')):
+            data = json.loads(base64.b64decode(encoded, validate=True))
+            if data.get('version') != 2 or data.get('worker_name') != 'freshfries-web':
+                continue
+            for row in data.get('rows', []):
+                if row.get('commit_hash') != sha or row.get('status') != 'Deployed':
+                    continue
+                for url in row.get('deployment_urls', []):
+                    candidates.add(origin(url))
+    need(len(candidates) <= 1, 'ambiguous exact-commit preview')
+    return next(iter(candidates), None)
+
+
+class SameOrigin(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        a, b = urlsplit(req.full_url), urlsplit(newurl)
+        need(b.scheme == 'https' and a.netloc == b.netloc and not b.fragment, 'cross-origin or non-HTTPS redirect refused')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read(url, limit):
+    req = Request(url, headers={'User-Agent': 'FF360-read-only-preview-qa', 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity'})
+    try:
+        with build_opener(SameOrigin()).open(req, timeout=12) as res:
+            body = res.read(limit + 1)
+            need(len(body) <= limit, 'response exceeds bounded size')
+            return res.status, body
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        return code, b''
+
+
+def matches(path, expected, actual):
+    if actual == expected:
+        return True
+    if path not in ('index.html', 'offline.html'):
+        return False
+    clean, count = BEACON.subn(b'', actual)
+    return count == 1 and clean == expected
+
+
+def verify(base, paths, local, fetch):
+    for name in paths + ['']:
+        path = name or 'index.html'
+        status, body = fetch(base + '/' + name + '?qa=' + uuid4().hex, 8 * 1024 * 1024)
+        need(status == 200 and matches(path, local(path), body), 'preview asset mismatch: ' + (name or '/') + ' HTTP ' + str(status))
+    for name in SENTINELS:
+        status, _ = fetch(base + '/' + name + '?qa=' + uuid4().hex, 8 * 1024 * 1024)
+        need(status in (404, 410), 'excluded file not denied: ' + name + ' HTTP ' + str(status))
+    print('PASS exact preview:', len(paths), 'allowlisted assets, root,', len(SENTINELS), 'excluded tracked files', flush=True)
+
+
+def main(pr, sha):
+    need(re.fullmatch(r'[1-9][0-9]{0,8}', pr) and re.fullmatch(r'[0-9a-f]{40}', sha), 'invalid PR or revision')
+    need(subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() == sha, 'checkout differs from PR head')
+    paths = sorted(line[2:] for line in (ROOT / '.assetsignore').read_text().splitlines() if line.startswith('!/') and not line.endswith('/'))
+    need(len(paths) == len(set(paths)) and all(all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p) for p in path.split('/')) for path in paths), 'unsafe allowlist')
+    need(all((ROOT / path).is_file() and path not in paths for path in SENTINELS), 'missing excluded-file witness')
+    api = 'https://api.github.com/repos/' + REPO + '/issues/' + pr + '/comments?per_page=100'
+    for attempt in range(10):
+        try:
+            status, body = read(api, 4 * 1024 * 1024)
+            need(status == 200, 'GitHub comments unavailable: HTTP ' + str(status))
+            comments = json.loads(body)
+            need(isinstance(comments, list), 'unexpected comments response')
+            base = select_preview(comments, sha)
+            if base:
+                verify(base, paths, lambda p: (ROOT / p).read_bytes(), read)
+                return
+            print('Waiting for exact-commit deployed preview', attempt + 1, flush=True)
+        except (URLError, TimeoutError, ValueError) as exc:
+            # Never log response bodies or arbitrary provider/redirect URLs.
+            print('Preview verification not established on attempt', attempt + 1, type(exc).__name__, flush=True)
+            if isinstance(exc, ValueError) and str(exc).startswith(('preview asset mismatch:', 'excluded file not denied:')):
+                print(str(exc), flush=True)
+        if attempt < 9:
+            time.sleep(12)
+    raise SystemExit('BLOCKED: exact-commit preview HTTP verification not established')
+
+
+class Tests(unittest.TestCase):
+    sha = 'a' * 40
+    base = 'https://1234abcd-freshfries-web.reydan1133.workers.dev'
+
+    def comment(self, **kw):
+        row = dict(commit_hash=self.sha, status='Deployed', deployment_urls=[self.base])
+        row.update(kw)
+        data = dict(version=2, worker_name='freshfries-web', rows=[row])
+        return dict(user=dict(login=BOT), body='[cloudflare-bot-data]: #' + base64.b64encode(json.dumps(data).encode()).decode())
+
+    def test_exact_commit(self):
+        self.assertEqual(select_preview([self.comment()], self.sha), self.base)
+        self.assertIsNone(select_preview([self.comment(commit_hash='b' * 40)], self.sha))
+        self.assertIsNone(select_preview([self.comment(status='Building')], self.sha))
+        c = self.comment(); c['user']['login'] = 'ordinary-user'
+        self.assertIsNone(select_preview([c], self.sha))
+
+    def test_origin(self):
+        for bad in (self.base.replace('https:', 'http:'), self.base + '.evil.example', self.base + '/other', self.base + '?x=1', self.base.replace('https://', 'https://user@'), 'https://freshfries-web.reydan1133.workers.dev'):
+            with self.assertRaises(ValueError):
+                origin(bad)
+        with self.assertRaises(ValueError):
+            select_preview([self.comment(), self.comment(deployment_urls=[self.base.replace('1234abcd', '5678abcd')])], self.sha)
+
+    def test_bytes(self):
+        expected = b'<html><body></body></html>'
+        beacon = b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vabc" integrity="sha512-abc=" data-cf-beacon=\'{}\' crossorigin="anonymous"></script>\n'
+        actual = expected.replace(b'</body>', beacon + b'</body>')
+        self.assertTrue(matches('index.html', expected, actual))
+        self.assertFalse(matches('sw.js', expected, actual))
+        self.assertFalse(matches('index.html', expected, actual.replace(b'<body>', b'<body>changed')))
+        self.assertFalse(matches('index.html', expected, actual.replace(beacon, beacon + beacon)))
+
+    def test_denial(self):
+        paths = ['index.html']
+        def fetch(url, _):
+            path = urlsplit(url).path.lstrip('/')
+            return (404, b'') if path in SENTINELS else (200, b'expected')
+        verify(self.base, paths, lambda _: b'expected', fetch)
+        for status in (200, 403, 500):
+            with self.assertRaises(ValueError):
+                verify(self.base, paths, lambda _: b'expected', lambda u, n: (status, b'') if urlsplit(u).path.lstrip('/') in SENTINELS else fetch(u, n))
+        with self.assertRaises(ValueError):
+            verify(self.base, paths, lambda _: b'changed', fetch)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--self-test']:
+        unittest.main(argv=[sys.argv[0]])
+    else:
+        need(len(sys.argv) == 3, 'usage: probe PR HEAD_SHA')
+        main(*sys.argv[1:])
