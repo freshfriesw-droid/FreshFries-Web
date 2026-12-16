@@ -19,6 +19,8 @@ jobs:
           python scripts/a01-baseline-qa.py
           git fetch --no-tags --depth=1 origin 65c533405a680b6020fe8f3c5ce8f1eac234847a
           python scripts/a01-p0-inventory-qa.py
+      - name: Verify F12 training kit and original acceptance traceability (offline)
+        run: python3 scripts/ff360-field-training-kit-qa.py
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
