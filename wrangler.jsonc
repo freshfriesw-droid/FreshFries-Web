@@ -1,0 +1,10 @@
+{
+  "name": "freshfries-web",
+  "compatibility_date": "2026-11-12",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "."
+  },
+  "previews": {}
+}
