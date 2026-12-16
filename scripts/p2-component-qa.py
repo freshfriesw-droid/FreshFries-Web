@@ -112,6 +112,15 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert all(b'ff360-worker-assets-qa' not in (root/p).read_bytes() for p in ('index.html','offline.html','sw.js','manifest.webmanifest'))
  assert '!/'+worker_qa_asset not in (root/'.assetsignore').read_text().splitlines()
  del current_assets[worker_qa_asset]
+ # S1 #352: the standalone MFA enrollment page's two modules are preparation only. Pin both exact
+ # Git blobs; they are absent from the baseline, loaded by no runtime root and not published.
+ for mfa_asset,mfa_blob in (('scripts/ff360-mfa.mjs','95afb373e75204ada518ecbafe8b4c0ea527c728'),('scripts/ff360-mfa-page.mjs','264281bb0e139d341ea35507b7804c9c6baac29d')):
+  mfa_bytes=(root/mfa_asset).read_bytes()
+  assert hashlib.sha1(b'blob '+str(len(mfa_bytes)).encode()+b'\x00'+mfa_bytes).hexdigest()==mfa_blob
+  assert mfa_asset not in app_assets(base)
+  assert '!/'+mfa_asset not in (root/'.assetsignore').read_text().splitlines()
+  del current_assets[mfa_asset]
+ assert all(b'ff360-mfa' not in (root/p).read_bytes() for p in ('index.html','offline.html','sw.js','manifest.webmanifest'))
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
