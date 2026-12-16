@@ -1,0 +1,19 @@
+# Preserve the existing GitHub Pages/Jekyll site while excluding source-only preparation.
+# Cloudflare's separate .assetsignore policy is unchanged.
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor/bundle/
+  - vendor/cache/
+  - vendor/gems/
+  - vendor/ruby/
+  - account/mfa.html
+  - account/mfa.css
+  - scripts/ff360-mfa.mjs
+  - scripts/ff360-mfa-page.mjs
+  - docs/security/S1-mfa-plan.md
+  - qa/ff360-mfa.test.mjs
+  - qa/ff360-mfa-page.test.mjs
+  - qa/ff360-mfa-browser.cjs
+  - pos/print
