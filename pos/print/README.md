@@ -31,12 +31,25 @@ import { buildReceiptJob } from './escpos-raster.mjs';
 const bytes = buildReceiptJob(renderReceiptImage(receipt, { paper: 80 }), { paper: 80 });
 ```
 
-**Not here yet (later packages):** connecting a real order or invoice to the model, the Bluetooth transport in the Android shell, and reprint and journal rules. Those need the authorised cashier/device integration and a field test on the branch printer.
+## Development receipt adapter (`receipt-model.mjs`)
+
+`developmentReceiptModel(receipt, { asOf, branchName })` turns one receipt from the manager centre's development receipt review into the renderer model. The review comes from `ff360_pos_recent_receipts`, schema 1, `development_receipt_preview_only`. The printed content is the same as the on-screen receipt.
+
+- **Amounts are printed exactly as the database wrote them.** Exact cent comparisons only reject an inconsistent receipt: a line that is not quantity × unit price, lines that do not add up to the subtotal, or a total that is not items plus delivery. They also reject:
+  - net or uncollected amounts that disagree;
+  - a refund above its collection;
+  - payment methods that do not add up.
+  
+  On any mismatch nothing is printed. No printed value is computed.
+- **`DEV-` technical numbers only.** The receipt is marked as a non-commercial development copy, not a tax invoice or proof of payment.
+- **Times are printed in Asia/Aden (UTC+3)** whatever the device's time zone. The tests run under `Pacific/Kiritimati` to prove it.
+
+**Not here yet (later packages):** a print button in the centre, the Bluetooth transport in the Android shell, and reprint and journal rules. Those need the authorised cashier/device integration and a field test on the branch printer.
 
 **Checks:**
-- `node --test pos/print/escpos-raster.test.mjs pos/print/receipt-render.test.mjs`
-- `node pos/print/escpos-raster.mutants.mjs` and `node pos/print/receipt-render.mutants.mjs` (each mutant must fail the tests)
-- `python pos/print/receipt-render-browser-qa.py`: real Chrome renders a synthetic Arabic receipt at 80 and 58 mm, encodes it, decodes it exactly, and writes PNGs to `receipt-render-evidence/`.
+- `node --test pos/print/escpos-raster.test.mjs pos/print/receipt-render.test.mjs pos/print/receipt-model.test.mjs`
+- `node pos/print/escpos-raster.mutants.mjs`, `node pos/print/receipt-render.mutants.mjs` and `node pos/print/receipt-model.mutants.mjs` (each mutant must fail the tests)
+- `python pos/print/receipt-render-browser-qa.py`: real Chrome renders a synthetic Arabic receipt and a synthetic development receipt at 80 and 58 mm, encodes it, decodes it exactly, and writes PNGs to `receipt-render-evidence/`.
 
 **Field test (branch staff, later, on the real printer):** print a 576-dot test pattern (border, 1-dot lines, gray ramp) and check, in this order:
 1. Edges are not clipped.

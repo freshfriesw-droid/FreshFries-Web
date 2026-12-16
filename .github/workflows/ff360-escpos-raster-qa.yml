@@ -1,4 +1,4 @@
-name: FF360 ESC/POS raster encoder and receipt renderer QA
+name: FF360 ESC/POS raster encoder, receipt renderer and development receipt QA
 on:
   pull_request:
     paths:
@@ -37,6 +37,10 @@ jobs:
         run: node --test pos/print/receipt-render.test.mjs
       - name: Receipt renderer negative controls (every mutant must fail the tests)
         run: node pos/print/receipt-render.mutants.mjs
+      - name: Development receipt adapter tests (synthetic receipt, non-UTC device time zone)
+        run: node --test pos/print/receipt-model.test.mjs
+      - name: Development receipt adapter negative controls (every mutant must fail the tests)
+        run: node pos/print/receipt-model.mutants.mjs
 
   browser:
     runs-on: ubuntu-latest
@@ -48,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Install Playwright for Python (same pin as the A04 browser suite)
         run: python -m pip install playwright==1.51.0
-      - name: Arabic receipt rendered in Chrome, encoded and decoded exactly (served from this checkout only)
+      - name: Arabic receipts (sample and development) rendered in Chrome, encoded and decoded exactly (served from this checkout only)
         run: python pos/print/receipt-render-browser-qa.py
       - name: Keep the rendered receipts as evidence
         if: always()
