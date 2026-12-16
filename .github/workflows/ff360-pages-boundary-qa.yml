@@ -7,6 +7,7 @@ on:
       - 'CNAME'
       - 'index.html'
       - 'account/**'
+      - 'pos/print/**'
       - 'scripts/ff360-mfa*.mjs'
       - 'docs/security/S1-mfa-plan.md'
       - 'qa/ff360-mfa*'
@@ -19,6 +20,7 @@ on:
       - 'CNAME'
       - 'index.html'
       - 'account/**'
+      - 'pos/print/**'
       - 'scripts/ff360-mfa*.mjs'
       - 'docs/security/S1-mfa-plan.md'
       - 'qa/ff360-mfa*'
@@ -37,6 +39,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Stage a synthetic preparation-directory sentinel (not committed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pos/print
+          test ! -e pos/print/ff360-pages-exclusion-probe.txt
+          printf '%s\n' 'synthetic preparation-only sentinel' > pos/print/ff360-pages-exclusion-probe.txt
       - name: Build with the existing Pages Jekyll builder (no deploy)
         uses: actions/jekyll-build-pages@v1
         with:
@@ -62,6 +71,7 @@ jobs:
           )
           forbidden = (*excluded, 'docs/security/S1-mfa-plan.html')
           assert all((root / p).is_file() for p in excluded), 'preparation source unexpectedly missing'
+          assert (root / 'pos/print/ff360-pages-exclusion-probe.txt').is_file(), 'missing preparation sentinel'
           required = ['CNAME']
           for line in (root / '.assetsignore').read_text().splitlines():
               if line.startswith('!/') and not line.endswith('/'):
@@ -73,6 +83,7 @@ jobs:
               assert output.is_dir(), 'missing Pages output'
               for p in forbidden:
                   assert not (output / p).exists() and not (output / p).is_symlink(), 'excluded preparation path present: ' + p
+              assert not (output / 'pos/print').exists() and not (output / 'pos/print').is_symlink(), 'excluded preparation directory present: pos/print'
               for p in required:
                   src, dst = root / p, output / p
                   assert src.is_file() and dst.is_file() and not dst.is_symlink(), 'missing runtime path: ' + p
@@ -94,6 +105,17 @@ jobs:
                       raise AssertionError('exclusion negative control missed: ' + p)
                   finally:
                       f.unlink()
+              pdir = fixture / 'pos/print'
+              pdir.mkdir(parents=True, exist_ok=True)
+              (pdir / 'synthetic.txt').write_bytes(b'synthetic')
+              try:
+                  verify(fixture)
+              except AssertionError as e:
+                  assert str(e) == 'excluded preparation directory present: pos/print'
+              else:
+                  raise AssertionError('directory exclusion negative control missed')
+              finally:
+                  shutil.rmtree(pdir)
               f = fixture / 'index.html'
               f.write_bytes(b'changed')
               try:

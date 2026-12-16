@@ -16,3 +16,4 @@ exclude:
   - qa/ff360-mfa.test.mjs
   - qa/ff360-mfa-page.test.mjs
   - qa/ff360-mfa-browser.cjs
+  - pos/print
