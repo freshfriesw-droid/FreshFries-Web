@@ -96,6 +96,22 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert queue_asset not in app_assets(base)
  assert b'ff360-offline-queue' not in (root/'index.html').read_bytes()
  del current_assets[queue_asset]
+ # A05: test-only changes approved in #364 and #365; pin both exact Git blobs.
+ qa_asset='scripts/a05-edge-qa.mjs'
+ qa_before=(base/qa_asset).read_bytes()
+ qa_after=(root/qa_asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(qa_before)).encode()+b'\x00'+qa_before).hexdigest()=='4c9fc3b597be3cd2e8ebaba8b408ade352230e12'
+ assert hashlib.sha1(b'blob '+str(len(qa_after)).encode()+b'\x00'+qa_after).hexdigest()=='fa414feb52b67b59b46bad735000440c3832dab4'
+ assert b'a05-edge-qa' not in (root/'index.html').read_bytes()
+ current_assets[qa_asset]=hashlib.sha256(qa_before).hexdigest()
+ # F10 #368: the exact reviewed Worker boundary QA module is test-only.
+ worker_qa_asset='scripts/ff360-worker-assets-qa.mjs'
+ worker_qa_bytes=(root/worker_qa_asset).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(worker_qa_bytes)).encode()+b'\x00'+worker_qa_bytes).hexdigest()=='0ba526f65fd1fa9eaaa8f41f4c87b10dc5d34bd3'
+ assert worker_qa_asset not in app_assets(base)
+ assert all(b'ff360-worker-assets-qa' not in (root/p).read_bytes() for p in ('index.html','offline.html','sw.js','manifest.webmanifest'))
+ assert '!/'+worker_qa_asset not in (root/'.assetsignore').read_text().splitlines()
+ del current_assets[worker_qa_asset]
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
