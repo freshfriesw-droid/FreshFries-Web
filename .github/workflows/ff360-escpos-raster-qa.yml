@@ -1,0 +1,35 @@
+name: FF360 ESC/POS raster encoder QA
+on:
+  pull_request:
+    paths:
+      - 'pos/print/**'
+      - '.github/workflows/ff360-escpos-raster-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'pos/print/**'
+      - '.github/workflows/ff360-escpos-raster-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Superseded PR runs are cancelled; every main run gets its own group and is never cancelled.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Encoder unit tests (no device, no network)
+        run: node --test pos/print/escpos-raster.test.mjs
+      - name: Negative controls (every mutant must fail the tests)
+        run: node pos/print/escpos-raster.mutants.mjs
