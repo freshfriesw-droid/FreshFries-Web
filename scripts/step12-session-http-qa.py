@@ -92,10 +92,10 @@ migration1=(ROOT/"supabase/migrations/20261125221559_step12_current_auth_session
 migration2=(ROOT/"supabase/migrations/20261125224319_step12_staff_session_lifecycle.sql").read_text()
 try:
     run("docker","network","create",NETWORK)
-    run("docker","run","-d","--name",PG,"--network",NETWORK,"-e","POSTGRES_PASSWORD="+PASSWORD,"postgres:16.11")
+    run("docker","run","-d","--name",PG,"--network",NETWORK,"-e","POSTGRES_PASSWORD="+PASSWORD,"mirror.gcr.io/library/postgres:16.11")
     wait_for(lambda:run("docker","exec",PG,"pg_isready","-h","127.0.0.1","-U","postgres"),"Postgres")
     sql(fixture+migration1+migration2)
-    run("docker","run","-d","--name",REST,"--network",NETWORK,"-p","127.0.0.1:18091:3000","-e","PGRST_DB_URI=postgres://authenticator:"+PASSWORD+"@"+PG+":5432/postgres","-e","PGRST_DB_SCHEMAS=public,storage","-e","PGRST_DB_ANON_ROLE=anon","-e","PGRST_JWT_SECRET="+SECRET,"postgrest/postgrest:v12.2.12")
+    run("docker","run","-d","--name",REST,"--network",NETWORK,"-p","127.0.0.1:18091:3000","-e","PGRST_DB_URI=postgres://authenticator:"+PASSWORD+"@"+PG+":5432/postgres","-e","PGRST_DB_SCHEMAS=public,storage","-e","PGRST_DB_ANON_ROLE=anon","-e","PGRST_JWT_SECRET="+SECRET,"mirror.gcr.io/postgrest/postgrest:v12.2.12")
     probe="/rpc/ff_step12_public_probe"
     wait_for(lambda:request(probe,method="POST",args={})==(200,True),"anonymous RPC")
     old=token(STAFF,OLD)
