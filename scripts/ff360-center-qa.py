@@ -322,6 +322,34 @@ with sync_playwright() as pw:
   bad=envelope();bad['institutional_development']['material_reference_preview']['snapshot']['approved']=99;setval(bad);ck(f'{w} contradictory material reference counts rejected',cards.count()==0)
   bad=envelope();bad['institutional_development']['material_reference_preview']=None;setval(bad);ck(f'{w} absent reference not zero',mc.count()==0)
   bad=envelope('b1');bad['institutional_development']['material_reference_preview']=envelope()['institutional_development']['material_reference_preview'];setval(bad,'b1');ck(f'{w} branch reference leak blocked',cards.count()==0 and mc.count()==0 and intake.count()==0)
+  # #117 contract v2: production-only reference cards (supply internal_production, no units).
+  def v2env(mutate=None):
+   v=envelope();snap=v['institutional_development']['material_reference_preview']['snapshot'];snap['schema_version']=2;snap['cards'][0]['supply']='purchased'
+   snap['cards'][1]=dict(code='FF-MAT-009',name='QA production material',base_unit='كيلوجرام',dimension='وزن',decision=106,source_version=590,source_record=240,units=[],supply='internal_production')
+   if mutate: mutate(snap)
+   return v
+  setval(v2env());ck(f'{w} v2 production-only card shown without any unit',cards.count()==2 and mr.locator('[data-ff360-material-supply=internal_production]').count()==1 and 'لا وحدة شراء' in mr.locator('[data-ff360-material-code=FF-MAT-009]').inner_text() and 'شوال' in mr.locator('[data-ff360-material-code=FF-MAT-001]').inner_text())
+  p.evaluate("""()=>{const prior=window.fetch;window.__v2Mode='valid';window.__v2Requests=[];window.fetch=async(u,o)=>{if(String(u).endsWith('/functions/v1/ff360-master-editor')&&o?.body){const a=JSON.parse(o.body);if(a.action==='material_intake_preview'&&a.items.some(x=>x.code==='FF-MAT-009')){__v2Requests.push(a);const refs={'FF-MAT-001':{name:'QA fixed material',base_unit:'كيلوجرام',dimension:'وزن',reference_decision:105,source_version:587,source_record:227,units:[{unit:'شوال',factor:20,mode:'fixed',weight_basis:null}],supply:'purchased'},'FF-MAT-009':{name:'QA production material',base_unit:'كيلوجرام',dimension:'وزن',reference_decision:106,source_version:590,source_record:240,units:[],supply:'internal_production'}};const rows=a.items.map(x=>{const r={...refs[x.code],code:x.code,proposed_kind:x.proposed_kind,kind_approved:false,status:'review_required',operating_status:'not_registered'};if(__v2Mode==='nosupply')delete r.supply;if(__v2Mode==='unit'&&x.code==='FF-MAT-009')r.units=[{unit:'كيلوجرام',factor:1,mode:'fixed',weight_basis:null}];return r;});return new Response(JSON.stringify({ok:true,result:{mode:'reference_intake_preview_only',source_hash:a.source_hash,registration_allowed:false,activation_allowed:false,posting_allowed:false,requires_operating_approval:true,count:rows.length,rows}}),{status:200});}}return prior(u,o);};}""")
+  intake.locator('[name=material_code]').select_option('FF-MAT-009');intake.locator('[name=proposed_kind]').select_option('raw');intake.get_by_role('button',name='معاينة التسجيل دون تفعيل').click()
+  ck(f'{w} production-only card proposed as raw refused before transport',p.evaluate('__v2Requests.length')==0 and 'نصف مصنعة فقط' in intake.get_by_role('status').inner_text())
+  intake.locator('[name=proposed_kind]').select_option('semi_finished');intake.get_by_role('button',name='معاينة التسجيل دون تفعيل').click();intake.locator('[data-ff360-material-intake-result][data-status=review_required]').wait_for()
+  ck(f'{w} production-only intake as semi_finished verified',p.evaluate("()=>__v2Requests.length===1&&__v2Requests[0].items[0].proposed_kind==='semi_finished'"))
+  for mode,label in (('nosupply','response without supply'),('unit','response with an invented unit')):
+   p.evaluate(f"()=>{{__v2Mode='{mode}'}}");intake.get_by_role('button',name='معاينة التسجيل دون تفعيل').click();intake.get_by_role('status').filter(has_text='تعذر التحقق').wait_for();ck(f'{w} production-only {label} rejected',intake.locator('[data-ff360-material-intake-result]').is_hidden())
+  p.evaluate("()=>{__v2Mode='valid'}");before=p.evaluate('__v2Requests.length')
+  batch.locator('[data-material-batch-code=FF-MAT-009]').select_option('packaging');batch.get_by_role('button',name='معاينة المجموعة دون تفعيل').click()
+  ck(f'{w} batch production-only as packaging refused before transport',p.evaluate('__v2Requests.length')==before and 'نصف مصنعة فقط' in batch.get_by_role('status').inner_text())
+  batch.locator('[data-material-batch-code=FF-MAT-001]').select_option('raw');batch.locator('[data-material-batch-code=FF-MAT-009]').select_option('semi_finished');batch.get_by_role('button',name='معاينة المجموعة دون تفعيل').click();batch.locator('[data-ff360-material-batch-result][data-count="2"]').wait_for()
+  with p.expect_download() as v2_csv: batch.get_by_role('button',name='تصدير كشف المواد CSV').click()
+  with open(v2_csv.value.path(),encoding='utf-8-sig',newline='') as f: v2_rows=list(material_csv_reader.reader(f))
+  ck(f'{w} batch export keeps the production-only card as one row without a unit',len(v2_rows)==3 and any(r[0]=='FF-MAT-009' and r[9]=='' and r[11]=='' and 'إنتاج داخلي' in r[10] for r in v2_rows) and any(r[0]=='FF-MAT-001' and r[9]=='شوال' for r in v2_rows))
+  for label,mut in (('v2 production-only card with a unit',lambda s:s['cards'][1].__setitem__('units',[dict(unit='كيلوجرام',factor=1,mode='fixed',weight_basis=None)])),
+                    ('v2 card without supply',lambda s:s['cards'][0].pop('supply')),
+                    ('v2 purchased card without units',lambda s:s['cards'][0].__setitem__('units',[])),
+                    ('v2 unknown supply',lambda s:s['cards'][1].__setitem__('supply','mixed'))):
+   setval(v2env(mut));ck(f'{w} {label} rejected',cards.count()==0 and mc.count()==0)
+  bad=envelope();bad['institutional_development']['material_reference_preview']['snapshot']['cards'][0]['supply']='purchased';setval(bad);ck(f'{w} v1 card carrying supply rejected',cards.count()==0)
+  bad=envelope();bad['institutional_development']['material_reference_preview']['snapshot']['schema_version']=3;setval(bad);ck(f'{w} unknown snapshot version rejected',cards.count()==0)
   setval(envelope());ck(f'{w} material preview no overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
   cr=ins.locator('[data-ff360-stock-count-review]');cc=cr.locator('[data-ff360-stock-count]')
   ck(f'{w} count review preserves historical difference semantics',cc.count()==5 and cr.locator('[data-ff360-stock-count=observations]').inner_text()=='3' and cr.locator('[data-ff360-stock-count=variance_observed]').inner_text()=='1' and 'الجرد ليس تسوية' in cr.inner_text())
