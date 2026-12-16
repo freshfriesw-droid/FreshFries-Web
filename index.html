@@ -4782,10 +4782,13 @@ function appendCustomReadiness(root,v){
 
 function readMaterialReferencePreview(v){
  const a=readInstitutionalDev(v),r=a?.material_reference_preview,p=r?.snapshot;
- if(!a||a.branch_id!==null||!r||typeof r.source_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.source_hash)||!Number.isFinite(Date.parse(r.source_at))||!p||p.schema_version!==1||p.source!=='Fresh Fries Knowledge Hub'||p.mode!=='reference_preview_only'||!['total','approved','pending','excluded'].every(k=>safeCount(p[k]))||p.total<1||p.total>1000||p.total!==p.approved+p.pending+p.excluded||!Array.isArray(p.cards)||p.cards.length!==p.approved)return null;
+ if(!a||a.branch_id!==null||!r||typeof r.source_hash!=='string'||!/^[a-f0-9]{64}$/.test(r.source_hash)||!Number.isFinite(Date.parse(r.source_at))||!p||(p.schema_version!==1&&p.schema_version!==2)||p.source!=='Fresh Fries Knowledge Hub'||p.mode!=='reference_preview_only'||!['total','approved','pending','excluded'].every(k=>safeCount(p[k]))||p.total<1||p.total>1000||p.total!==p.approved+p.pending+p.excluded||!Array.isArray(p.cards)||p.cards.length!==p.approved)return null;
  const codes=new Set();
  for(const c of p.cards){
-  if(!c||typeof c.code!=='string'||!/^FF-MAT-[0-9]{3}$/.test(c.code)||codes.has(c.code)||typeof c.name!=='string'||!c.name.trim()||c.name.length>150||typeof c.base_unit!=='string'||!c.base_unit.trim()||c.base_unit.length>40||!['وزن','عدد','حجم'].includes(c.dimension)||!['decision','source_version','source_record'].every(k=>safeCount(c[k])&&c[k]>0)||!Array.isArray(c.units)||c.units.length<1||c.units.length>20)return null;
+  if(!c||typeof c.code!=='string'||!/^FF-MAT-[0-9]{3}$/.test(c.code)||codes.has(c.code)||typeof c.name!=='string'||!c.name.trim()||c.name.length>150||typeof c.base_unit!=='string'||!c.base_unit.trim()||c.base_unit.length>40||!['وزن','عدد','حجم'].includes(c.dimension)||!['decision','source_version','source_record'].every(k=>safeCount(c[k])&&c[k]>0)||!Array.isArray(c.units)||c.units.length>20)return null;
+  // v2 cards carry supply; an internal_production card has no purchase unit (units must be empty).
+  if(p.schema_version===1?c.supply!==undefined:!['purchased','internal_production'].includes(c.supply))return null;
+  if(c.supply==='internal_production'?c.units.length!==0:c.units.length<1)return null;
   codes.add(c.code);const units=new Set();
   for(const u of c.units){
    if(!u||typeof u.unit!=='string'||!u.unit.trim()||u.unit.length>40||units.has(u.unit)||!(u.weight_basis===null||typeof u.weight_basis==='string'))return null;
@@ -4800,6 +4803,8 @@ function validateMaterialIntakePreview(r,hash,card,kind){
  if(!r||r.mode!=='reference_intake_preview_only'||r.source_hash!==hash||r.registration_allowed!==false||r.activation_allowed!==false||r.posting_allowed!==false||r.requires_operating_approval!==true||r.count!==1||!Array.isArray(r.rows)||r.rows.length!==1)return null;
  const x=r.rows[0];
  if(!x||x.code!==card.code||x.name!==card.name||x.base_unit!==card.base_unit||x.dimension!==card.dimension||x.reference_decision!==card.decision||x.source_version!==card.source_version||x.source_record!==card.source_record||x.proposed_kind!==kind||x.kind_approved!==false||!['review_required','existing_requires_reconciliation'].includes(x.status)||!Array.isArray(x.units)||x.units.length!==card.units.length)return null;
+ if(card.supply===undefined?(x.supply!==undefined&&x.supply!=='purchased'):x.supply!==card.supply)return null;
+ if(card.supply==='internal_production'&&kind!=='semi_finished')return null;
  if(!['not_registered','inactive','base_unit_mismatch','name_mismatch','conversion_review','reference_match_only','kind_review'].includes(x.operating_status)||(x.status==='review_required')!==(x.operating_status==='not_registered'))return null;
  if(x.units.some((u,i)=>!u||['unit','mode','factor','weight_basis'].some(k=>u[k]!==card.units[i][k])))return null;
  return x;
@@ -4829,6 +4834,7 @@ function appendMaterialBatchPreview(section,p,r,alive){
  async function requestPreview(format=null){
   if(busy||!alive()||(format!==null&&(!['csv','xlsx'].includes(format)||verifiedPayload!==fingerprint(selected()))))return;clear();const xs=selected();
   if(!xs.length||xs.length>100||xs.some(x=>!['raw','packaging','semi_finished'].includes(x.kind))){status.textContent='اختر من مادة واحدة إلى 100 مادة بتصنيف مقترح.';return;}
+  if(xs.some(x=>x.card.supply==='internal_production'&&x.kind!=='semi_finished')){status.textContent='مواد الإنتاج الداخلي يكون تصنيفها المقترح نصف مصنعة فقط.';return;}
   const payload=fingerprint(xs),current=()=>alive()&&fingerprint(selected())===payload;
   busy=true;button.disabled=true;for(const x of fields)x.sel.disabled=true;status.textContent='جاري معاينة المجموعة…';
   try{
@@ -4842,7 +4848,8 @@ function appendMaterialBatchPreview(section,p,r,alive){
    if(format!==null&&current()){
     const table=[['رمز المادة','المادة','وحدة الأساس','البعد','قرار المرجع','السجل','نسخة المرجع','التصنيف المقترح','حالة المطابقة','وحدة التحويل','طريقة القياس','المعامل الثابت','أساس الوزن','بصمة المصدر','توقيت لقطة المصدر','الاعتماد']];
     const kinds={raw:'مادة خام',packaging:'تغليف',semi_finished:'نصف مصنعة'},modes={fixed:'معامل ثابت',measured_count:'عدد فعلي',measured_quantity:'كمية فعلية'};
-    for(const x of rows)for(const u of x.units)table.push([x.code,x.name,x.base_unit,x.dimension,String(x.reference_decision),String(x.source_record),String(x.source_version),kinds[x.proposed_kind],labels[x.operating_status],u.unit,modes[u.mode],u.factor===null?'':String(u.factor),u.weight_basis??'',r.source_hash,new Date(r.source_at).toISOString(),'معاينة فقط؛ لا تسجيل أو تفعيل أو ترحيل']);
+    // A production-only card has no unit: it is exported as one row marked as internal production, never dropped.
+    for(const x of rows)for(const u of (x.units.length?x.units:[{unit:'',mode:'internal_production',factor:null,weight_basis:null}]))table.push([x.code,x.name,x.base_unit,x.dimension,String(x.reference_decision),String(x.source_record),String(x.source_version),kinds[x.proposed_kind],labels[x.operating_status],u.unit,u.mode==='internal_production'?'إنتاج داخلي — لا وحدة شراء':modes[u.mode],u.factor===null?'':String(u.factor),u.weight_basis??'',r.source_hash,new Date(r.source_at).toISOString(),'معاينة فقط؛ لا تسجيل أو تفعيل أو ترحيل']);
     const blob=format==='xlsx'?window.ff360ReportWorkbook?.(table):new Blob(['\uFEFF'+table.map(row=>row.map(ff47CsvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
     if(!(blob instanceof Blob)||!blob.size||!current())throw Error('export');
     const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='FreshFries_Material_Review_'+r.source_hash.slice(0,12)+'.'+format;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1800);
@@ -4861,7 +4868,7 @@ function appendMaterialReferencePreview(root,v){
  for(const [k,label] of [['total','إجمالي الرموز المرجعية'],['approved','بطاقات معتمدة'],['pending','قيد الاستكمال'],['excluded','ملغاة']]){const item=create('article','ff360-kpi'),value=create('strong','ff360-value',String(p[k]));value.dataset.ff360MaterialCount=k;item.append(create('span','ff360-muted',label),value);grid.append(item);}
  section.append(create('p','ff360-muted','المصدر: القاعدة المعرفية · لقطة مؤرخة '+new Date(r.source_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})+' · ليست مزامنة مباشرة أو اعتمادًا للتشغيل.'),grid);
  const cards=create('div','ff360-kpis');
- for(const c of p.cards){const item=create('article','ff360-kpi');item.dataset.ff360MaterialCode=c.code;item.append(create('h4','',c.name),create('p','ff360-muted',c.code+' · قرار '+c.decision+' · مرجع '+c.source_record+'/'+c.source_version),create('p','','وحدة التخزين: '+c.base_unit+' · '+c.dimension));for(const u of c.units){const text=u.mode==='fixed'?u.unit+' = '+String(u.factor)+' '+c.base_unit:u.unit+' — '+(u.mode==='measured_count'?'العدد الفعلي':'الكمية الفعلية')+' عند الاستلام';item.append(create('p','ff360-muted',text+(u.weight_basis?' · '+u.weight_basis:'')));}cards.append(item);}
+ for(const c of p.cards){const item=create('article','ff360-kpi');item.dataset.ff360MaterialCode=c.code;item.append(create('h4','',c.name),create('p','ff360-muted',c.code+' · قرار '+c.decision+' · مرجع '+c.source_record+'/'+c.source_version),create('p','','وحدة التخزين: '+c.base_unit+' · '+c.dimension));if(c.supply==='internal_production'){const note=create('p','ff360-muted','إنتاج داخلي — لا وحدة شراء ولا استلام من مورد');note.dataset.ff360MaterialSupply='internal_production';item.append(note);}for(const u of c.units){const text=u.mode==='fixed'?u.unit+' = '+String(u.factor)+' '+c.base_unit:u.unit+' — '+(u.mode==='measured_count'?'العدد الفعلي':'الكمية الفعلية')+' عند الاستلام';item.append(create('p','ff360-muted',text+(u.weight_basis?' · '+u.weight_basis:'')));}cards.append(item);}
  section.append(cards,create('p','ff360-muted','لا تتضمن المعاينة أسعارًا أو أرصدة أو وصفات أو بيانات موردين. التسجيل التشغيلي يحتاج مرجعًا معتمدًا وضوابط مستقلة.'));
  if(p.cards.length){
   const intake=create('form','ff360-module');intake.dataset.ff360MaterialIntake='';intake.style.cssText='display:grid;gap:8px;min-width:0';
@@ -4880,6 +4887,7 @@ function appendMaterialReferencePreview(root,v){
   intake.onsubmit=async e=>{e.preventDefault();if(busy||!alive())return;clear();
    const c=p.cards.find(x=>x.code===material.value),kind=classification.value;
    if(!c||!['raw','packaging','semi_finished'].includes(kind)){status.textContent='اختر المادة والتصنيف المقترح.';return;}
+   if(c.supply==='internal_production'&&kind!=='semi_finished'){status.textContent='مادة إنتاج داخلي: التصنيف المقترح يكون نصف مصنعة فقط.';return;}
    busy=true;for(const el of [material,classification,submit])el.disabled=true;status.textContent='جاري المعاينة…';
    const current=()=>alive()&&material.value===c.code&&classification.value===kind;
    try{
