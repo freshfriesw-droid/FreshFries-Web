@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "implementation"
 PREFIX = "FF360-field-training-"
 KEYS = {"key", "sort_order", "category", "title", "expected", "priority"}
+# D163/D166: the live catalog still contains a conflicting legacy acceptance case.
+# Retain its exact definition and history; the local current-release worksheet must
+# not count it as executed until the reviewed replacement scope is synchronized.
+PENDING_SCOPE_RECONCILIATION = {"ff360_progress_manager_scope"}
 HEADER = ["رمز السيناريو", "ترتيب المصدر", "القسم", "السيناريو", "الأولوية",
           "النتيجة المطلوبة (من الكتالوج)", "حالة محلية", "الإصدار المختبر",
           "الفرع", "الدور", "نوع الجهاز", "النظام والمتصفح",
@@ -61,14 +65,66 @@ def verify(j, rows, md):
     assert j["catalog_digest"] in md and f'{j["active"]} تعريفًا نشطًا' in md
     assert "القرار 171" in md
 
-def verify_evidence(j, rows, *, now=None):
+
+def verify_original_matrix(j, matrix):
+    """Offline traceability guard; never a criterion-level acceptance result."""
+    expected = {f"{prefix}-{n:02d}" for prefix, start, stop in (
+        ("FIX", 1, 20), ("DEC", 1, 10), ("MSG", 1, 5), ("QA", 1, 45),
+        ("T", 1, 20), ("TR", 21, 45), ("UI", 1, 16))
+        for n in range(start, stop + 1)} | {f"P{n}" for n in range(8)}
+    rows = re.findall(r"(?m)^\| ((?:FIX|DEC|MSG|QA|T|TR|UI)-\d+|P\d+) \|", matrix)
+    assert len(expected) == 149 and Counter(rows) == Counter(expected), "original criterion IDs missing, duplicated or changed"
+    # Preserve the complete historical rows (not just IDs). Any intentional future
+    # change needs a reviewed, explicit update of this fingerprint.
+    historical = [line for line in matrix.splitlines()
+                  if re.match(r"^\| ((?:FIX|DEC|MSG|QA|T|TR|UI)-\d+|P\d+) \|", line)]
+    assert hashlib.sha256(("\n".join(historical) + "\n").encode("utf-8")).hexdigest() == "3ce435a774b26b9c067b64baedaa6637742e48262d308f0b0eefd6f256e2653a", "historical criterion row content or order changed"
+    marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
+    assert matrix.count(marker) == 1, "original-scope reconciliation missing or duplicated"
+    section = matrix.split(marker, 1)[1].split("\n## ", 1)[0]
+    references = set(re.findall(r"`([a-z0-9_]+)`", section))
+    keys = {case["key"] for case in j["cases"]}
+    expected_refs = set(["backup_restore","ff360_cashbox_shift_reconcile","ff360_d131_independent_operation","ff360_f7_driver_custody_reconcile","ff360_f7_f8_independent_gate_session","ff360_opening_gl_reconcile","ff360_pos_manager_linked_preview","ff360_pos_single_invoice","ff360_stock_count_transfer","reset_lock","rls_audit","settlement_draft","settlement_lock"])
+    assert references == expected_refs and references <= keys, "scope reconciliation catalog references missing, substituted or unknown"
+    return rows, references
+
+
+def test_original_matrix(j, matrix):
+    rows, refs = verify_original_matrix(j, matrix)
+    marker = "## حدود تطبيق معايير الوثيقة الأصلية على Fresh Fries 360 — V2.5"
+    first = next(line for line in matrix.splitlines() if line.startswith(f"| {rows[0]} |"))
+    one_ref = sorted(refs)[0]
+    known_other = next(case["key"] for case in j["cases"] if case["key"] not in refs)
+    variants = [
+        ("changed historical content", matrix.replace(first, first + " synthetic alteration", 1)),
+        ("substituted known catalog key", matrix.replace(f"`{one_ref}`", f"`{known_other}`")),
+        ("missing criterion", matrix.replace(first + "\n", "", 1)),
+        ("duplicate criterion", matrix.replace(first, first + "\n" + first, 1)),
+        ("unknown criterion", matrix.replace(f"| {rows[0]} |", "| FIX-99 |", 1)),
+        ("missing scope note", matrix.replace(marker, "## Historical note", 1)),
+        ("unknown catalog key", matrix.replace(f"`{one_ref}`", "`unknown_original_scope_test`", 1)),
+    ]
+    for label, altered in variants:
+        try:
+            verify_original_matrix(j, altered)
+        except AssertionError:
+            continue
+        raise AssertionError("original-matrix negative control accepted: " + label)
+    print(f"PASS original LUXE traceability: {len(rows)} IDs, {len(refs)} current catalog keys, seven negative controls; no acceptance claim", flush=True)
+
+
+def verify_evidence(j, rows, *, now=None, expected_revision=None):
     """Local worksheet shape only. Never certifies observations or writes results."""
     now = datetime.now(timezone.utc) if now is None else now
     if not rows or rows[0] != HEADER:
         raise ValueError("invalid worksheet header")
     catalog = {r["key"]: r for r in j["cases"]}
+    if expected_revision is not None and not re.fullmatch(r"[a-f0-9]{40}", expected_revision):
+        raise ValueError("invalid expected commit SHA")
     counts = Counter()
     covered = set()
+    executed = set()
+    revisions = set()
     seen = set()
     for index, row in enumerate(rows[1:], 2):
         def reject(reason):
@@ -83,12 +139,23 @@ def verify_evidence(j, rows, *, now=None):
         state, revision, branch, role, device, platform, when, observed, evidence, reason = row[6:]
         if state not in ("not_tested", "passed", "failed", "blocked"):
             reject("invalid local status")
+        if row[0] in PENDING_SCOPE_RECONCILIATION and state in ("passed", "failed"):
+            reject("catalog case awaits approved scope reconciliation; use blocked or not_tested")
         if state == "not_tested":
             if observed.strip() or evidence.strip() or reason.strip():
                 reject("untested row contains outcome evidence")
         else:
             if not re.fullmatch(r"[a-f0-9]{40}", revision):
                 reject("missing or invalid tested commit SHA")
+            if expected_revision is None:
+                reject("recorded observations require an independently supplied expected commit SHA")
+            if revision != expected_revision:
+                reject("observation does not match expected commit SHA")
+            revisions.add(revision)
+            if len(revisions) > 1:
+                reject("mixed commit SHAs; keep separate release worksheets")
+            if state in ("passed", "failed"):
+                executed.add(row[0])
             if not all(x.strip() for x in (branch, role, device, platform, when)):
                 reject("missing execution scope or time")
             try:
@@ -117,15 +184,24 @@ def verify_evidence(j, rows, *, now=None):
     missing = len(catalog.keys() - covered)
     return {state: counts[state] for state in ("not_tested", "passed", "failed", "blocked")} | {
         "missing_catalog_keys": missing, "rows": len(rows)-1,
+        "executed_catalog_keys": len(executed),
+        "unexecuted_catalog_keys": len(catalog.keys() - executed),
+        "pending_scope_reconciliation_keys": sorted(PENDING_SCOPE_RECONCILIATION & catalog.keys()),
+        "distinct_observation_revisions": len(revisions),
+        "expected_revision_checked": expected_revision is not None and bool(revisions),
         "field_acceptance": False, "commercial_launch": False}
 
 def test_evidence_validator(j, rows):
     # Deterministic clock: fixtures must remain valid on any CI runner/date.
     clock = datetime.fromisoformat("2026-12-11T12:00:00+03:00")
     def check(data):
-        return verify_evidence(j, data, now=clock)
+        return verify_evidence(j, data, now=clock, expected_revision="a"*40)
     initial = check(rows)
     assert initial["not_tested"] == j["active"] and initial["missing_catalog_keys"] == 0
+    assert initial["executed_catalog_keys"] == 0 and initial["unexecuted_catalog_keys"] == j["active"]
+    assert initial["distinct_observation_revisions"] == 0
+    assert verify_evidence(j, rows, now=clock)["not_tested"] == j["active"]
+    assert not verify_evidence(j, rows, now=clock, expected_revision="a"*40)["expected_revision_checked"]
     base = copy.deepcopy(rows)
     base[1][6:] = ["passed", "a"*40, "synthetic-branch", "synthetic-role", "synthetic-device",
                    "synthetic-platform", "2026-12-11T10:00:00+03:00", "synthetic observation",
@@ -133,10 +209,25 @@ def test_evidence_validator(j, rows):
     valid = check(base)
     assert valid["passed"] == 1 and valid["not_tested"] == j["active"]-1
     assert valid["field_acceptance"] is False and valid["commercial_launch"] is False
+    assert valid["executed_catalog_keys"] == 1 and valid["unexecuted_catalog_keys"] == j["active"]-1
+    assert valid["distinct_observation_revisions"] == 1 and valid["expected_revision_checked"]
+    assert verify_evidence(j, base, now=clock, expected_revision="a"*40)["expected_revision_checked"]
+    for expected in (None, "b"*40, "invalid"):
+        try:
+            verify_evidence(j, base, now=clock, expected_revision=expected)
+        except ValueError:
+            continue
+        raise AssertionError("wrong or malformed expected revision accepted")
     blocked = copy.deepcopy(base)
     blocked[1][6] = "blocked"
     blocked[1][13:16] = ["", "", "synthetic missing prerequisite"]
-    assert check(blocked)["blocked"] == 1
+    assert check(blocked)["blocked"] == 1 and check(blocked)["executed_catalog_keys"] == 0
+    try:
+        verify_evidence(j, blocked, now=clock)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("blocked observation without expected release accepted")
     failed = copy.deepcopy(base)
     failed[1][6] = "failed"
     failed[1][15] = "synthetic failure"
@@ -145,7 +236,7 @@ def test_evidence_validator(j, rows):
     second = base[1].copy()
     second[10] = "synthetic-other-device"
     repeated.append(second)
-    assert check(repeated)["passed"] == 2
+    assert check(repeated)["passed"] == 2 and check(repeated)["executed_catalog_keys"] == 1
     assert check(base[:-1])["missing_catalog_keys"] == 1
     def deny(label, data):
         try:
@@ -157,11 +248,31 @@ def test_evidence_validator(j, rows):
                           (8,""), (12,"2026-12-11T07:00:00Z"), (13,""), (14,"")]:
         x = copy.deepcopy(base); x[1][column] = value
         deny("invalid column "+str(column), x)
+    # The legacy catalog case is retained, but cannot certify execution under
+    # the retired scope. Other catalog cases retain their ordinary behavior.
+    legacy_index = next(i for i, row in enumerate(rows) if row[0] == "ff360_progress_manager_scope")
+    assert initial["pending_scope_reconciliation_keys"] == ["ff360_progress_manager_scope"]
+    for state in ("passed", "failed"):
+        x = copy.deepcopy(rows)
+        x[legacy_index][6:] = base[1][6:]
+        x[legacy_index][6] = state
+        if state == "failed":
+            x[legacy_index][15] = "synthetic failure"
+        deny("legacy scope recorded as " + state, x)
+    x = copy.deepcopy(rows)
+    x[legacy_index][6:] = blocked[1][6:]
+    result = check(x)
+    assert result["blocked"] == 1 and result["executed_catalog_keys"] == 0
+    assert result["missing_catalog_keys"] == 0 and result["field_acceptance"] is False
     x = copy.deepcopy(failed); x[1][15] = ""; deny("missing failure reason", x)
     x = copy.deepcopy(blocked); x[1][15] = ""; deny("missing blocker reason", x)
     x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
     x = copy.deepcopy(base); x[1][12] = "2026-12-11T12:00:01+03:00"; deny("future observation", x)
     x = copy.deepcopy(base); x[1][15] = "synthetic unresolved blocker"; deny("contradictory passed status", x)
+    mixed = copy.deepcopy(repeated); mixed[-1][7] = "b"*40
+    deny("mixed release observations", mixed)
+    mixed_blocked = copy.deepcopy(blocked); extra = base[1].copy(); extra[7] = "b"*40; mixed_blocked.append(extra)
+    deny("mixed blocked and tested revisions", mixed_blocked)
     deny("duplicate exact observation", base + [base[1].copy()])
     deny("header mismatch", [HEADER[:-1]] + base[1:])
     print("PASS F12 local worksheet validator: source, scope, evidence, duplicates, and no acceptance claim",flush=True)
@@ -173,14 +284,19 @@ def main():
     rows = list(csv.reader(io.StringIO((DOC / (PREFIX + "kit-20261206.csv")).read_text(encoding="utf-8-sig"), newline="")))
     md = (DOC / (PREFIX + "kit-20261206.md")).read_text(encoding="utf-8")
     verify(j, rows, md)
+    matrix = (DOC / "A12-readiness-review-20261125.md").read_text(encoding="utf-8")
+    test_original_matrix(j, matrix)
     parser = argparse.ArgumentParser(description="Validate the unfilled training kit or inspect a local evidence CSV without storing results.")
     parser.add_argument("--evidence", type=Path, help="Local worksheet file; never commit or upload actual evidence.")
+    parser.add_argument("--expected-revision", help="Independently verified 40-character deployed commit SHA; required whenever a worksheet contains recorded observations.")
     args = parser.parse_args()
+    if args.expected_revision is not None and args.evidence is None:
+        parser.error("--expected-revision requires --evidence")
     if args.evidence is not None:
         try:
             with args.evidence.open(encoding="utf-8-sig", newline="") as stream:
                 local = list(csv.reader(stream, strict=True))
-            report = verify_evidence(j, local)
+            report = verify_evidence(j, local, expected_revision=args.expected_revision)
         except (OSError, UnicodeError, csv.Error):
             parser.exit(1, "Invalid or unreadable local worksheet.\n")
         except ValueError as error:
