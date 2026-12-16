@@ -1,30 +1,9 @@
 name: F10 Pages preparation asset boundary
+# Every PR/main push can introduce a Jekyll page, including through front matter.
 on:
   pull_request:
-    paths:
-      - '_config.yml'
-      - '.assetsignore'
-      - 'CNAME'
-      - 'index.html'
-      - 'account/**'
-      - 'pos/print/**'
-      - 'scripts/ff360-mfa*.mjs'
-      - 'docs/security/S1-mfa-plan.md'
-      - 'qa/ff360-mfa*'
-      - '.github/workflows/ff360-pages-boundary-qa.yml'
   push:
     branches: [main]
-    paths:
-      - '_config.yml'
-      - '.assetsignore'
-      - 'CNAME'
-      - 'index.html'
-      - 'account/**'
-      - 'pos/print/**'
-      - 'scripts/ff360-mfa*.mjs'
-      - 'docs/security/S1-mfa-plan.md'
-      - 'qa/ff360-mfa*'
-      - '.github/workflows/ff360-pages-boundary-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,11 +58,59 @@ jobs:
                   assert p and not any(c in p for c in '*?['), 'unexpected allowlist pattern'
                   required.append(p)
           assert len(set(required)) >= 49, 'runtime allowlist unexpectedly incomplete'
+          # Legacy output inventory observed in successful main Pages build 49898424469.
+          # Preserve these existing pages, not an authorization for new same-origin pages.
+          legacy_html = {
+              "AGENTS.html",
+              "CLAUDE.html",
+              "docs/ALERT_RING_BEHAVIOR_2026-11-22.html",
+              "docs/f7/offline-conflict-rules.html",
+              "docs/governance/FF360-EXECUTION-PROTOCOL.html",
+              "docs/implementation/20261124-qa-pr55-57.html",
+              "docs/implementation/20261124-qa-through-pr31.html",
+              "docs/implementation/A01-P0-review-20261124.html",
+              "docs/implementation/A01-approval-traceability-20261124.html",
+              "docs/implementation/A02-progress-20261124.html",
+              "docs/implementation/A12-readiness-review-20261125.html",
+              "docs/implementation/FF360-F0-F12-acceptance-checkpoint-20261204.html",
+              "docs/implementation/FF360-field-training-kit-20261206.html",
+              "docs/implementation/FIX-03-navigation-map.html",
+              "docs/implementation/STEP02-P2-closure-20261125.html",
+              "docs/implementation/STEP03-closure-20261125.html",
+              "docs/implementation/STEP03-editor-progress-20261125.html",
+              "docs/implementation/STEP03-resumption-evidence-20261125.html",
+              "docs/implementation/STEP04-closure-20261125.html",
+              "docs/implementation/STEP05-closure-20261125.html",
+              "docs/implementation/STEP05-progress-20261125.html",
+              "docs/implementation/STEP06-closure-20261125.html",
+              "docs/implementation/STEP06-progress-20261125.html",
+              "docs/implementation/STEP07-closure-20261125.html",
+              "docs/implementation/STEP07-progress-20261125.html",
+              "docs/implementation/STEP08-closure-20261125.html",
+              "docs/implementation/STEP09-closure-20261125.html",
+              "docs/implementation/STEP09-progress-20261125.html",
+              "docs/implementation/STEP10-closure-20261125.html",
+              "docs/implementation/STEP10-progress-20261125.html",
+              "docs/implementation/STEP11-closure-20261126.html",
+              "docs/implementation/STEP11-live-evidence-20261126.html",
+              "docs/implementation/STEP11-progress-20261126.html",
+              "docs/implementation/STEP12-cashier-desk-evidence-20261126.html",
+              "docs/implementation/STEP12-driver-ownership-evidence-20261126.html",
+              "docs/implementation/STEP12-progress-20261126.html",
+              "docs/implementation/STEP12-session-evidence-20261126.html",
+              "docs/implementation/STEP13-progress-20261126.html",
+              "docs/implementation/STEP14-field-tests-20261126.html",
+              "tools/latency/index.html",
+          }
+          expected_html = legacy_html | {p for p in required if p.lower().endswith('.html')}
           def verify(output):
               assert output.is_dir(), 'missing Pages output'
               for p in forbidden:
                   assert not (output / p).exists() and not (output / p).is_symlink(), 'excluded preparation path present: ' + p
               assert not (output / 'pos/print').exists() and not (output / 'pos/print').is_symlink(), 'excluded preparation directory present: pos/print'
+              actual_html = {p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file() and p.suffix.lower() in ('.html', '.htm')}
+              extra = actual_html - expected_html
+              assert not extra, 'unexpected HTML output: ' + ', '.join(sorted(extra))
               for p in required:
                   src, dst = root / p, output / p
                   assert src.is_file() and dst.is_file() and not dst.is_symlink(), 'missing runtime path: ' + p
@@ -105,6 +132,16 @@ jobs:
                       raise AssertionError('exclusion negative control missed: ' + p)
                   finally:
                       f.unlink()
+              rogue = fixture / 'unexpected-preparation.htm'
+              rogue.write_bytes(b'synthetic')
+              try:
+                  verify(fixture)
+              except AssertionError as e:
+                  assert str(e) == 'unexpected HTML output: unexpected-preparation.htm'
+              else:
+                  raise AssertionError('unexpected HTML negative control missed')
+              finally:
+                  rogue.unlink()
               pdir = fixture / 'pos/print'
               pdir.mkdir(parents=True, exist_ok=True)
               (pdir / 'synthetic.txt').write_bytes(b'synthetic')
