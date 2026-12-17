@@ -103,7 +103,11 @@ with sync_playwright() as pw:
  if(name==='ff_a10_reporting_center'){
  window.__a06Calls.push({name,args});
  const manager=data.role==='manager',money=manager&&!window.a10Revoked;
- return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:window.a10SourceDrift==='calendar_stamp'?'2026-02-31T01:00:00Z':window.a10SourceDrift==='rollover_stamp'?'2026-11-25T24:00:00Z':'2026-11-25T01:00:00Z',
+ return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='older_stamp'?'2026-11-25T03:59:59.999999+03:00':
+ window.a10SourceDrift==='same_instant'?'2026-11-25T04:00:00.000000+03:00':
+ window.a10SourceDrift==='later_stamp'?'2026-11-25T01:00:00.000001Z':
+ window.a10Approval?(window.a10MutationCase==='approval_stale_read'?'2026-12-11T00:00:00.123455Z':'2026-12-11T00:00:00.123456Z'):
+ window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:window.a10SourceDrift==='calendar_stamp'?'2026-02-31T01:00:00Z':window.a10SourceDrift==='rollover_stamp'?'2026-11-25T24:00:00Z':'2026-11-25T01:00:00Z',
  available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
@@ -219,7 +223,7 @@ with sync_playwright() as pw:
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
  page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
- for mode in ('approval_false','approval_missing','approval_time_drift','approval_invalid_time',''):
+ for mode in ('approval_false','approval_missing','approval_time_drift','approval_invalid_time','approval_stale_read',''):
   page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
   page.locator('#ff76ManagerName').fill('QA manager');page.locator('#ff76ManagerNotes').fill('QA notes');page.locator('#ff76SaveApproval').click()
   if mode:
@@ -311,8 +315,15 @@ with sync_playwright() as pw:
  page.locator('#ff76Body [data-report-section=items]').wait_for()
  print('PASS STEP10 PDF preview and share, revoked detail blocks stale file even with unchanged access key',flush=True)
 
+ page.evaluate("window.a10Approval=null")
+ page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+ for mode in ('same_instant','later_stamp'):
+  page.evaluate("mode=>window.a10SourceDrift=mode",mode)
+  with page.expect_download(timeout=30000) as fresh:page.locator('#ff76CSV').click()
+  assert fresh.value.suggested_filename.endswith('.csv')
+ page.evaluate("window.a10SourceDrift=''")
  # A stable access key does not establish that the exported report values are current.
- for source,button in [('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download'),('calendar_stamp','ff76CSV'),('rollover_stamp','ff76Excel')]:
+ for source,button in [('older_stamp','ff76CSV'),('older_stamp','ff76Excel'),('older_stamp','ff76Preview'),('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download'),('calendar_stamp','ff76CSV'),('rollover_stamp','ff76Excel')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
   page.evaluate("source=>window.a10SourceDrift=source",source)
   page.locator('#'+button).click()
