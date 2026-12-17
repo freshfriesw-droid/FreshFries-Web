@@ -4324,9 +4324,42 @@ function appendPosReceiptReview(root,v){
    const button=create('button','ff360-btn','طباعة معاينة '+width+' ملم');button.type='button';button.dataset.ff360ReceiptPrintWidth=String(width);
    button.onclick=()=>{if(!section.isConnected||home.hidden||root!==home.querySelector('[data-ff360-financial-dev]')||root.dataset.ff360FinancialDev!=='sales')return;const current=readPosReceiptReview(centerRead()),match=current?.receipts.find(x=>x.technical_number===r.technical_number);if(!match||JSON.stringify(match)!==JSON.stringify(r)){status.textContent='تغيرت البيانات أو الصلاحية؛ أعد قراءة الفاتورة.';return;}status.textContent=printPosReceipt(match,current.as_of,width)?'تم طلب معاينة الطباعة من المتصفح؛ لم يتم تأكيد الطباعة على جهاز.':'تعذر فتح معاينة الطباعة.';};detail.append(button);
   }
+  if(window.FF360NativePrinter)appendThermalPrint(detail,section,root,r,status);
   detail.append(status);section.append(detail);
  }
  root.append(section);
+}
+// D3: thermal printing exists only inside the cashier Android shell, which injects FF360NativePrinter.
+let thermalModule=null,thermalBusy=false;
+const THERMAL_ERRORS={permission_required:'اسمح للتطبيق بالاتصال بأجهزة بلوتوث ثم أعد المحاولة.',bluetooth_unavailable:'هذا الجهاز لا يدعم بلوتوث.',bluetooth_off:'شغّل بلوتوث ثم أعد المحاولة.',not_paired:'الطابعة غير مقترنة. اقرنها من إعدادات بلوتوث في أندرويد.',connect_failed:'تعذر الاتصال بالطابعة. تأكد أنها مشغلة وقريبة.',write_failed:'انقطع الاتصال أثناء الإرسال؛ قد يخرج إيصال ناقص. تحقق من الطابعة قبل الإعادة.',busy:'هناك طباعة جارية؛ انتظر انتهاءها.',timeout:'لم تستجب الطابعة في الوقت المحدد. تحقق من خروج الإيصال قبل الإعادة.'};
+function appendThermalPrint(detail,section,root,r,status){
+ const box=create('div','');box.dataset.ff360ThermalPrint='';
+ const select=create('select','');select.hidden=true;select.setAttribute('aria-label','الطابعة الحرارية المقترنة');
+ const button=create('button','ff360-btn','طباعة حرارية 80 ملم');button.type='button';button.dataset.ff360ReceiptThermal='80';
+ const live=context=>section.isConnected&&!home.hidden&&root===home.querySelector('[data-ff360-financial-dev]')&&root.dataset.ff360FinancialDev==='sales'&&(!context||(context[0]===identity()&&context[1]===($x('ffx-branch')?.value||null)));
+ button.onclick=async()=>{
+  if(thermalBusy||!live())return;
+  const current=readPosReceiptReview(centerRead()),match=current?.receipts.find(x=>x.technical_number===r.technical_number);
+  if(!match||JSON.stringify(match)!==JSON.stringify(r)){status.textContent='تغيرت البيانات أو الصلاحية؛ أعد قراءة الفاتورة.';return;}
+  const context=[identity(),$x('ffx-branch')?.value||null],branch=(data?.branches||[]).find(b=>b.id===match.branch_id&&b.code===match.branch_code);
+  thermalBusy=true;button.disabled=true;status.textContent='جارٍ تجهيز الطباعة الحرارية…';
+  try{
+   thermalModule??=await import('./scripts/ff360-thermal-print.mjs?v=d3-thermal-20261217');
+   const printer=thermalModule.thermalPrinter();if(!printer)throw Error('no bridge');
+   let address=select.hidden?'':select.value;
+   if(!address){
+    const list=await printer.list();if(!live(context))return;
+    if(!list.length){status.textContent='لا توجد طابعة مقترنة. اقرن الطابعة من إعدادات بلوتوث في أندرويد ثم أعد المحاولة.';return;}
+    if(list.length>1){select.replaceChildren(...list.map(p=>{const o=create('option','',p.name+' — '+p.address);o.value=p.address;return o;}));select.hidden=false;status.textContent='اختر الطابعة ثم اضغط الطباعة مرة أخرى.';return;}
+    address=list[0].address;
+   }
+   if(!live(context))return;
+   const printed=await printer.printDevelopmentReceipt(address,match,{asOf:current.as_of,branchName:String(branch?.name||match.branch_code)});
+   if(live(context))status.textContent='أُرسل الإيصال إلى الطابعة ('+printed+' بايت). تحقق من خروجه؛ نسخة تطويرية غير تجارية.';
+  }catch(e){if(live(context))status.textContent=THERMAL_ERRORS[e?.code]||'تعذرت الطباعة الحرارية. لم يُرسل الإيصال أو لم يكتمل إرساله.';}
+  finally{thermalBusy=false;button.disabled=false;}
+ };
+ box.append(select,button);detail.append(box);
 }
 function paintFinancialDev(v,scopeText){
  const root=home.querySelector('[data-ff360-financial-dev]');if(receiptPrintContext&&(!root||!v||receiptPrintContext[0]!==identity()||receiptPrintContext[1]!==v.branch_id||root.dataset.ff360FinancialDev!=='sales'))clearReceiptPrint();if(!root)return;
