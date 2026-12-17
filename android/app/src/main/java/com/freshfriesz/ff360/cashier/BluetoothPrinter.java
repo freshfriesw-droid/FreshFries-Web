@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.os.Build;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -14,7 +15,8 @@ import java.util.UUID;
 /**
  * Sends a validated raster job to an already paired printer over classic Bluetooth (SPP).
  * Pairing happens in Android's own Bluetooth settings; this class never scans or pairs.
- * Callers hold BLUETOOTH_CONNECT (Android 12+) before calling.
+ * Callers hold BLUETOOTH_CONNECT (Android 12+) before calling. The app never holds BLUETOOTH_SCAN,
+ * so on Android 12+ nothing here may touch discovery (cancelDiscovery needs SCAN there).
  */
 @SuppressLint("MissingPermission")
 final class BluetoothPrinter {
@@ -44,6 +46,15 @@ final class BluetoothPrinter {
 
     private BluetoothPrinter() {}
 
+    /**
+     * Whether print() may cancel a running discovery before connecting. Below Android 12 that needs
+     * BLUETOOTH_ADMIN, which the manifest grants up to API 30; from Android 12 it needs BLUETOOTH_SCAN,
+     * which this app does not request, so it is skipped (the app never starts a discovery itself).
+     */
+    static boolean cancelsDiscovery(int sdk) {
+        return sdk < Build.VERSION_CODES.S;
+    }
+
     static List<Printer> paired(BluetoothAdapter adapter) throws PrintError {
         if (adapter == null) throw new PrintError("bluetooth_unavailable");
         if (!adapter.isEnabled()) throw new PrintError("bluetooth_off");
@@ -67,7 +78,7 @@ final class BluetoothPrinter {
             if (address.equals(d.getAddress())) target = d;
         }
         if (target == null) throw new PrintError("not_paired");
-        adapter.cancelDiscovery();
+        if (cancelsDiscovery(Build.VERSION.SDK_INT)) adapter.cancelDiscovery();
         BluetoothSocket socket = null;
         try {
             socket = target.createRfcommSocketToServiceRecord(SPP);

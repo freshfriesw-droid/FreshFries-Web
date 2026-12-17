@@ -20,6 +20,9 @@ MUTANTS = {
     'lowercase address': ('BridgeRequest.java', '"[0-9A-F]{2}(:[0-9A-F]{2}){5}"', '"(?i)[0-9A-F]{2}(:[0-9A-F]{2}){5}"'),
     'string version accepted': ('BridgeRequest.java', ' || !(o.opt("v") instanceof Integer)', ''),
     'any op': ('BridgeRequest.java', 'throw new IllegalArgumentException("bad_op");', 'return new BridgeRequest(id, op, null, null);'),
+    'discovery cancelled on Android 12+': ('BluetoothPrinter.java', 'if (cancelsDiscovery(Build.VERSION.SDK_INT)) adapter.cancelDiscovery();', 'adapter.cancelDiscovery();'),
+    'guard includes Android 12': ('BluetoothPrinter.java', 'return sdk < Build.VERSION_CODES.S;', 'return sdk <= Build.VERSION_CODES.S;'),
+    'discovery never cancelled on old Android': ('BluetoothPrinter.java', 'return sdk < Build.VERSION_CODES.S;', 'return false;'),
 }
 extra = shlex.split(os.environ.get('FF360_GRADLE_ARGS', ''))
 survived = 0
