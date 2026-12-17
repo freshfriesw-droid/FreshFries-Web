@@ -1,6 +1,7 @@
 """Read-only exact-commit Worker preview and production verification; no provider credentials."""
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -74,6 +75,45 @@ def read(url, limit):
         return code, b''
 
 
+class NoCommentRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('credentialed comment redirect refused')
+
+
+def comments_api(pr):
+    need(re.fullmatch(r'[1-9][0-9]{0,8}', pr), 'invalid PR')
+    return 'https://api.github.com/repos/' + REPO + '/issues/' + pr + '/comments?per_page=100'
+
+
+def read_with_job_token(api, token):
+    # The existing Actions job token may reach only the fixed public GitHub GET.
+    # No redirect, provider credential, arbitrary URL, body logging or subprocess.
+    need(re.fullmatch(r'https://api\.github\.com/repos/' + re.escape(REPO) + r'/issues/[1-9][0-9]{0,8}/comments\?per_page=100', api), 'unexpected comments API')
+    need(isinstance(token, str) and re.fullmatch(r'[A-Za-z0-9._-]{20,512}', token), 'invalid job token format')
+    req = Request(api, method='GET', headers={'User-Agent': 'FF360-read-only-preview-qa', 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token, 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity'})
+    try:
+        with build_opener(NoCommentRedirect()).open(req, timeout=12) as res:
+            body = res.read(4 * 1024 * 1024 + 1)
+            need(len(body) <= 4 * 1024 * 1024, 'response exceeds bounded size')
+            return res.status, body
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        return code, b''
+
+
+def read_comments(api, token, use_auth=False):
+    if use_auth:
+        status, body = read_with_job_token(api, token)
+        return status, body, True
+    status, body = read(api, 4 * 1024 * 1024)
+    if status in (403, 429) and token:
+        print('Anonymous comments refused; trying existing read-only job token', flush=True)
+        status, body = read_with_job_token(api, token)
+        return status, body, True
+    return status, body, False
+
+
 def matches(path, expected, actual):
     if actual == expected:
         return True
@@ -123,17 +163,25 @@ def failure_kind(exc):
             'cross-origin or non-HTTPS redirect refused': 'redirect-refused',
             'response exceeds bounded size': 'response-too-large',
             'unexpected comments response': 'unexpected-comments',
+            'credentialed comment redirect refused': 'comment-redirect-refused',
+            'unexpected comments API': 'unexpected-comments-api',
+            'invalid job token format': 'invalid-job-token',
         }.get(message, 'invalid-value')
     return type(exc).__name__
 
 
 def main(pr, sha):
-    need(re.fullmatch(r'[1-9][0-9]{0,8}', pr), 'invalid PR')
+    api = comments_api(pr)
+    # This token is supplied only by the existing same-repository preview job.
+    # Remove it from the process environment before git subprocesses or HTTP checks.
+    token = os.environ.pop('FF360_GITHUB_READ_TOKEN', '')
     paths = checkout_paths(sha)
-    api = 'https://api.github.com/repos/' + REPO + '/issues/' + pr + '/comments?per_page=100'
+    use_auth = False
     for attempt in range(10):
         try:
-            status, body = read(api, 4 * 1024 * 1024)
+            status, body, use_auth = read_comments(api, token, use_auth)
+            if status in (403, 429):
+                raise SystemExit('BLOCKED: public comments API refused; no permission expansion')
             need(status == 200, 'GitHub comments unavailable: HTTP ' + str(status))
             comments = json.loads(body)
             need(isinstance(comments, list), 'unexpected comments response')
@@ -240,6 +288,77 @@ class Tests(unittest.TestCase):
                 production_main(self.sha)
             self.assertEqual(run.call_count, 10)
             self.assertEqual(delay.call_count, 9)
+
+    def test_comment_fallback_only_on_public_refusal(self):
+        api = comments_api('123')
+        token = 'synthetic_test_token_not_a_secret'
+        for status in (200, 404, 500):
+            with patch(__name__ + '.read', return_value=(status, b'public')) as anon, \
+                 patch(__name__ + '.read_with_job_token') as auth:
+                self.assertEqual(read_comments(api, token), (status, b'public', False))
+                anon.assert_called_once_with(api, 4 * 1024 * 1024)
+                auth.assert_not_called()
+        for status in (403, 429):
+            with patch(__name__ + '.read', return_value=(status, b'')) as anon, \
+                 patch(__name__ + '.read_with_job_token', return_value=(200, b'public')) as auth:
+                self.assertEqual(read_comments(api, token), (200, b'public', True))
+                anon.assert_called_once_with(api, 4 * 1024 * 1024)
+                auth.assert_called_once_with(api, token)
+        with patch(__name__ + '.read', return_value=(403, b'')), \
+             patch(__name__ + '.read_with_job_token') as auth:
+            self.assertEqual(read_comments(api, ''), (403, b'', False))
+            auth.assert_not_called()
+
+    def test_job_token_exact_get_no_redirect(self):
+        api = comments_api('123')
+        token = 'synthetic_test_token_not_a_secret'
+        with patch(__name__ + '.build_opener') as opener:
+            for bad in (api.replace('api.github.com', 'other.invalid'), api.replace('https:', 'http:'), api + '&extra=1', api.replace('/issues/', '/pulls/'), self.base):
+                with self.assertRaises(ValueError):
+                    read_with_job_token(bad, token)
+            with self.assertRaises(ValueError):
+                read_with_job_token(api, token + '\n')
+            opener.assert_not_called()
+            res = opener.return_value.open.return_value.__enter__.return_value
+            res.status = 200
+            res.read.return_value = b'[]'
+            self.assertEqual(read_with_job_token(api, token), (200, b'[]'))
+            self.assertIsInstance(opener.call_args.args[0], NoCommentRedirect)
+            req = opener.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url, api)
+            self.assertEqual(req.get_method(), 'GET')
+            self.assertEqual(req.get_header('Authorization'), 'Bearer ' + token)
+        for dest in (api, self.base, 'https://other.invalid'):
+            with self.assertRaises(ValueError):
+                NoCommentRedirect().redirect_request(None, None, 302, '', {}, dest)
+
+    def test_preview_fallback_never_forwards_token(self):
+        api = comments_api('123')
+        token = 'synthetic_test_token_not_a_secret'
+        body = json.dumps([self.comment()]).encode()
+        with patch.dict(os.environ, {'FF360_GITHUB_READ_TOKEN': token}), \
+             patch(__name__ + '.checkout_paths', return_value=['index.html']) as paths, \
+             patch(__name__ + '.read_comments', return_value=(200, body, True)) as comments, \
+             patch(__name__ + '.verify') as run:
+            main('123', self.sha)
+            self.assertNotIn('FF360_GITHUB_READ_TOKEN', os.environ)
+            paths.assert_called_once_with(self.sha)
+            comments.assert_called_once_with(api, token, False)
+            self.assertEqual(run.call_args.args[0], self.base)
+            self.assertIs(run.call_args.args[3], read)
+            self.assertNotIn(token, repr(run.call_args))
+        with patch(__name__ + '.read', side_effect=AssertionError('anonymous repeated')), \
+             patch(__name__ + '.read_with_job_token', return_value=(403, b'')) as auth:
+            self.assertEqual(read_comments(api, token, True), (403, b'', True))
+            auth.assert_called_once_with(api, token)
+        with patch.dict(os.environ, {'FF360_GITHUB_READ_TOKEN': token}), \
+             patch(__name__ + '.checkout_paths', return_value=['index.html']), \
+             patch(__name__ + '.read_comments', return_value=(403, b'', True)), \
+             patch(__name__ + '.verify') as run, patch(__name__ + '.time.sleep') as delay:
+            with self.assertRaises(SystemExit):
+                main('123', self.sha)
+            run.assert_not_called()
+            delay.assert_not_called()
 
     def test_safe_diagnostics(self):
         self.assertEqual(failure_kind(ValueError('GitHub comments unavailable: HTTP 403')), 'comments-http-403')

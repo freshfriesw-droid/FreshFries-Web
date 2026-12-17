@@ -55,6 +55,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FF360_GITHUB_READ_TOKEN: ${{ github.token }}
         run: python3 scripts/ff360-worker-preview-probe.py "$PR_NUMBER" "$HEAD_SHA"
 
   worker-production-http:
