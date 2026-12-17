@@ -63,15 +63,22 @@ If gaps appear, retry with `bandHeight: 24`.
 In the manager centre's development receipt review, each receipt gets a **«طباعة حرارية 80 ملم»** button. It appears only inside the cashier Android shell (`android/`), which injects `FF360NativePrinter`. In any other browser the page is unchanged and the bundle is never loaded.
 
 - **The pipeline:** `developmentReceiptModel` → `renderReceiptImage` (80 mm, 576 dots) → `buildReceiptJob` (feed 4 lines, no cut command) → the shell's Bluetooth bridge. The RPP300 is a portable printer with a tear bar, so no cut command is sent. Every step validates first: an inconsistent receipt or a bad address throws before anything reaches the bridge.
-- **Choosing the printer:** pairing happens in Android's Bluetooth settings. With one paired device the job goes straight to it. With several, the page shows a list, and the chosen printer is reused for that receipt. With none, the page explains how to pair.
+- **Choosing the printer, always explicitly:** pairing happens in Android's Bluetooth settings, and Android does not say which paired devices are printers. The button lists the paired devices. The cashier picks one from a list showing each name and address, with nothing preselected even when there is only one, and then confirms. Nothing is sent without that confirmation. With no paired devices, the page explains how to pair.
 - **What a success means:** the shell reports the bytes written to the Bluetooth socket. That is not proof that a receipt came out, so the status asks the cashier to check the paper. Error codes from the shell are shown in plain Arabic (Bluetooth off, not paired, connection failed, interrupted write, timeout).
-- **Stale data:** the receipt is re-read and compared before printing, and the session and branch are re-checked after every wait. A button left from older data sends nothing.
+- **Stale data:** the receipt, the session and the branch are re-read immediately before the job is built and sent, and again after the device list. If the review changes while the list is loading, the old controls are removed and send nothing.
 - **Published file:** `pos/print/` is source only and is not published. The page loads `scripts/ff360-thermal-print.mjs`, which `node pos/print/build-runtime.mjs` generates from the five modules. Each module becomes its own function scope. Only single-line named imports and `export const`/`export function` are rewritten; any other module syntax fails the build. The bundle header lists each source's Git blob. CI runs `--check`, so a hand edit or a stale bundle fails. The P2 regression and the Worker asset allowlist pin the bundle by blob.
 
 **Checks:**
 - `node --test pos/print/thermal-print.test.mjs`: the job is 80 mm, fed and uncut. The fake bridge receives exactly the built job, invalid receipts or addresses send nothing, and the bundle equals its build and behaves the same as the sources.
 - `node pos/print/thermal-print.mutants.mjs`: 13 mutants. The bundle is rebuilt from each mutant first, so behaviour kills it, not the drift check.
-- `python scripts/ff360-center-qa.py`: in real Chrome, at two widths, the button is absent without the bridge. With a fake bridge it covers: one printer (list, then one raster job); several printers (choose, then print to the chosen one); none; a Bluetooth error; a stale button.
+- `python scripts/ff360-center-qa.py`: in real Chrome, at two widths, the button is absent without the bridge. With a fake bridge it covers:
+  - one device: an explicit choice is required, and confirm without a choice sends nothing;
+  - several devices: nothing preselected, and the chosen device gets the job;
+  - a lone non-printer device: never sent to;
+  - no devices;
+  - a Bluetooth error;
+  - the review changing while the list is pending;
+  - a stale confirm after the data changes.
 
 **Field test (needs the owner's approval, on one branch's RPP300):** install the debug APK from the Android workflow on a branch tablet, pair the printer in Android settings, log in as manager and print one development receipt. Then check the four test-pattern points above, plus:
 1. The Arabic is legible.
