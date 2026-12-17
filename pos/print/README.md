@@ -42,7 +42,7 @@ const bytes = buildReceiptJob(renderReceiptImage(receipt, { paper: 80 }), { pape
   
   On any mismatch nothing is printed. No printed value is computed.
 - **`DEV-` technical numbers only.** The receipt is marked as a non-commercial development copy, not a tax invoice or proof of payment.
-- **Times are printed in Asia/Aden (UTC+3)** whatever the device's time zone. The tests run under `Pacific/Kiritimati` to prove it.
+- **Times are printed in Asia/Aden (UTC+3)** whatever the device's time zone. The tests run under `Pacific/Kiritimati` to prove it. Both timestamps must carry an explicit zone (`Z` or `±HH:MM`) and be real calendar times: zone-less text would be read in the device's zone, so it is rejected, and `Date.parse` is not used.
 
 **Not here yet (later packages):** reprint and journal rules, and printing from the cashier's own sale screen. Those need the authorised cashier/device integration and a field test on the branch printer.
 

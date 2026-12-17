@@ -24,6 +24,13 @@ const mutants = {
   'computed total printed': ["({ label, value: r[k], strong: k === 'total' })", "({ label, value: k === 'total' ? String((t.items_subtotal + t.delivery_fee) / 100n) : r[k], strong: k === 'total' })"],
   'wrong strong row': ["strong: k === 'total'", "strong: k === 'collected'"],
   'unit price note dropped': ["notes: ['سعر الوحدة: ' + x.unit_price]", "notes: []"],
+  'zone-less timestamp accepted': ["(?:(Z)|([+-])(\\d{2}):(\\d{2}))$/", "(?:(Z)|([+-])(\\d{2}):(\\d{2}))?$/"],
+  'calendar not checked': ["y < 2000 || new Date(local).toISOString().slice(0, 19) !== value.slice(0, 19)", "y < 2000"],
+  'old years accepted': ["y < 2000 || new Date", "y < 0 || new Date"],
+  'offset sign ignored': ["(m[9] === '-' ? -1 : 1) * ", ""],
+  'offset bound dropped': ["if (oh > 14 || om > 59) fail(", "if (false) fail("],
+  'fraction digits unbounded': ["(?:\\.(\\d{1,6}))?", "(?:\\.(\\d+))?"],
+  'milliseconds dropped': ["Date.UTC(y, mo - 1, d, h, mi, s, ms)", "Date.UTC(y, mo - 1, d, h, mi, s, 0)"],
 };
 const dir = await mkdtemp(join(tmpdir(), 'ff360-receipt-model-mutants-'));
 let survived = 0;

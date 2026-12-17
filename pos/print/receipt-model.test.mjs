@@ -102,6 +102,23 @@ test('inconsistent or unsafe receipts are refused, so nothing is printed', () =>
   assert.throws(() => developmentReceiptModel(sample(), { ...opts, asOf: undefined }), TypeError, 'asOf required');
 });
 
+test('timestamps need an explicit zone and a real calendar time', () => {
+  // Zone-less text would be read in the device's time zone (this file runs under Kiritimati).
+  for (const bad of ['2026-12-16T12:30:00', '2026-12-16 12:30:00Z', '2026-12-16', '2026-12-16T12:30Z', '2026-02-30T10:00:00Z', '2026-12-16T24:00:00Z',
+    '2026-12-16T12:60:00Z', '2026-12-16T12:30:60Z', '2026-12-16T12:30:00+15:00', '2026-12-16T12:30:00+03:60', '2026-12-16T12:30:00.1234567Z', '1999-12-31T23:00:00Z', ' 2026-12-16T12:30:00Z']) {
+    const r = sample();
+    r.issued_at = bad;
+    assert.throws(() => developmentReceiptModel(r, opts), TypeError, 'issued_at ' + bad);
+    assert.throws(() => developmentReceiptModel(sample(), { ...opts, asOf: bad }), TypeError, 'asOf ' + bad);
+  }
+  const at = (issued, asOf = opts.asOf) => developmentReceiptModel({ ...sample(), issued_at: issued }, { ...opts, asOf }).meta.slice(3, 5).map(x => x.value);
+  assert.deepEqual(at('2026-12-17T00:30:00+03:00'), ['2026-12-17 00:30', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-16T16:30:00-05:00'), ['2026-12-17 00:30', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-16T21:30:00.123456+00:00', '2026-12-16T23:00:00.5Z'), ['2026-12-17 00:30', '2026-12-17 02:00']);
+  assert.deepEqual(at('2024-02-29T21:30:00Z', '2024-02-29T22:00:00Z'), ['2024-03-01 00:30', '2024-03-01 01:00']);
+  assert.throws(() => at('2026-12-16T23:00:00.001Z'), TypeError, 'one millisecond after the review');
+});
+
 test('the adapter is display only: no network, storage, DOM or clock access', () => {
   const src = readFileSync(new URL('./receipt-model.mjs', import.meta.url), 'utf8');
   for (const token of ['fetch(', 'XMLHttpRequest', 'localStorage', 'sessionStorage', 'indexedDB', 'document.', 'window.', 'Date.now', 'new Date()', 'toLocale', 'Math.round', 'toFixed', 'parseFloat', 'Number(']) {
