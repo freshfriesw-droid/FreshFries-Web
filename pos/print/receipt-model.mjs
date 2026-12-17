@@ -38,11 +38,24 @@ function cents(value, where) {
   return c;
 }
 
+// RFC 3339 with an explicit zone ('Z' or ±HH:MM), as PostgreSQL writes timestamptz to JSON.
+// Zone-less text would be read in the device's own time zone, so it is rejected; so are
+// impossible calendar dates and times. Date.parse is not used.
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(?:(Z)|([+-])(\d{2}):(\d{2}))$/;
+
 function instant(value, where) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) fail(where + ' is not a timestamp');
-  const ms = Date.parse(value);
-  if (!Number.isFinite(ms)) fail(where + ' is not a timestamp');
-  return ms;
+  const m = typeof value === 'string' ? INSTANT.exec(value) : null;
+  if (!m) fail(where + ' is not a timestamp with an explicit time zone');
+  const int = x => parseInt(x, 10);
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(int);
+  const ms = int((m[7] || '0').padEnd(3, '0').slice(0, 3));
+  const local = Date.UTC(y, mo - 1, d, h, mi, s, ms);
+  // An impossible field (Feb 30, 24:00, :60) rolls over in Date.UTC, so the round trip differs.
+  if (y < 2000 || new Date(local).toISOString().slice(0, 19) !== value.slice(0, 19)) fail(where + ' is not a valid calendar time');
+  if (m[8]) return local;
+  const oh = int(m[10]), om = int(m[11]);
+  if (oh > 14 || om > 59) fail(where + ' has an invalid time zone offset');
+  return local - (m[9] === '-' ? -1 : 1) * (oh * 60 + om) * 60000;
 }
 
 /** 'YYYY-MM-DD HH:MM' in Asia/Aden, independent of the device's time zone and locale. */
