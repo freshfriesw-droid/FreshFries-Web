@@ -13,7 +13,7 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
   - **`print`** a job to one of those paired devices. The job must be exactly the ESC/POS raster shape that `pos/print/escpos-raster.mjs` produces (`RasterJob.check`):
     - `ESC @`, then `GS v 0` raster bands of 48 or 72 bytes per row, at most 20000 rows in total;
     - then `ESC d n`, then optionally `GS V 66 0`.
-    
+
     Text, code pages, settings commands and cash-drawer pulses are refused.
 - One print at a time. Jobs are sent in 512-byte chunks with an 8 ms pause, then the link is held open briefly so the printer can drain its buffer. These timings are tuned by field test only.
 - **Permissions (checked on the built APK by `tools/apk-check.py`):** `INTERNET`, `BLUETOOTH_CONNECT` (Android 12+), and the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` on Android ≤ 11. No location, no scanning, no storage. `BLUETOOTH_SCAN` is never requested, so on Android 12+ the code never touches discovery (`cancelDiscovery` needs SCAN there); below Android 12 it cancels a running discovery before connecting, which `BLUETOOTH_ADMIN` covers. `BluetoothPrinterTest` checks the guard, the source and the manifest.
