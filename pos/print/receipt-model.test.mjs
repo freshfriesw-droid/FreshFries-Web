@@ -117,6 +117,16 @@ test('timestamps need an explicit zone and a real calendar time', () => {
   assert.deepEqual(at('2026-12-16T21:30:00.123456+00:00', '2026-12-16T23:00:00.5Z'), ['2026-12-17 00:30', '2026-12-17 02:00']);
   assert.deepEqual(at('2024-02-29T21:30:00Z', '2024-02-29T22:00:00Z'), ['2024-03-01 00:30', '2024-03-01 01:00']);
   assert.throws(() => at('2026-12-16T23:00:00.001Z'), TypeError, 'one millisecond after the review');
+  // Ordering keeps all six fraction digits, across equivalent offsets; the printed minute is unchanged.
+  assert.deepEqual(at('2026-12-16T23:00:00.000000Z'), ['2026-12-17 02:00', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-17T02:00:00.000000+03:00'), ['2026-12-17 02:00', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-16T23:00:00.000001Z', '2026-12-17T02:00:00.000001+03:00'), ['2026-12-17 02:00', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-16T23:00:00.000999Z', '2026-12-16T12:00:00.000999-11:00'), ['2026-12-17 02:00', '2026-12-17 02:00']);
+  assert.deepEqual(at('2026-12-16T23:00:00.000999Z', '2026-12-16T23:00:00.001Z'), ['2026-12-17 02:00', '2026-12-17 02:00']);
+  for (const [issued, asOf] of [['2026-12-16T23:00:00.000001Z', opts.asOf], ['2026-12-17T02:00:00.000001+03:00', opts.asOf],
+    ['2026-12-16T23:00:00.000002Z', '2026-12-17T02:00:00.000001+03:00'], ['2026-12-16T23:00:00.000999Z', '2026-12-16T23:00:00.000998Z']]) {
+    assert.throws(() => at(issued, asOf), TypeError, 'one microsecond after the review: ' + issued + ' / ' + asOf);
+  }
 });
 
 test('the adapter is display only: no network, storage, DOM or clock access', () => {
