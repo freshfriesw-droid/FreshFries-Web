@@ -9,14 +9,14 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
 - Loads only `https://freshfriesz.com` inside the app. Any other `https` link opens in the device's browser, and non-`https` navigations are dropped. Examples of links that leave the app: Google sign-in pages, which Google blocks inside WebViews; WhatsApp; maps.
 - Exposes one bridge object, `FF360NativePrinter`. It is injected through `WebViewCompat.addWebMessageListener` into **main-frame pages of exactly `https://freshfriesz.com`**, never into other origins or iframes.
 - The bridge can only:
-  - **`list`** the devices already paired in Android's Bluetooth settings. It never scans, pairs or asks for location.
+  - **`list`** the devices already paired in Android's Bluetooth settings. It never scans, pairs or asks for location. Android does not say which paired devices are printers, so the page always asks the cashier to pick and confirm the device by name and address.
   - **`print`** a job to one of those paired devices. The job must be exactly the ESC/POS raster shape that `pos/print/escpos-raster.mjs` produces (`RasterJob.check`):
     - `ESC @`, then `GS v 0` raster bands of 48 or 72 bytes per row, at most 20000 rows in total;
     - then `ESC d n`, then optionally `GS V 66 0`.
     
     Text, code pages, settings commands and cash-drawer pulses are refused.
 - One print at a time. Jobs are sent in 512-byte chunks with an 8 ms pause, then the link is held open briefly so the printer can drain its buffer. These timings are tuned by field test only.
-- **Permissions (checked on the built APK by `tools/apk-check.py`):** `INTERNET`, `BLUETOOTH_CONNECT` (Android 12+), and the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` on Android ≤ 11. No location, no scanning, no storage.
+- **Permissions (checked on the built APK by `tools/apk-check.py`):** `INTERNET`, `BLUETOOTH_CONNECT` (Android 12+), and the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` on Android ≤ 11. No location, no scanning, no storage. `BLUETOOTH_SCAN` is never requested, so on Android 12+ the code never touches discovery (`cancelDiscovery` needs SCAN there); below Android 12 it cancels a running discovery before connecting, which `BLUETOOTH_ADMIN` covers. `BluetoothPrinterTest` checks the guard, the source and the manifest.
 - **Hardening:**
   - no cleartext traffic, no file or content access from the WebView, no mixed content, no pop-up windows;
   - app backup and device transfer are off;
