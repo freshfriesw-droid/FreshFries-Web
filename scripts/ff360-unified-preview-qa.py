@@ -48,6 +48,13 @@ def main():
   area(reserve).fill('1 changed');page.evaluate('delayed=false;resolveCatalog()')
   page.wait_for_timeout(100);assert review(reserve).is_hidden()
   area('ff49ReserveSave').click();review(reserve).locator('.synthetic-review').wait_for();assert page.evaluate('saves.length')==3
+  # No input or reset event accompanies this session generation change.
+  area(reserve).fill('1 delayed');page.evaluate('delayed=true;resolveCatalog=null')
+  area('ff49ReserveSave').click();page.wait_for_function('typeof resolveCatalog==="function"')
+  page.evaluate('ff28Epoch++;delayed=false;resolveCatalog()')
+  review(reserve).wait_for(state='hidden',timeout=3000)
+  assert page.evaluate('saves.length')==3
+  area('ff49ReserveSave').click();review(reserve).locator('.synthetic-review').wait_for()
   # Same account reset must discard approved preview and visible content.
   page.evaluate("window.dispatchEvent(new Event('ff-luxe-session-reset'))")
   assert review(reserve).is_hidden() and review(change).is_hidden()
@@ -95,6 +102,34 @@ def main():
   area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
   area('ff50RequestSave').click();page.wait_for_function('submits.length===1')
   assert page.evaluate("submits[0].p_order==='order1'&&submits[0].p_items[0].price===2")
+  # Keep the form unchanged while a catalog refresh changes the quoted price.
+  # Run the actual reservation handler, including its post-load evidence check.
+  start=html.index("$('ff49ReserveSave').onclick=async()=>")
+  end=html.index("document.addEventListener('click',async event=>",start)
+  page.evaluate("""() => {
+   data.role='manager';window.ff49ReserveBusy=false;window.reservations=[];
+   for(const name of ['Name','Phone','Notes','Pickup']){
+    const field=document.createElement('input');field.id='ff49Reserve'+name;document.body.append(field);
+   }
+   window.ff27Submit=async(kind,args)=>reservations.push({kind,args});
+   window.ff49RefreshReservations=async()=>{};
+   window.quote=2;window.ff49ParseItemsAndNotes=t=>({items:[{name:t,qty:1,price:quote}],errors:[],meta:{},notes:''});
+  }""")
+  page.add_script_tag(content=html[start:end])
+  area(reserve).fill('1 reservation')
+  area('ff49ReserveSave').click();review(reserve).locator('.synthetic-review').wait_for()
+  page.evaluate('delayed=true;resolveSave=null')
+  area('ff49ReserveSave').click();page.wait_for_function('typeof resolveSave==="function"')
+  page.evaluate('quote=3;delayed=false;resolveSave()')
+  page.wait_for_function('!ff49ReserveBusy')
+  assert page.evaluate('reservations.length')==0 and review(reserve).is_hidden()
+  assert area(reserve).input_value()=='1 reservation'
+  area('ff49ReserveSave').click();review(reserve).locator('.synthetic-review').wait_for()
+  assert page.evaluate('reservations.length')==0
+  area('ff49ReserveSave').click();page.wait_for_function('reservations.length===1')
+  assert page.evaluate("reservations[0].kind==='reservation'&&reservations[0].args.p_items[0].price===3")
+  page.evaluate("data.role='supervisor'")
+  print("PASS F6 delayed epoch, changed reservation quote and explicit re-review",flush=True)
   # The same physical editor can be reused for another order or branch.
   # A stale open menu must not apply its tiles or undo to that destination.
   page.evaluate("""() => {
