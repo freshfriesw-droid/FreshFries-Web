@@ -53,7 +53,11 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
    if(comparison){const states=new Set(['match','different','not_comparable']);if(!Array.isArray(v.comparison)||v.comparison.length!==2||v.comparison.some((r,i)=>!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==3||r.branch!==['sam_mall','khamseen'][i]||!states.has(r.content)||!states.has(r.imageLinkCounts)||(r.content==='match'?r.imageLinkCounts==='not_comparable':r.imageLinkCounts!=='not_comparable')))throw fail('INVALID_RESPONSE');}
    return v;
   },
-  async menuCopyPreview(input){
+  async menuCopyPreview(request){
+   // Take a plain snapshot before token retrieval. Validate, send and check
+   // the same values even if the caller changes branches while awaiting auth.
+   if(!request||typeof request!=='object'||Array.isArray(request))throw fail('INVALID_REQUEST');
+   const input={...request};
    const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
    const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
    const count=v=>Number.isSafeInteger(v)&&v>=0&&v<=4000;
@@ -61,6 +65,18 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
    const v=await json('menu-copy-preview',input),complete=v.phase==='complete',keys=['mode','target','scanId','revision','phase','sourcePhotos','targetPhotos','checkedPhotos'];
    if(complete)keys.push('result','missingPhotos','ambiguousPhotos','matchedPhotos');
    if(!exact(v,keys)||v.mode!=='preview_only'||v.target!==input.target||!uuid(v.scanId)||!['inventory','photos','verify_inventory','finalize','complete'].includes(v.phase)||!Number.isSafeInteger(v.revision)||v.revision<0||v.revision>=10000||input.action==='start'&&(v.revision!==0||v.phase!=='inventory')||input.action==='advance'&&v.revision!==input.revision+1||input.action==='advance'&&v.scanId!==input.scanId||![v.sourcePhotos,v.targetPhotos,v.checkedPhotos].every(count)||v.sourcePhotos>2000||v.targetPhotos>2000||v.checkedPhotos>v.sourcePhotos+v.targetPhotos||complete&&(!['different','unchanged','blocked_media'].includes(v.result)||![v.missingPhotos,v.ambiguousPhotos,v.matchedPhotos].every(count)||v.checkedPhotos!==v.sourcePhotos+v.targetPhotos))throw fail('INVALID_RESPONSE');
+   const total=v.sourcePhotos+v.targetPhotos;
+   if((v.phase==='inventory'&&v.checkedPhotos!==0)||
+      (input.action==='start'&&v.targetPhotos!==0)||
+      (['verify_inventory','finalize'].includes(v.phase)&&v.checkedPhotos!==total))throw fail('INVALID_RESPONSE');
+   if(complete){
+    // Counts are distinct keys. Several source photos may share a target,
+    // but an ambiguous hash needs at least two targets of its own.
+    const unresolved=v.missingPhotos+v.ambiguousPhotos;
+    if((v.result==='blocked_media')!==(unresolved>0)||
+       unresolved+v.matchedPhotos>v.sourcePhotos||
+       v.matchedPhotos+(v.ambiguousPhotos?2:0)>v.targetPhotos)throw fail('INVALID_RESPONSE');
+   }
    return v;
   },
   async status(){const v=await json('status',{});if(Object.keys(v).length!==1||!['disconnected','connected','stopped','reauthorize','revoke_pending'].includes(v.state))throw fail('INVALID_RESPONSE');return {state:v.state};}

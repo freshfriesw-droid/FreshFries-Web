@@ -82,10 +82,35 @@ test('D168 image preview is restricted to approved targets and exact bounded res
  for(const bad of [{...input,target:'cairo'},{...input,write:true},{...input,action:'advance',scanId,revision:-1}])await assert.rejects(a.c.menuCopyPreview(bad),/INVALID_REQUEST/);
  assert.equal(a.calls.length,1);
  for(const bad of [{...v,target:'khamseen'},{...v,revision:1},{...v,phase:'complete'},{...v,checkedPhotos:3},{...v,sourcePhotos:2001},{...v,token:'fixture'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(input),/INVALID_RESPONSE/);
- const next={target:'sam_mall',action:'advance',scanId,revision:0},done={...v,revision:1,phase:'complete',targetPhotos:2,checkedPhotos:4,result:'different',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
+ const next={target:'sam_mall',action:'advance',scanId,revision:0},done={...v,revision:1,phase:'complete',targetPhotos:2,checkedPhotos:4,result:'blocked_media',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
  assert.deepEqual(await transportFixture({reply:done}).c.menuCopyPreview(next),done);
  for(const bad of [{...done,revision:2},{...done,scanId:'12345678-1234-4234-8234-123456789abd'},{...done,checkedPhotos:3},{...done,fingerprint:'fixture'},{...done,result:'write_ready'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(next),/INVALID_RESPONSE/);
  a.invalidate();await assert.rejects(a.c.menuCopyPreview(input),/SESSION_CHANGED/);assert.equal(a.calls.length,1);
 });
 
 test('D168 status accepts only the current read-only checkpoint response, never restarts or exposes private values',async()=>{const input={target:'sam_mall',action:'status'},v={mode:'preview_only',target:'sam_mall',scanId:'12345678-1234-4234-8234-123456789abc',revision:7,phase:'photos',sourcePhotos:2,targetPhotos:2,checkedPhotos:3};const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuCopyPreview(input),v);assert.deepEqual(JSON.parse(a.calls[0].options.body),input);const done={...v,revision:8,phase:'complete',checkedPhotos:4,result:'unchanged',missingPhotos:0,ambiguousPhotos:0,matchedPhotos:2};assert.deepEqual(await transportFixture({reply:done}).c.menuCopyPreview(input),done);for(const bad of [{...v,revision:-1},{...v,revision:10000},{...v,target:'khamseen'},{...v,token:'private'},{...done,fingerprint:'private'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(input),/INVALID_RESPONSE/);await assert.rejects(a.c.menuCopyPreview({...input,scanId:v.scanId}),/INVALID_REQUEST/);assert.equal(a.calls.length,1);});
+
+test('D168 pins the validated preview request across the asynchronous session read',async()=>{
+ const scanId='12345678-1234-4234-8234-123456789abc';
+ const reply={mode:'preview_only',target:'sam_mall',scanId,revision:0,phase:'inventory',sourcePhotos:2,targetPhotos:0,checkedPhotos:0};
+ const a=transportFixture({reply}),input={target:'sam_mall',action:'start'};
+ const pending=a.c.menuCopyPreview(input);
+ input.target='khamseen';input.action='status';input.extra=true;
+ assert.deepEqual(await pending,reply);
+ assert.deepEqual(JSON.parse(a.calls[0].options.body),{target:'sam_mall',action:'start'});
+ const inherited=Object.assign(Object.create({toJSON:()=>({target:'khamseen',action:'start'})}),{target:'sam_mall',action:'start'});
+ await a.c.menuCopyPreview(inherited);
+ assert.deepEqual(JSON.parse(a.calls[1].options.body),{target:'sam_mall',action:'start'});
+});
+
+test('D168 reconciles preview phases and distinct image counts before display',async()=>{
+ const scanId='12345678-1234-4234-8234-123456789abc',input={target:'sam_mall',action:'status'};
+ const done={mode:'preview_only',target:'sam_mall',scanId,revision:12,phase:'complete',sourcePhotos:3,targetPhotos:2,checkedPhotos:5,result:'blocked_media',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
+ const check=reply=>transportFixture({reply}).c.menuCopyPreview(input);
+ // More than one source may reference a single target. Do not require equality.
+ for(const v of [done,{...done,missingPhotos:0,ambiguousPhotos:1,matchedPhotos:0},{...done,missingPhotos:0,result:'unchanged'}])assert.deepEqual(await check(v),v);
+ for(const patch of [{missingPhotos:0},{missingPhotos:3},{matchedPhotos:3},{result:'different'},{result:'unchanged'},{ambiguousPhotos:1,targetPhotos:2},{targetPhotos:0,checkedPhotos:3}])
+  await assert.rejects(check({...done,...patch}),/INVALID_RESPONSE/);
+ const partial={mode:'preview_only',target:'sam_mall',scanId,revision:2,sourcePhotos:3,targetPhotos:2,checkedPhotos:1};
+ for(const phase of ['inventory','verify_inventory','finalize'])await assert.rejects(check({...partial,phase}),/INVALID_RESPONSE/);
+});

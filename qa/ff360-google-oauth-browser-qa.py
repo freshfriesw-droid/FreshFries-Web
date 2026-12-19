@@ -65,7 +65,7 @@ with sync_playwright() as p:
     rev=0 if payload['action']=='start' else payload['revision']+1
     if rev: assert payload==dict(target='sam_mall',action='advance',scanId=scan,revision=rev-1)
     result=dict(mode='preview_only',target='sam_mall',scanId=scan,revision=rev,phase='inventory' if rev==0 else 'photos',sourcePhotos=2,targetPhotos=0 if rev==0 else 2,checkedPhotos=min(rev,4))
-    if rev==4: result.update(phase='complete',result='different',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
+    if rev==4: result.update(phase='complete',result='blocked_media',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
     preview_checkpoint=result
     return route.fulfill(json=result)
    if action=='menu-audit':
@@ -167,12 +167,21 @@ with sync_playwright() as p:
  next_preview.click()
  expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
  expect(next_preview).to_be_disabled()
- expect(page.get_by_text('توجد فروق؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
+ expect(page.get_by_text('توجد صور تحتاج مراجعة؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
  before=len(requests)
  recover_preview.click()
  expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
  expect(next_preview).to_be_disabled()
  assert len(requests)==before+1 and json.loads(requests[-1][3])=={'target':'sam_mall','action':'status'}
+ # A completed checkpoint with an impossible media verdict must not be displayed.
+ preview_checkpoint=dict(preview_checkpoint,result='unchanged')
+ recover_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('لا تفترض نجاح الربط')
+ expect(page.get_by_text('لا فروق وفق الجرد',exact=False)).to_have_count(0)
+ expect(page.get_by_text('توجد صور تحتاج مراجعة؛ مفقودة: 1',exact=False)).to_have_count(0)
+ expect(next_preview).to_be_disabled()
+ inspect.click()
+ expect(recover_preview).to_be_enabled()
  expect(stop).to_be_disabled()
  stop_check.check()
  expect(stop).to_be_enabled()
