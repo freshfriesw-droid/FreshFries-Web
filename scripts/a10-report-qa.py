@@ -108,13 +108,13 @@ with sync_playwright() as pw:
  window.a10SourceDrift==='later_stamp'?'2026-11-25T01:00:00.000001Z':
  window.a10Approval?(window.a10MutationCase==='approval_stale_read'?'2026-12-11T00:00:00.123455Z':'2026-12-11T00:00:00.123456Z'):
  window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:window.a10SourceDrift==='calendar_stamp'?'2026-02-31T01:00:00Z':window.a10SourceDrift==='rollover_stamp'?'2026-11-25T24:00:00Z':'2026-11-25T01:00:00Z',
- available_sections:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
+ available_sections:window.a10Approval&&window.a10MutationCase==='approval_section_drift'?['summary','approval']:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
  branches:[{id:'b1',name:'القاهرة'}],driver_options:[{id:'d1',name:'موصل تجريبي',branch_id:'b1'}],
  filter_options:{staff:[{id:'s1',name:'موظف تجريبي'}],areas:['منطقة اختبار'],items:['صنف اختبار']},
  filters:{branch:args.p_branch,driver:args.p_driver,staff:args.p_staff,area:args.p_area,item:window.a10SourceDrift==='scope_echo'?'wrong-scope':args.p_item,status:args.p_status},partial_order_filter:window.a10SourceDrift==='partial_flag'?!(args.p_staff||args.p_area||args.p_item||args.p_status):!!(args.p_staff||args.p_area||args.p_item||args.p_status),
- totals:{orders:window.a10SourceDrift==='totals'?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
+ totals:{orders:(window.a10SourceDrift==='totals'||(window.a10Approval&&window.a10MutationCase==='approval_total_drift'))?4:3,delivered:2,cancelled:1,pending:0,late_pending:0,late_completed:1,late:1,net:money?4000:undefined,item_sales:money?3200:undefined,delivery_fees:money?800:undefined,fastest_minutes:20,rating_avg:2,low_ratings:1},
  finance_evidence:money?{confirmed_received:1400,fee_collection_confirmed:250,draft_received:2200,confirmed_difference:100,closed_statements:1,fees_need_review:0}:undefined,
- items:[{item_name:'=HYPERLINK("bad")',quantity:window.a10SourceDrift==='items'?3:2,revenue:money?1000:undefined}],
+ items:[{item_name:'=HYPERLINK("bad")',quantity:(window.a10SourceDrift==='items'||(window.a10Approval&&window.a10MutationCase==='approval_item_drift'))?3:2,revenue:money?1000:undefined}],
  branch_rows:[{branch_name:'القاهرة',orders:window.a10SourceDrift==='branch_rows'?4:3,delivered:2,cancelled:1,net:money?4000:undefined}],
  offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
@@ -223,11 +223,12 @@ with sync_playwright() as pw:
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
  page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
- for mode in ('approval_false','approval_missing','approval_time_drift','approval_invalid_time','approval_stale_read',''):
+ for mode in ('approval_total_drift','approval_section_drift','approval_item_drift','approval_false','approval_missing','approval_time_drift','approval_invalid_time','approval_stale_read',''):
   page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
   page.locator('#ff76ManagerName').fill('QA manager');page.locator('#ff76ManagerNotes').fill('QA notes');page.locator('#ff76SaveApproval').click()
   if mode:
-   page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد')")
+   page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد') || document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
+   assert 'تعذر تأكيد الاعتماد' in page.locator('#ff76Status').inner_text(),mode
    assert page.locator('#ff76ApprovalBox').is_hidden()
    page.evaluate("window.a10Approval=null")
    page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
