@@ -250,6 +250,10 @@ el('ff76SaveApproval').onclick=async()=>{
   const check=await rpc('ff_a10_reporting_center',requested);
   if(!current())return;
   if(!exactReportScope(check,requested)||!reportAtLeast(check.generated_at,res.approved_at)||!reportAtLeast(check.generated_at,result.generated_at)||check.role!=='manager'||check.access_key!==access||!check.available_sections.includes('approval')||!approvalReadback(check.approval,res))throw Error('لم تطابق إعادة قراءة الاعتماد النتيجة المطلوبة');
+  // The save changes approval only. Never present the new totals or rows
+  // as the report the manager reviewed if the source changed during the write.
+  if(JSON.stringify(check.available_sections)!==JSON.stringify(result.available_sections)||!sameReportEvidence({...result,approval:check.approval},check))
+   throw Error('تغيرت بيانات التقرير أو صلاحياته أثناء الحفظ. قد يكون الاعتماد محفوظًا؛ راجع التقرير قبل تكرار العملية.');
   const edited=el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name;
   result=check;clearPDF();choices();draw();
   if(!edited){el('ff76ManagerName').value=check.approval.manager_name;el('ff76ManagerNotes').value=check.approval.manager_notes}
@@ -457,6 +461,9 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
  if(!reportAtLeast(check.generated_at,prior.generated_at)){
   clear();throw Error('وقت بيانات التحقق أقدم من التقرير المعروض. أعد إعداد التقرير.');
  }
+ if(!sameReportEvidence(prior,check)){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
+ return true}
+ function sameReportEvidence(prior,check){
  // A branch/role hash alone cannot detect row ownership or note changes.
  // Reject a stale file if any identity-bearing/private detail changed. Timers
  // remain an explicitly dated snapshot; time-only changes don't invalidate it.
@@ -470,8 +477,8 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
   if(group==='attendance'&&v.open_session===true&&v.actual_last_checkout===null&&(k==='last_checkout'||k==='work_hours'))return false;
   return true;
  }).sort().map(k=>[k,canonical(v[k],group)])):v;
- if(details.some(k=>JSON.stringify(canonical(prior[k],k))!==JSON.stringify(canonical(check[k],k)))){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
- return true}
+ return details.every(k=>JSON.stringify(canonical(prior[k],k))===JSON.stringify(canonical(check[k],k)));
+ }
  function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير');if(!snapshotArgs||JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();el('ff76Status').textContent='تغيرت عوامل التصفية؛ أعد إعداد التقرير';throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}}
 async function producePDF(){if(pdf)return pdf;if(pdfPromise)return pdfPromise;if(!result||!me()||!identity.startsWith(me()+':')||!selected().length)throw Error('أعد التقرير وحدد أقسامه');
 const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
