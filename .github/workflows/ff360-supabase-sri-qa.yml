@@ -1,0 +1,33 @@
+name: FF360 C2 supabase-js SRI QA
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'scripts/ff360-supabase-sri-qa.py'
+      - '.github/workflows/ff360-supabase-sri-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'scripts/ff360-supabase-sri-qa.py'
+      - '.github/workflows/ff360-supabase-sri-qa.yml'
+permissions:
+  contents: read
+jobs:
+  supabase-sri:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - name: Fetch the exact npm package (verified against the pinned registry sha512 by the script)
+        run: |
+          mkdir -p "$RUNNER_TEMP/sbjs"
+          npm pack @supabase/supabase-js@2.48.1 --pack-destination "$RUNNER_TEMP/sbjs" --ignore-scripts
+      - name: Exact bytes only, from the CDN or its fallback
+        run: python scripts/ff360-supabase-sri-qa.py "$RUNNER_TEMP/sbjs/supabase-supabase-js-2.48.1.tgz"
