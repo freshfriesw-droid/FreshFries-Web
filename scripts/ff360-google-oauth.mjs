@@ -18,12 +18,35 @@ export function beginOAuthPopup({getAccessToken,signal,win=globalThis.window,fet
  function finish(error){if(settled)return;settled=true;controller.abort();if(timer!==null)win.clearTimeout(timer);win.removeEventListener('message',message);signal?.removeEventListener('abort',aborted);expected=null;try{popup.close();}catch{}error?reject(error):resolve({connected:true});}
  function aborted(){finish(fail('SESSION_CHANGED'));}
  async function post(action,body){if(settled)throw fail('SESSION_CHANGED');const token=await getAccessToken();if(settled||typeof token!=='string'||token.length>16384||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw fail('AUTH_REQUIRED');const res=await fetcher(ORIGIN+PREFIX+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'strict-origin',mode:'same-origin',signal:controller.signal});return checkedResponse(res);}
- function message(event){if(settled||finishing||!expected||event.origin!==ORIGIN||event.source!==popup)return;const d=event.data;if(!d||d.type!=='ff360-google-oauth'||d.state!==expected)return;const fields=Object.keys(d);let input;if(fields.length===3&&Object.hasOwn(d,'code')&&typeof d.code==='string'&&d.code.length>0&&d.code.length<=4096&&!/\s/.test(d.code))input={state:expected,code:d.code};else if(fields.length===3&&d.error==='access_denied')input={state:expected,error:'access_denied'};else return;finishing=true;void post('finish',input).then(r=>{if(r?.connected!==true||Object.keys(r).length!==1)throw fail('INVALID_RESPONSE');finish();}).catch(()=>finish(fail('OAUTH_REQUEST_FAILED')));}
+ function message(event){if(settled||finishing||!expected||event.origin!==ORIGIN||event.source!==popup)return;const d=event.data;if(!d||d.type!=='ff360-google-oauth'||d.state!==expected)return;const fields=Object.keys(d);let input;if(fields.length===3&&Object.hasOwn(d,'code')&&typeof d.code==='string'&&d.code.length>0&&d.code.length<=4096&&!/\s/.test(d.code))input={state:expected,code:d.code};else if(fields.length===3&&d.error==='access_denied')input={state:expected,error:'access_denied'};else return;finishing=true;void post('finish',input).then(r=>{if(input.error==='access_denied'||r?.connected!==true||Object.keys(r).length!==1)throw fail('INVALID_RESPONSE');finish();}).catch(()=>finish(fail('OAUTH_REQUEST_FAILED')));}
  win.addEventListener('message',message);signal?.addEventListener('abort',aborted,{once:true});timer=win.setTimeout(()=>finish(fail('OAUTH_TIMEOUT')),Math.min(Math.max(timeoutMs,1),300000));
  void post('start',{}).then(r=>{if(settled)return;if(!r||Object.keys(r).length!==1)throw fail('INVALID_RESPONSE');const p=checkedUrl(r.authorizationUrl);expected=p.state;if(popup.closed)throw fail('POPUP_CLOSED');popup.location.replace(p.url);}).catch(()=>finish(fail('OAUTH_REQUEST_FAILED')));
  return done;
 }
 
+
+// Mirror the existing audit limits. Distinct media include option-only
+// links, while linkedItems counts only top-level items with photos.
+function validInventory(r){
+ return r.menus<=30&&r.sections<=200*r.menus&&
+  r.items<=Math.min(5000,1000*r.sections)&&r.options<=Math.min(10000,100*r.items)&&
+  r.linkedItems<=r.items&&(!r.linkedItems||r.distinctMedia>0)&&
+  r.distinctMedia<=100*(r.linkedItems+r.options);
+}
+function consistentAudit(branches,comparison){
+ for(const [i,row] of branches.entries()){
+  if(!validInventory(row))return false;
+  const counts=['menus','sections','items','options','linkedItems','distinctMedia'];
+  if(branches.slice(0,i).some(other=>other.sha256===row.sha256&&counts.some(k=>other[k]!==row[k])))return false;
+  if(!comparison||!i)continue;
+  const source=branches[0],verdict=comparison[i-1];
+  if(verdict.content==='not_comparable')continue;
+  if(row.sha256===source.sha256&&(verdict.content!=='match'||verdict.imageLinkCounts!=='match'))return false;
+  if(verdict.content==='match'&&['menus','sections','items','options'].some(k=>source[k]!==row[k]))return false;
+  if(verdict.imageLinkCounts==='match'&&source.linkedItems!==row.linkedItems)return false;
+ }
+ return true;
+}
 
 /** Fixed first-party transport for preparation, health and status.
  * Authorization is always checked by the server; never store or display the bearer.
@@ -51,6 +74,7 @@ export function createOAuthClient({getAccessToken,current,fetcher=globalThis.fet
   async menuAudit(comparison=false){if(typeof comparison!=='boolean')throw fail('INVALID_REQUEST');const v=await json('menu-audit',comparison?{comparison:'d168'}:{}),fields=['branch','menus','sections','items','options','linkedItems','distinctMedia','sha256'];
    if(Object.keys(v).length!==(comparison?3:2)||v.mode!=='read_only'||!Array.isArray(v.branches)||v.branches.length!==3||v.branches.some((r,i)=>!r||typeof r!=='object'||Object.keys(r).length!==fields.length||fields.some(k=>!Object.hasOwn(r,k))||r.branch!==['cairo','sam_mall','khamseen'][i]||fields.slice(1,-1).some(k=>!Number.isSafeInteger(r[k])||r[k]<0)||! /^[a-f0-9]{64}$/.test(r.sha256)))throw fail('INVALID_RESPONSE');
    if(comparison){const states=new Set(['match','different','not_comparable']);if(!Array.isArray(v.comparison)||v.comparison.length!==2||v.comparison.some((r,i)=>!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==3||r.branch!==['sam_mall','khamseen'][i]||!states.has(r.content)||!states.has(r.imageLinkCounts)||(r.content==='match'?r.imageLinkCounts==='not_comparable':r.imageLinkCounts!=='not_comparable')))throw fail('INVALID_RESPONSE');}
+   if(!consistentAudit(v.branches,comparison?v.comparison:null))throw fail('INVALID_RESPONSE');
    return v;
   },
   async menuCopyPreview(request){

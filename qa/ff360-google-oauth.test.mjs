@@ -47,13 +47,13 @@ test('server error codes are allowlisted and arbitrary response data is not expo
 });
 
 test('menu audit accepts only fixed ordered branches and counts; no arbitrary fields',async()=>{
- const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)}))};
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:String(i).repeat(64)}))};
  const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(),v);assert.equal(a.calls[0].url,O+P+'menu-audit');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});
  for(const bad of [{...v,token:'fixture'},{...v,branches:[v.branches[1],v.branches[0],v.branches[2]]},{...v,branches:v.branches.map(x=>({...x,items:-1}))}])await assert.rejects(transportFixture({reply:bad}).c.menuAudit(),/INVALID_RESPONSE/);
 });
 
 test('D168 comparison is opt-in, strictly validated, never receives raw provider fields',async()=>{
- const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)})),comparison:[{branch:'sam_mall',content:'match',imageLinkCounts:'different'},{branch:'khamseen',content:'not_comparable',imageLinkCounts:'not_comparable'}]};
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:String(i).repeat(64)})),comparison:[{branch:'sam_mall',content:'match',imageLinkCounts:'different'},{branch:'khamseen',content:'not_comparable',imageLinkCounts:'not_comparable'}]};
  const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(true),v);assert.deepEqual(JSON.parse(a.calls[0].options.body),{comparison:'d168'});
  await assert.rejects(a.c.menuAudit(false),/INVALID_RESPONSE/);
  await assert.rejects(a.c.menuAudit('d168'),/INVALID_REQUEST/);
@@ -113,4 +113,29 @@ test('D168 reconciles preview phases and distinct image counts before display',a
   await assert.rejects(check({...done,...patch}),/INVALID_RESPONSE/);
  const partial={mode:'preview_only',target:'sam_mall',scanId,revision:2,sourcePhotos:3,targetPhotos:2,checkedPhotos:1};
  for(const phase of ['inventory','verify_inventory','finalize'])await assert.rejects(check({...partial,phase}),/INVALID_RESPONSE/);
+});
+
+test('denied popup cannot become a connection even with a contradictory finish reply',async()=>{
+ const a=f(),p=beginOAuthPopup(a);await a.moved;
+ a.send({type:'ff360-google-oauth',state:S,error:'access_denied'});
+ a.send(msg);
+ await assert.rejects(p,/OAUTH_REQUEST_FAILED/);
+ assert.equal(a.calls.length,2);
+ assert.deepEqual(a.calls[1].body,{state:S,error:'access_denied'});
+ assert.equal(a.close,1);
+});
+
+test('D168 validates inventory bounds and cross-branch comparison evidence',async()=>{
+ const rows=['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:1,items:2,options:1,linkedItems:1,distinctMedia:2,sha256:String(i).repeat(64)}));
+ const check=(patch={},verdict={})=>transportFixture({reply:{mode:'read_only',branches:[rows[0],{...rows[1],...patch},rows[2]],comparison:[
+  {branch:'sam_mall',content:'match',imageLinkCounts:'match',...verdict},
+  {branch:'khamseen',content:'different',imageLinkCounts:'not_comparable'}
+ ]}}).c.menuAudit(true);
+ for(const patch of [{menus:31},{sections:201},{items:5001},{options:201},{linkedItems:3},{distinctMedia:0},{distinctMedia:201},{items:3},{options:2},{linkedItems:0}])
+  await assert.rejects(check(patch),/INVALID_RESPONSE/);
+ await assert.rejects(check({sha256:rows[0].sha256},{imageLinkCounts:'different'}),/INVALID_RESPONSE/);
+ await assert.rejects(check({sha256:rows[0].sha256,distinctMedia:1}),/INVALID_RESPONSE/);
+ // Option-only media are valid, and matching link counts can share keys.
+ await check({linkedItems:0,distinctMedia:1},{imageLinkCounts:'different'});
+ await check({distinctMedia:1});
 });

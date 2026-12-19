@@ -27,6 +27,7 @@ server_open=False
 stopped=False
 ready=False
 preview_checkpoint=None
+invalid_counts=False
 prepare_error=None
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome',headless=True)
@@ -73,7 +74,8 @@ with sync_playwright() as p:
     assert req.all_headers().get('authorization')=='Bearer fixture.header.signature'
     payload=json.loads(req.post_data)
     assert payload in ({},{'comparison':'d168'})
-    result={'mode':'read_only','branches':[dict(branch=b,menus=1,sections=2,items=3,options=0,linkedItems=2,distinctMedia=2,sha256='a'*64) for b in ('cairo','sam_mall','khamseen')]}
+    result={'mode':'read_only','branches':[dict(branch=b,menus=1,sections=2,items=3,options=0,linkedItems=2,distinctMedia=2,sha256=str(i)*64) for i,b in enumerate(('cairo','sam_mall','khamseen'))]}
+    if invalid_counts:result['branches'][1]['linkedItems']=4
     if payload:
      result['comparison']=[dict(branch='sam_mall',content='match',imageLinkCounts='different'),dict(branch='khamseen',content='not_comparable',imageLinkCounts='not_comparable')]
     return route.fulfill(json=result)
@@ -136,6 +138,14 @@ with sync_playwright() as p:
  expect(page.get_by_role('status')).to_contain_text('تمت قراءة قوائم الفروع الثلاثة فعليًا')
  expect(page.get_by_text('سام مول — 1 قائمة، 2 قسم، 3 صنف',exact=False)).to_be_visible()
  assert [x[0] for x in requests][-3:]==['health','status','menu-audit']
+ expect(compare).to_be_enabled()
+ invalid_counts=True
+ compare.click()
+ expect(page.get_by_role('status')).to_contain_text('لا تفترض نجاح الربط')
+ expect(page.get_by_text('سام مول — 1 قائمة',exact=False)).to_have_count(0)
+ expect(compare).to_be_disabled()
+ invalid_counts=False
+ inspect.click()
  expect(compare).to_be_enabled()
  compare.click()
  expect(page.get_by_text('سام مول — المحتوى: مطابق؛ عدد روابط الصور: مختلف',exact=True)).to_be_visible()
