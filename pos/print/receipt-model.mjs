@@ -59,8 +59,9 @@ function instant(value, where) {
     if (oh > 14 || om > 59) fail(where + ' has an invalid time zone offset');
     at = local - (m[9] === '-' ? -1 : 1) * (oh * 60 + om) * 60000;
   }
-  // `ms` is for display (minutes only); `us` (exact integer microseconds, below 2^53) is for ordering.
-  return { ms: at, us: at * 1000 + micro };
+  // `ms` is for display (minutes only); `us` is for ordering: exact BigInt microseconds, since
+  // at * 1000 + micro passes 2^53 from year 2255 and the parser accepts years up to 9999.
+  return { ms: at, us: BigInt(at) * 1000n + BigInt(micro) };
 }
 
 /** 'YYYY-MM-DD HH:MM' in Asia/Aden, independent of the device's time zone and locale. */

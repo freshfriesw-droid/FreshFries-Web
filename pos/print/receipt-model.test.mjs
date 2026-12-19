@@ -127,6 +127,13 @@ test('timestamps need an explicit zone and a real calendar time', () => {
     ['2026-12-16T23:00:00.000002Z', '2026-12-17T02:00:00.000001+03:00'], ['2026-12-16T23:00:00.000999Z', '2026-12-16T23:00:00.000998Z']]) {
     assert.throws(() => at(issued, asOf), TypeError, 'one microsecond after the review: ' + issued + ' / ' + asOf);
   }
+  // Exact beyond 2^53 microseconds (from 2255) up to the last accepted instant.
+  for (const [issued, asOf] of [['2256-12-16T20:00:00.000001Z', '2256-12-16T20:00:00Z'],
+    ['9999-12-31T23:59:59.999999Z', '9999-12-31T23:59:59.999998Z'], ['9999-12-31T20:59:59.999999-03:00', '9999-12-31T23:59:59.999998Z']]) {
+    assert.throws(() => at(issued, asOf), TypeError, 'one microsecond after the review, far future: ' + issued + ' / ' + asOf);
+  }
+  assert.doesNotThrow(() => at('2256-12-16T20:00:00.000001Z', '2256-12-16T20:00:00.000001Z'));
+  assert.doesNotThrow(() => at('9999-12-31T23:59:59.999998Z', '9999-12-31T23:59:59.999999Z'));
 });
 
 test('the adapter is display only: no network, storage, DOM or clock access', () => {
