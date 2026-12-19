@@ -146,7 +146,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  # imports it lazily only inside the cashier Android shell, so normal pages render the same.
  thermal_asset='scripts/ff360-thermal-print.mjs'
  thermal_bytes=(root/thermal_asset).read_bytes()
- assert hashlib.sha1(b'blob '+str(len(thermal_bytes)).encode()+b'\x00'+thermal_bytes).hexdigest()=='f72b916c41284abb91b355336ee2ab164278b6c0'
+ assert hashlib.sha1(b'blob '+str(len(thermal_bytes)).encode()+b'\x00'+thermal_bytes).hexdigest()=='1009b747f324514e5d1cdebc5901f94878601831'
  assert thermal_asset not in app_assets(base)
  assert '!/'+thermal_asset in (root/'.assetsignore').read_text().splitlines()
  del current_assets[thermal_asset]

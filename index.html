@@ -4353,7 +4353,7 @@ function appendThermalPrint(detail,section,root,r,status){
   const context=[identity(),$x('ffx-branch')?.value||null];
   thermalBusy=true;button.disabled=true;reset('جارٍ قراءة الأجهزة المقترنة…');
   try{
-   thermalModule??=await import('./scripts/ff360-thermal-print.mjs?v=d3-thermal-20261217c');
+   thermalModule??=await import('./scripts/ff360-thermal-print.mjs?v=d3-thermal-20261219a');
    const printer=thermalModule.thermalPrinter();if(!printer)throw Error('no bridge');
    const list=await printer.list();if(!live(context))return;
    if(!list.length){status.textContent='لا توجد أجهزة مقترنة. اقرن الطابعة من إعدادات بلوتوث في أندرويد ثم أعد المحاولة.';return;}
