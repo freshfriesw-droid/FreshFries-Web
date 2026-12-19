@@ -1,0 +1,41 @@
+name: FF360 R2 live monitor
+# Read-only, credential-free liveness of what is published: hourly, on demand, and on changes to the monitor.
+# A failed scheduled run is the alert (GitHub notifies per its scheduled-workflow rules; the run list is the record).
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/ff360-live-monitor.py'
+      - '.github/workflows/ff360-live-monitor.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ff360-live-monitor-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout monitor source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: src
+      - name: Checkout main, as deployed
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          path: deployed
+      - name: Monitor controls
+        id: controls
+        run: python3 -I src/scripts/ff360-live-monitor.py --self-test
+      - name: Development Worker serves exact main (existing probe, unchanged)
+        if: ${{ !cancelled() && steps.controls.outcome == 'success' }}
+        run: python3 -I deployed/scripts/ff360-worker-preview-probe.py --production "$(git -C deployed rev-parse HEAD)"
+      - name: Official domain exact, Ops and KH projects up, KH database answers
+        if: ${{ !cancelled() && steps.controls.outcome == 'success' }}
+        run: python3 -I src/scripts/ff360-live-monitor.py --tree deployed
