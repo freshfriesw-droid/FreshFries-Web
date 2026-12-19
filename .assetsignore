@@ -15,6 +15,7 @@
 !/manifest.webmanifest
 !/offline.html
 !/scripts/ff360-google-oauth.mjs
+!/scripts/ff360-thermal-print.mjs
 !/scripts/luxe-a05-branch-policy.js
 !/scripts/luxe-a06-navigation.js
 !/scripts/luxe-a07-design.js

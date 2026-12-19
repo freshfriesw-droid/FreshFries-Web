@@ -78,6 +78,8 @@ with sync_playwright() as pw:
   if os.environ.get('FF360_QA_PDF_BUNDLE'):
    bundle=Path(os.environ['FF360_QA_PDF_BUNDLE']);assert bundle.is_file()
    c.route('https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js',lambda r:r.fulfill(path=str(bundle),content_type='application/javascript'))
+  # D3: the published thermal-print bundle from this checkout (loaded only when the Android bridge exists).
+  c.route('https://ff360-qa.invalid/scripts/ff360-thermal-print.mjs?*',lambda r:r.fulfill(status=200,content_type='text/javascript; charset=utf-8',path=str(Path('scripts/ff360-thermal-print.mjs').resolve())))
   p.goto('https://ff360-qa.invalid/');assert p.evaluate("isSecureContext&&!!crypto.subtle");p.set_content(host,wait_until='load',timeout=15000);p.evaluate(fixture,'manager');p.evaluate("()=>window.dispatchEvent(new Event('ff-assembly-snapshot-success'))");p.wait_for_timeout(250)
   home=p.locator('#ff360-primary');vals=home.locator('[data-ff360-live-metric] .ff360-value');
   ck(f'{w} manager home four cards and 12 modules',home.is_visible() and vals.count()==4 and home.locator('[data-module]').count()==12)
@@ -260,6 +262,45 @@ with sync_playwright() as pw:
   setval(envelope('b2'),'b2');ck(f'{w} empty receipt status differs from unavailable',receipt.count()==0 and 'لا توجد فواتير تطويرية' in pr.inner_text())
   setval(envelope());setval(envelope(),None,'stale');ck(f'{w} stale receipt data cleared',receipt.count()==0)
   setval(envelope());receipt.locator('summary').click();ck(f'{w} receipt preview no overflow',p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+  # D3 thermal print: offered only inside the cashier Android shell (fake bridge below, protocol v1).
+  # Explicit destination: list, then choose (nothing preselected, even with one device), then confirm.
+  th=pr.locator('[data-ff360-receipt-thermal]');tc=pr.locator('[data-ff360-receipt-thermal-confirm]');ts=receipt.locator('p[role=status]');sel=receipt.locator('[data-ff360-thermal-print] select')
+  ck(f'{w} no thermal print outside the Android shell',th.count()==0 and pr.locator('[data-ff360-receipt-print-width]').count()==2)
+  p.evaluate("""()=>{window.__thermal={sent:[],mode:'one',hold:null};const ls=[];const reply=r=>setTimeout(()=>ls.forEach(l=>l({data:JSON.stringify(r)})),5);window.FF360NativePrinter={postMessage(t){const m=JSON.parse(t);__thermal.sent.push(m);const one=[{name:'RPP300',address:'00:11:22:AA:BB:CC'}],two=[{name:'RPP300-A',address:'00:11:22:AA:BB:01'},{name:'RPP300-B',address:'00:11:22:AA:BB:02'}],headset=[{name:'QA headset',address:'00:11:22:AA:BB:0F'}];const r=m.op==='list'?{v:1,id:m.id,ok:true,printers:__thermal.mode==='none'?[]:__thermal.mode==='two'?two:__thermal.mode==='headset'?headset:one}:__thermal.mode==='off'?{v:1,id:m.id,ok:false,error:'bluetooth_off'}:{v:1,id:m.id,ok:true,printed:atob(m.job).length};if(m.op==='list'&&__thermal.mode==='hold'){__thermal.hold=()=>reply({...r,printers:one});return}reply(r)},addEventListener(t,l){if(t==='message')ls.push(l)}};const root=document.querySelector('[data-ff360-financial-dev]');if(root)root.dataset.renderKey=''}""")
+  setval(envelope());receipt.locator('summary').click()
+  idle="()=>!document.querySelector('[data-ff360-receipt-thermal]')?.disabled"
+  ck(f'{w} thermal print offered once inside the shell',th.count()==1 and pr.locator('[data-ff360-receipt-print-width]').count()==2 and th.inner_text()=='طباعة حرارية 80 ملم' and tc.is_hidden())
+  th.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  ck(f'{w} one paired device still needs an explicit choice',sel.is_visible() and sel.input_value()=='' and sel.locator('option').count()==2 and 'RPP300 — 00:11:22:AA:BB:CC' in sel.inner_text() and tc.is_disabled() and p.evaluate("()=>__thermal.sent.every(x=>x.op==='list')"))
+  tc.click(force=True);p.wait_for_timeout(100);ck(f'{w} confirm without a choice sends nothing',p.evaluate("()=>__thermal.sent.length===1"))
+  sel.select_option('00:11:22:AA:BB:CC');tc.click();p.wait_for_function("()=>__thermal.sent.length===2");p.wait_for_function(idle)
+  job=p.evaluate("()=>{const m=__thermal.sent[1],b=Uint8Array.from(atob(m.job),c=>c.charCodeAt(0));return {ops:__thermal.sent.map(x=>x.op),address:m.address,keys:Object.keys(m).sort(),head:[...b.slice(0,8)],tail:[...b.slice(-3)],length:b.length}}")
+  ck(f'{w} confirmed device gets one 80 mm raster job, fed, uncut',job['ops']==['list','print'] and job['address']=='00:11:22:AA:BB:CC' and job['keys']==['address','id','job','op','v'] and job['head'][:6]==[0x1b,0x40,0x1d,0x76,0x30,0] and job['head'][6:8]==[72,0] and job['tail']==[0x1b,0x64,4] and job['length']>72*200)
+  ck(f'{w} status names the device and bytes sent, not a confirmed print',f"(00:11:22:AA:BB:CC، {job['length']} بايت)" in ts.inner_text() and 'RPP300' in ts.inner_text() and 'تحقق من خروجه' in ts.inner_text())
+  p.evaluate("()=>{__thermal.sent=[];__thermal.mode='two'}");th.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  ck(f'{w} several devices: nothing preselected, nothing printed',sel.input_value()=='' and sel.locator('option').count()==3 and tc.is_disabled() and 'اختر الطابعة' in ts.inner_text())
+  sel.select_option('00:11:22:AA:BB:02');tc.click();p.wait_for_function("()=>__thermal.sent.length===2");p.wait_for_function(idle)
+  ck(f'{w} explicitly chosen device receives the job',p.evaluate("()=>__thermal.sent[1].op==='print'&&__thermal.sent[1].address==='00:11:22:AA:BB:02'"))
+  p.evaluate("()=>{__thermal.sent=[];__thermal.mode='off'}");tc.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  ck(f'{w} printer error shown in plain words','شغّل بلوتوث' in ts.inner_text() and p.evaluate("()=>__thermal.sent[0].op==='print'&&__thermal.sent[0].address==='00:11:22:AA:BB:02'"))
+  p.evaluate("()=>{__thermal.sent=[];__thermal.mode='headset'}");th.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  ck(f'{w} lone non-printer device is never sent to automatically',sel.input_value()=='' and 'QA headset — 00:11:22:AA:BB:0F' in sel.inner_text() and tc.is_disabled() and 'قد تظهر أجهزة غير الطابعات' in ts.inner_text() and p.evaluate("()=>__thermal.sent.length===1"))
+  p.evaluate("()=>{__thermal.sent=[];__thermal.mode='none';const root=document.querySelector('[data-ff360-financial-dev]');if(root)root.dataset.renderKey=''}");setval(envelope());receipt.locator('summary').click();th.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  ck(f'{w} no paired device: pairing guidance, nothing printed','لا توجد أجهزة مقترنة' in ts.inner_text() and tc.is_hidden() and p.evaluate("()=>__thermal.sent.length===1"))
+  # Review changes while list() is pending: the old receipt's controls must never send.
+  p.evaluate("()=>{__thermal.sent=[];__thermal.mode='hold';window.__oldThermalConfirm=document.querySelector('[data-ff360-receipt-thermal-confirm]')}");th.click();p.wait_for_function("()=>!!__thermal.hold")
+  changed=envelope();changed['pos_receipt_review']['receipts'][0]['issued_at']='2026-12-03T22:46:00Z';setval(changed)
+  ck(f'{w} valid changed receipt re-rendered while the list was pending',receipt.count()==1 and th.count()==1)
+  p.evaluate("()=>{__thermal.hold();__thermal.mode='one'}");p.wait_for_timeout(200)
+  p.evaluate("()=>{const s=__oldThermalConfirm.previousElementSibling;if(s){s.value='00:11:22:AA:BB:CC';s.dispatchEvent(new Event('change'))}__oldThermalConfirm.disabled=false;__oldThermalConfirm.click()}");p.wait_for_timeout(200)
+  ck(f'{w} receipt changed during device list: nothing sent, old list never shown',p.evaluate("()=>__thermal.sent.length===1&&__thermal.sent[0].op==='list'&&!__oldThermalConfirm.isConnected") and tc.is_hidden())
+  # Data changes after a device was chosen: the re-read immediately before dispatch rejects it.
+  setval(envelope());receipt.locator('summary').click();p.evaluate("()=>{__thermal.sent=[];__thermal.mode='one'}");th.click();p.wait_for_function("()=>__thermal.sent.length===1");p.wait_for_function(idle)
+  sel.select_option('00:11:22:AA:BB:CC');p.evaluate("()=>{window.__oldThermalConfirm=document.querySelector('[data-ff360-receipt-thermal-confirm]')}")
+  bad=envelope();bad['pos_receipt_review']['receipts'][0]['lines'][0]['line_total']='24.51';setval(bad)
+  p.evaluate("()=>__oldThermalConfirm.click()");p.wait_for_timeout(200)
+  ck(f'{w} stale confirm after data change sends nothing',th.count()==0 and p.evaluate("()=>__thermal.sent.length===1"))
+  p.evaluate("()=>{delete window.FF360NativePrinter;const root=document.querySelector('[data-ff360-financial-dev]');if(root)root.dataset.renderKey=''}");setval(envelope())
   setval(envelope());
   pj=fdev.locator('[data-ff360-pos-journal-count]');ck(f'{w} POS journal status counts',pj.count()==5 and fdev.locator('[data-ff360-pos-journal-count=events]').inner_text()=='6' and fdev.locator('[data-ff360-pos-journal-count=review_required]').inner_text()=='1')
   bad=envelope();bad['financial_development']['pos_journal_review']['posted']=99;setval(bad);ck(f'{w} contradictory reconciliation unavailable without hiding valid base',pj.count()==0 and fc.count()==7)
