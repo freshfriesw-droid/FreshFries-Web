@@ -42,7 +42,7 @@ const bytes = buildReceiptJob(renderReceiptImage(receipt, { paper: 80 }), { pape
   
   On any mismatch nothing is printed. No printed value is computed.
 - **`DEV-` technical numbers only.** The receipt is marked as a non-commercial development copy, not a tax invoice or proof of payment.
-- **Times are printed in Asia/Aden (UTC+3)** whatever the device's time zone. The tests run under `Pacific/Kiritimati` to prove it. Both timestamps must carry an explicit zone (`Z` or `±HH:MM`) and be real calendar times: zone-less text would be read in the device's zone, so it is rejected, and `Date.parse` is not used. The check that the receipt was issued no later than the review time uses all six fraction digits (exact integer microseconds), so `23:00:00.000001Z` is refused against `23:00:00Z`, under any equivalent offset; only the printed minute drops the fraction.
+- **Times are printed in Asia/Aden (UTC+3)** whatever the device's time zone. The tests run under `Pacific/Kiritimati` to prove it. Both timestamps must carry an explicit zone (`Z` or `±HH:MM`) and be real calendar times: zone-less text would be read in the device's zone, so it is rejected, and `Date.parse` is not used. The check that the receipt was issued no later than the review time uses all six fraction digits (exact BigInt microseconds, so it stays exact past 2^53 for every accepted year up to 9999), so `23:00:00.000001Z` is refused against `23:00:00Z`, under any equivalent offset; only the printed minute drops the fraction.
 
 **Not here yet (later packages):** reprint and journal rules, and printing from the cashier's own sale screen. Those need the authorised cashier/device integration and a field test on the branch printer.
 
