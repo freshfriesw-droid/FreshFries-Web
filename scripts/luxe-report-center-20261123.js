@@ -184,6 +184,14 @@ function reportTimeMicros(value){
  const offset=(m[5]==='-'?-1:1)*(hours*60+minutes);
  return String(base-offset*60000)+':'+(m[3]||'').padEnd(6,'0');
 }
+// Both timestamps come from the reporting database. Never order formatted
+// local times or truncate a PostgreSQL fraction to JavaScript milliseconds.
+function reportAtLeast(value,floor){
+ const a=reportTimeMicros(value),b=reportTimeMicros(floor);
+ if(a===null||b===null)return false;
+ const [as,af]=a.split(':'),[bs,bf]=b.split(':');
+ return Number(as)>Number(bs)||(as===bs&&af>=bf);
+}
 function exactReportScope(data,requested){
  if(!data||typeof data!=='object'||!data.totals||typeof data.totals!=='object'||Array.isArray(data.totals)||data.from!==requested.p_from||data.to!==requested.p_to||typeof data.role!=='string'||!data.role||typeof data.access_key!=='string'||!data.access_key||!Array.isArray(data.available_sections)||!data.available_sections.length||new Set(data.available_sections).size!==data.available_sections.length||data.available_sections.some(k=>!Object.hasOwn(headings,k))||!data.filters||typeof data.filters!=='object')return false;
  // Source time and the partial-order marker are part of the report evidence.
@@ -241,7 +249,7 @@ el('ff76SaveApproval').onclick=async()=>{
   if(!approvalAck(res,notes,name))throw Error('لم يؤكد الخادم الاعتماد المطلوب');
   const check=await rpc('ff_a10_reporting_center',requested);
   if(!current())return;
-  if(!exactReportScope(check,requested)||check.role!=='manager'||check.access_key!==access||!check.available_sections.includes('approval')||!approvalReadback(check.approval,res))throw Error('لم تطابق إعادة قراءة الاعتماد النتيجة المطلوبة');
+  if(!exactReportScope(check,requested)||!reportAtLeast(check.generated_at,res.approved_at)||!reportAtLeast(check.generated_at,result.generated_at)||check.role!=='manager'||check.access_key!==access||!check.available_sections.includes('approval')||!approvalReadback(check.approval,res))throw Error('لم تطابق إعادة قراءة الاعتماد النتيجة المطلوبة');
   const edited=el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name;
   result=check;clearPDF();choices();draw();
   if(!edited){el('ff76ManagerName').value=check.approval.manager_name;el('ff76ManagerNotes').value=check.approval.manager_notes}
@@ -446,6 +454,9 @@ window.ff360ReportPDF=async function(rows,title,authorized){
 window.addEventListener('ff-luxe-session-reset',()=>document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove()));
 function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'];return labels.filter(id=>el(id).value).map(id=>el(id).selectedOptions[0]?.textContent).filter(Boolean).join(' · ')||'جميع النطاقات المسموحة'}
  async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!exactReportScope(check,snapshotArgs)||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){clear();throw Error('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
+ if(!reportAtLeast(check.generated_at,prior.generated_at)){
+  clear();throw Error('وقت بيانات التحقق أقدم من التقرير المعروض. أعد إعداد التقرير.');
+ }
  // A branch/role hash alone cannot detect row ownership or note changes.
  // Reject a stale file if any identity-bearing/private detail changed. Timers
  // remain an explicitly dated snapshot; time-only changes don't invalidate it.

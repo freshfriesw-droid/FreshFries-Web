@@ -51,6 +51,7 @@ jobs:
           forbidden = (*excluded, 'docs/security/S1-mfa-plan.html')
           assert all((root / p).is_file() for p in excluded), 'preparation source unexpectedly missing'
           assert (root / 'pos/print/ff360-pages-exclusion-probe.txt').is_file(), 'missing preparation sentinel'
+          assert (root / 'android/app/build.gradle').is_file(), 'Android shell source unexpectedly missing'
           required = ['CNAME']
           for line in (root / '.assetsignore').read_text().splitlines():
               if line.startswith('!/') and not line.endswith('/'):
@@ -108,6 +109,7 @@ jobs:
               for p in forbidden:
                   assert not (output / p).exists() and not (output / p).is_symlink(), 'excluded preparation path present: ' + p
               assert not (output / 'pos/print').exists() and not (output / 'pos/print').is_symlink(), 'excluded preparation directory present: pos/print'
+              assert not (output / 'android').exists() and not (output / 'android').is_symlink(), 'excluded preparation directory present: android'
               actual_html = {p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file() and p.suffix.lower() in ('.html', '.htm')}
               extra = actual_html - expected_html
               assert not extra, 'unexpected HTML output: ' + ', '.join(sorted(extra))
@@ -153,6 +155,17 @@ jobs:
                   raise AssertionError('directory exclusion negative control missed')
               finally:
                   shutil.rmtree(pdir)
+              adir = fixture / 'android'
+              adir.mkdir(parents=True, exist_ok=True)
+              (adir / 'README.md').write_bytes(b'synthetic')
+              try:
+                  verify(fixture)
+              except AssertionError as e:
+                  assert str(e) == 'excluded preparation directory present: android'
+              else:
+                  raise AssertionError('android exclusion negative control missed')
+              finally:
+                  shutil.rmtree(adir)
               f = fixture / 'index.html'
               f.write_bytes(b'changed')
               try:
