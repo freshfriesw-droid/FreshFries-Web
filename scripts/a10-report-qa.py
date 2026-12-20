@@ -198,9 +198,19 @@ with sync_playwright() as pw:
  page.evaluate("window.a10MutationCase=''")
  if page.locator('#ffA10Grants').evaluate("e=>e.open"):page.locator('#ffA10Grants summary').click()
  page.locator('#ffA10Grants summary').click()
+ page.evaluate("""()=>{const prev=rpc;rpc=async(n,a)=>{
+  if(n==='ff_a10_report_grant'){rpc=prev;await new Promise(r=>window.finishGrant=r)}
+  return prev(n,a)
+ }}""")
  page.locator('#ffA10GrantUser').select_option('s1');page.locator('#ffA10GrantSection').select_option('finance');page.locator('#ffA10GrantAllowed').select_option('false');page.locator('#ffA10GrantSave').click()
+ page.wait_for_function("typeof window.finishGrant==='function'")
+ for field in ('User','Section','Allowed'):assert page.locator('#ffA10Grant'+field).is_disabled()
+ page.evaluate("window.finishGrant()")
  assert page.evaluate("window.a10Grant.p_allowed===false")
  page.wait_for_function("document.getElementById('ffA10GrantStatus').textContent==='تم حفظ التفويض والتحقق منه'")
+ for field in ('User','Section','Allowed'):assert page.locator('#ffA10Grant'+field).is_enabled()
+ page.locator('#ffA10GrantAllowed').select_option('true')
+ assert not page.locator('#ffA10GrantStatus').text_content()
  page.locator('#ff76Mode').select_option('custom')
  page.locator('#ff76Choices input').evaluate_all("nodes=>nodes.forEach(n=>{n.checked=n.value==='items';n.dispatchEvent(new Event('change'))})")
  assert page.locator('#ff76Body [data-report-section]').count()==1
@@ -221,6 +231,22 @@ with sync_playwright() as pw:
  assert page.locator('#ff76Body [data-report-section]').count()==1
  assert page.locator('#ff76Body [data-report-section=items]').count()==1
  print('PASS STEP10 report preset round trip and verified dispatch labels',flush=True)
+ # A later edit must not be reported as saved by an earlier request.
+ page.evaluate("""()=>{const prev=rpc;rpc=async(n,a)=>{
+  if(n==='ff_report_preset_save'){rpc=prev;await new Promise(r=>window.finishPreset=r)}
+  return prev(n,a)
+ }}""")
+ page.locator('#ff76PresetName').fill('قالب قبل التعديل')
+ page.locator('#ff76SavePreset').click()
+ page.wait_for_function("typeof window.finishPreset==='function'")
+ page.locator('#ff76PresetName').fill('مسودة جديدة')
+ page.evaluate("window.finishPreset()")
+ page.wait_for_function("document.getElementById('ff76PresetStatus').textContent.includes('غير محفوظة')")
+ assert page.locator('#ff76PresetName').input_value()=='مسودة جديدة'
+ assert page.evaluate("window.a10Presets[0].title==='قالب قبل التعديل'")
+ page.locator('#ff76PresetName').fill('مسودة لاحقة')
+ assert not page.locator('#ff76PresetStatus').text_content()
+ print('PASS F11 pending grant lock and unsaved preset edits',flush=True)
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
  page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()

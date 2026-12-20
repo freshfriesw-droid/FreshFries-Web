@@ -56,7 +56,11 @@ const previewDialog=document.createElement('dialog');previewDialog.id='ff76PdfDi
 previewDialog.innerHTML='<header class="r-dialoghead"><b>معاينة PDF الكاملة قبل الإرسال</b><div><button id="ff76DlgDownload">حفظ الملف</button> <button id="ff76DlgShare" class="r-primary">مشاركة الملف</button> <button id="ff76DlgClose">✕ إغلاق</button></div></header><iframe id="ff76PDFFrame" title="معاينة PDF"></iframe>';
 document.body.append(previewDialog);
 function clearPDF(){document.querySelectorAll('[data-ff76-export-layer]').forEach(x=>x.remove());pdfRevision++;pdfPromise=null;if(previewDialog.open)previewDialog.close();if(pdfURL){URL.revokeObjectURL(pdfURL);pdfURL=null}pdf=null;fileName='';previewed=false;el('ff76PDFFrame').removeAttribute('src')}
+function lockGrantFields(locked){
+ for(const id of ['ffA10GrantUser','ffA10GrantSection','ffA10GrantAllowed'])el(id).disabled=locked;
+}
 function clearAux(){
+ lockGrantFields(false);
  grantSeq++;presetSeq++;grantsData=null;presets=[];grantTag='';presetTag='';
  for(const [id,label] of [['ffA10GrantUser','اختر حسابًا'],['ffA10GrantSection','اختر قسمًا'],['ff76PresetList','اختر القالب']])el(id).replaceChildren(new Option(label,''));
  el('ffA10GrantAllowed').value='inherit';el('ff76PresetName').value='';
@@ -272,13 +276,15 @@ el('ff76SaveApproval').onclick=async()=>{
  }catch(e){if(seq===grantSeq&&auxCurrent(who,tag,request))el('ffA10GrantStatus').textContent=e.message}
  }
  function showGrant(){const g=grantsData?.grants?.find(x=>x.user_id===el('ffA10GrantUser').value&&x.section===el('ffA10GrantSection').value);el('ffA10GrantAllowed').value=g?String(g.allowed):'inherit'}
- el('ffA10GrantUser').onchange=el('ffA10GrantSection').onchange=showGrant;
+ el('ffA10GrantUser').onchange=el('ffA10GrantSection').onchange=()=>{showGrant();el('ffA10GrantStatus').textContent=''};
+ el('ffA10GrantAllowed').onchange=()=>{el('ffA10GrantStatus').textContent=''};
  el('ffA10GrantSave').onclick=async()=>{
  const who=me(),req=reportRequest,tag=identity;
  const u=el('ffA10GrantUser').value,section=el('ffA10GrantSection').value,choice=el('ffA10GrantAllowed').value;
  if(!auxCurrent(who,tag,req)||grantTag!==tag||result.role!=='manager'||!grantsData?.accounts?.some(x=>x.id===u)||!Object.hasOwn(headings,section)||!['inherit','true','false'].includes(choice))return;
  grantTag='';el('ffA10GrantSave').disabled=true;
  try{
+  lockGrantFields(true);el('ffA10GrantStatus').textContent='جارٍ حفظ التفويض والتحقق منه...';
   const expected=choice==='inherit'?null:choice==='true';
   const ack=await rpc('ff_a10_report_grant',{p_user:u,p_section:section,p_allowed:expected});
   if(!auxCurrent(who,tag,req))return;
@@ -289,7 +295,7 @@ el('ff76SaveApproval').onclick=async()=>{
   if(grantTag!==tag||!grantsData?.accounts?.some(x=>x.id===u)||(expected===null?matching.length!==0:matching.length!==1||matching[0].allowed!==expected))throw Error('إعادة قراءة التفويض لا تطابق المطلوب؛ أعد إعداد التقرير للتحقق');
   el('ffA10GrantStatus').textContent='تم حفظ التفويض والتحقق منه';
  }catch(e){if(auxCurrent(who,tag,req)){grantTag='';el('ffA10GrantSave').disabled=true;el('ffA10GrantStatus').textContent=e.message}}
-
+ finally{if(auxCurrent(who,tag,req))lockGrantFields(false)}
  };
 async function refreshPresets(request){
  const viewer=me(),tag=identity;if(!auxCurrent(viewer,tag,request))return;
@@ -303,6 +309,9 @@ async function refreshPresets(request){
   el('ff76SavePreset').disabled=false;el('ff76UsePreset').disabled=false;
  }catch(e){if(seq===presetSeq&&auxCurrent(viewer,tag,request))el('ff76PresetStatus').textContent=e.message}
 }
+function clearPresetFeedback(){if(presetTag)el('ff76PresetStatus').textContent=''}
+el('ff76PresetName').oninput=clearPresetFeedback;
+for(const id of ['ff76Mode','ff76Trend','ff76Choices','ff76PresetList'])el(id).addEventListener('change',clearPresetFeedback);
 el('ff76SavePreset').onclick=async()=>{
  const title=el('ff76PresetName').value.trim(),sections=selected().slice(),trend=el('ff76Trend').value,request=reportRequest,viewer=me(),tag=identity;
  if(!auxCurrent(viewer,tag,request)||presetTag!==tag)return;
@@ -311,13 +320,17 @@ el('ff76SavePreset').onclick=async()=>{
  if(!auxCurrent(viewer,tag,request)||presetTag!==tag)return;
  presetTag='';el('ff76SavePreset').disabled=true;el('ff76UsePreset').disabled=true;
  try{
+  el('ff76PresetStatus').textContent='جارٍ حفظ القالب والتحقق منه...';
+  const previousSelection=el('ff76PresetList').value;
   await rpc('ff_report_preset_save',{p_title:title,p_sections:sections,p_trend:trend});
   if(!auxCurrent(viewer,tag,request))return;
   await refreshPresets(request);
   if(!auxCurrent(viewer,tag,request))return;
   const matches=presets.filter(p=>p.title===title);
   if(presetTag!==tag||matches.length!==1||matches[0].trend!==trend||JSON.stringify(matches[0].sections)!==JSON.stringify(sections))throw Error('لم تطابق إعادة قراءة القالب الاختيارات المحفوظة؛ أعد إعداد التقرير للتحقق');
-  el('ff76PresetList').value=title;el('ff76PresetStatus').textContent='حُفظ القالب وتم التحقق منه';
+  const edited=el('ff76PresetName').value.trim()!==title||el('ff76Trend').value!==trend||JSON.stringify(selected())!==JSON.stringify(sections);
+  if(el('ff76PresetList').value===previousSelection)el('ff76PresetList').value=title;
+  el('ff76PresetStatus').textContent=edited?'حُفظ القالب السابق وتوجد تعديلات غير محفوظة.':'حُفظ القالب وتم التحقق منه';
  }catch(e){if(auxCurrent(viewer,tag,request)){presetTag='';el('ff76SavePreset').disabled=true;el('ff76UsePreset').disabled=true;el('ff76PresetStatus').textContent=e.message}}
 };
 clearAux();

@@ -63,6 +63,39 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  report_original=(base/report_asset).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(report_original)).encode()+b'\x00'+report_original).hexdigest()=='f73181c73a00dc8671d9fbad220cde027781d6a1'
  report_candidate=(root/report_asset).read_bytes()
+ # F11 #62: reverse the exact grant and preset feedback changes.
+ for before,after in [
+  [
+    "function clearAux(){",
+    "function lockGrantFields(locked){\n for(const id of ['ffA10GrantUser','ffA10GrantSection','ffA10GrantAllowed'])el(id).disabled=locked;\n}\nfunction clearAux(){\n lockGrantFields(false);"
+  ],
+  [
+    "el('ffA10GrantSection').onchange=showGrant;",
+    "el('ffA10GrantSection').onchange=()=>{showGrant();el('ffA10GrantStatus').textContent=''};\n el('ffA10GrantAllowed').onchange=()=>{el('ffA10GrantStatus').textContent=''};"
+  ],
+  [
+    "  const expected=choice==='inherit'?null:choice==='true';",
+    "  lockGrantFields(true);el('ffA10GrantStatus').textContent='جارٍ حفظ التفويض والتحقق منه...';\n  const expected=choice==='inherit'?null:choice==='true';"
+  ],
+  [
+    "\n\n };\nasync function refreshPresets",
+    "\n finally{if(auxCurrent(who,tag,req))lockGrantFields(false)}\n };\nasync function refreshPresets"
+  ],
+  [
+    "el('ff76SavePreset').onclick=async()=>{",
+    "function clearPresetFeedback(){if(presetTag)el('ff76PresetStatus').textContent=''}\nel('ff76PresetName').oninput=clearPresetFeedback;\nfor(const id of ['ff76Mode','ff76Trend','ff76Choices','ff76PresetList'])el(id).addEventListener('change',clearPresetFeedback);\nel('ff76SavePreset').onclick=async()=>{"
+  ],
+  [
+    "  await rpc('ff_report_preset_save',",
+    "  el('ff76PresetStatus').textContent='جارٍ حفظ القالب والتحقق منه...';\n  const previousSelection=el('ff76PresetList').value;\n  await rpc('ff_report_preset_save',"
+  ],
+  [
+    "  el('ff76PresetList').value=title;el('ff76PresetStatus').textContent='حُفظ القالب وتم التحقق منه';",
+    "  const edited=el('ff76PresetName').value.trim()!==title||el('ff76Trend').value!==trend||JSON.stringify(selected())!==JSON.stringify(sections);\n  if(el('ff76PresetList').value===previousSelection)el('ff76PresetList').value=title;\n  el('ff76PresetStatus').textContent=edited?'حُفظ القالب السابق وتوجد تعديلات غير محفوظة.':'حُفظ القالب وتم التحقق منه';"
+  ]
+]:
+  assert report_candidate.count(after.encode())==1,'unexpected report feedback delta'
+  report_candidate=report_candidate.replace(after.encode(),before.encode(),1)
  # F11 #62: undo only the reviewed approval time boundary.
  for before,after in [
   [
