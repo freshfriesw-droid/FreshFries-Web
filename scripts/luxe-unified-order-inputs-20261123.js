@@ -91,7 +91,14 @@ function appendText(area,item,delta,lineIndex=null){
  if(ff49ParseItemsAndNotes(before,{allowPartial:true,allowEmpty:true}).errors.length)throw Error('صحح الأسطر غير الواضحة قبل تعديل السلة');
  const lines=before.split(/\r?\n/),matches=itemRows(area).filter(row=>row.name===name);
  const total=matches.reduce((sum,row)=>sum+row.qty,0);
- const last=lineIndex!==null?matches.find(row=>row.index===lineIndex):delta>0&&typeof item==='object'?matches.find(row=>!row.notes&&row.price===Number(item.price)):matches.at(-1);
+ // A tile represents the catalog price without a line note. Do not silently
+ // remove a different customization just because it happens to be last.
+ const plain=typeof item==='object'?matches.find(row=>!row.notes&&row.price===Number(item.price)):null;
+ let last=lineIndex!==null?matches.find(row=>row.index===lineIndex):plain;
+ if(lineIndex===null&&!last&&(delta<0||typeof item==='string')){
+  last=matches.at(-1);
+  if(matches.some(row=>row.notes!==last.notes||row.price!==last.price))throw Error('للصنف أكثر من خيار. عدّل الكمية من السطر المطلوب في السلة.');
+ }
  if(lineIndex!==null&&!last)throw Error('تغيرت السلة؛ أعد المحاولة');
  if(delta>0){
   if(total>=99)return;
@@ -124,11 +131,22 @@ async function loadMenu(stillCurrent=()=>true){
  catalog=rows.filter(x=>x?.name&&x?.id&&x.active!==false);
  return catalog;
 }
+let cartRender=0;
 function render(){
  const box=$('ffUnifiedMenuList');box.replaceChildren();
  if(!ensureDialog())return;
  const area=active,scope=dialogScope,ticket=dialogTicket;
- const current=()=>{if(dialogCurrent(area,scope,ticket))return true;if(dialogTicket===ticket)closeMenu();return false};
+ const revision=++cartRender,shown=area.value;
+ const current=()=>{
+  if(revision!==cartRender)return false;
+  if(!dialogCurrent(area,scope,ticket)){if(dialogTicket===ticket)closeMenu();return false}
+  if(area.value!==shown){
+   render();
+   $('ffUnifiedMenuStatus').textContent='تغيّرت السلة. راجع الكميات ثم أعد المحاولة.';
+   return false;
+  }
+  return true;
+ };
  const ui=window.ffLuxePhotoMenu;
  if(!ui){$('ffUnifiedMenuStatus').textContent='تعذر تحميل المنيو المصور؛ حدث الصفحة';return}
  const tabs=$('ffUnifiedMenuCategories'),oldScroll=tabs.scrollLeft;
