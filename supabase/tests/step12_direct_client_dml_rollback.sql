@@ -1,6 +1,6 @@
 BEGIN;
 DO $qa$
-DECLARE u uuid:=gen_random_uuid();c uuid:=gen_random_uuid();d uuid:=gen_random_uuid();m uuid:=gen_random_uuid();b uuid:=gen_random_uuid();drv uuid:=gen_random_uuid();cat uuid:=gen_random_uuid();item uuid:=gen_random_uuid();offer uuid:=gen_random_uuid();staff uuid:=gen_random_uuid();ord uuid:=gen_random_uuid();ev uuid:=gen_random_uuid();tag text:='qa-'||gen_random_uuid();actor uuid;stm text;updates text[];inserts text[];deletes text[];n int;checks int:=0;
+DECLARE u uuid:=gen_random_uuid();c uuid:=gen_random_uuid();d uuid:=gen_random_uuid();m uuid:=gen_random_uuid();b uuid:=gen_random_uuid();drv uuid:=gen_random_uuid();cat uuid:=gen_random_uuid();item uuid:=gen_random_uuid();offer uuid:=gen_random_uuid();staff uuid:=gen_random_uuid();ord uuid:=gen_random_uuid();ev uuid:=gen_random_uuid();tag text:='qa-'||gen_random_uuid();actor uuid;stm text;updates text[];inserts text[];deletes text[];legacy text[];n int;checks int:=0;
 BEGIN
  INSERT INTO auth.users(id) VALUES(u),(c),(d),(m);
  INSERT INTO public.ff_profiles(user_id,display_name,role,active) VALUES(c,'QA STEP12 direct cashier','cashier',true),(d,'QA STEP12 direct disabled','cashier',false),(m,'QA STEP12 direct manager','manager',true);
@@ -24,15 +24,17 @@ BEGIN
  format('UPDATE public.ff_menu_items SET price=999 WHERE id=%L::uuid',item),
  format('UPDATE public.ff_offers SET price=999 WHERE id=%L::uuid',offer),
  format('UPDATE public.ff_staff SET name=%L WHERE id=%L::uuid','QA denied',staff),
- format('UPDATE public.ff_role_permissions SET enabled=true WHERE role=%L AND permission=%L','cashier',tag),
- format('UPDATE public.ff_user_permissions SET enabled=true WHERE user_id=%L::uuid AND permission=%L',c,tag),
  format('UPDATE public.ff_order_events SET new_status=%L WHERE id=%L::uuid','cancelled',ev)];
  deletes:=ARRAY[
  format('DELETE FROM public.ff_app_settings WHERE setting_key=%L',tag),
  format('DELETE FROM public.ff_menu_categories WHERE id=%L::uuid',cat),
  format('DELETE FROM public.ff_menu_items WHERE id=%L::uuid',item),
  format('DELETE FROM public.ff_offers WHERE id=%L::uuid',offer),
- format('DELETE FROM public.ff_staff WHERE id=%L::uuid',staff),
+ format('DELETE FROM public.ff_staff WHERE id=%L::uuid',staff)];
+ -- D5: the legacy permission pair is read-only for browser roles, so UPDATE/DELETE are refused by privilege (42501), not filtered to 0 rows.
+ legacy:=ARRAY[
+ format('UPDATE public.ff_role_permissions SET enabled=true WHERE role=%L AND permission=%L','cashier',tag),
+ format('UPDATE public.ff_user_permissions SET enabled=true WHERE user_id=%L::uuid AND permission=%L',c,tag),
  format('DELETE FROM public.ff_role_permissions WHERE role=%L AND permission=%L','cashier',tag),
  format('DELETE FROM public.ff_user_permissions WHERE user_id=%L::uuid AND permission=%L',c,tag)];
  SET LOCAL ROLE authenticated;
@@ -41,6 +43,10 @@ BEGIN
   FOREACH stm IN ARRAY updates||deletes LOOP
    EXECUTE stm;GET DIAGNOSTICS n=ROW_COUNT;
    IF n<>0 THEN RAISE EXCEPTION 'Unauthorized DML changed % rows',n;END IF;checks:=checks+1;
+  END LOOP;
+  FOREACH stm IN ARRAY legacy LOOP
+   BEGIN EXECUTE stm;RAISE EXCEPTION 'Legacy permission write accepted' USING ERRCODE='ZQA12';
+   EXCEPTION WHEN SQLSTATE '42501' THEN checks:=checks+1;END;
   END LOOP;
   inserts:=ARRAY[
   format('INSERT INTO public.ff_app_settings(setting_key,setting_value) VALUES(%L,%L::jsonb)',tag||'-insert','{}'),
@@ -62,13 +68,13 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',m::text,true);
  UPDATE public.ff_menu_items SET price=120 WHERE id=item;GET DIAGNOSTICS n=ROW_COUNT;
  IF n<>1 THEN RAISE EXCEPTION 'Manager menu update denied';END IF;checks:=checks+1;
- UPDATE public.ff_user_permissions SET enabled=true WHERE user_id=c AND permission=tag;GET DIAGNOSTICS n=ROW_COUNT;
- IF n<>1 THEN RAISE EXCEPTION 'Manager permission update denied';END IF;checks:=checks+1;
+ BEGIN UPDATE public.ff_user_permissions SET enabled=true WHERE user_id=c AND permission=tag;RAISE EXCEPTION 'Manager legacy permission update accepted' USING ERRCODE='ZQA12';
+ EXCEPTION WHEN SQLSTATE '42501' THEN checks:=checks+1;END;
  UPDATE public.ff_app_settings SET setting_value='{"qa":false}' WHERE setting_key=tag;GET DIAGNOSTICS n=ROW_COUNT;
  IF n<>1 THEN RAISE EXCEPTION 'Manager setting update denied';END IF;checks:=checks+1;
  RESET ROLE;
- IF (SELECT name FROM public.ff_branches WHERE id=b) IS DISTINCT FROM 'QA branch' OR (SELECT price FROM public.ff_offers WHERE id=offer) IS DISTINCT FROM 100::numeric OR (SELECT new_status FROM public.ff_order_events WHERE id=ev) IS DISTINCT FROM 'new' THEN RAISE EXCEPTION 'Protected fixture altered';END IF;checks:=checks+1;
+ IF (SELECT name FROM public.ff_branches WHERE id=b) IS DISTINCT FROM 'QA branch' OR (SELECT enabled FROM public.ff_user_permissions WHERE user_id=c AND permission=tag) IS DISTINCT FROM false OR (SELECT count(*) FROM public.ff_role_permissions WHERE role='cashier' AND permission=tag)<>1 OR (SELECT price FROM public.ff_offers WHERE id=offer) IS DISTINCT FROM 100::numeric OR (SELECT new_status FROM public.ff_order_events WHERE id=ev) IS DISTINCT FROM 'new' THEN RAISE EXCEPTION 'Protected fixture altered';END IF;checks:=checks+1;
  IF checks<>88 THEN RAISE EXCEPTION 'Expected 88 checks, got %',checks;END IF;
 END $qa$;
-SELECT 'PASS STEP12 direct client DML: 88 assertions (84 denied writes, 3 manager writes, 1 fixture integrity check)' result;
+SELECT 'PASS STEP12 direct client DML: 88 assertions (84 denied writes, 2 manager writes, 1 refused manager legacy permission write, 1 fixture integrity check)' result;
 ROLLBACK;
