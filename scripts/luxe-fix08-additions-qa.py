@@ -12,7 +12,9 @@ def section(start,end):
     return html[i:html.index(end,i)]
 parser=section('const ff49NormalizeInput=', '// Prevent older create callback')
 cards=section('function additionsFor(order)', 'function drawMetrics()')
+item_lines=section('function itemLines(order)', 'function rejectAllowed(id)')
 staff=section('function drawOrders()', 'function drawCashier()')
+cashier=section('function drawCashier()', 'function ffA05SyncBranchOptions(')
 driver=section('function drawDriver()', 'function drawRoster()')
 review=re.search(r'<script id="ff75-unified-parser-ux">(.*?)</script>',html,re.S).group(1)
 clicks=section("document.addEventListener('click',async ev=>{let b=ev.target.closest('button[data-auto]", 'initialize().catch')
@@ -24,12 +26,12 @@ fixture="""
 var ff28Epoch=1;var user={id:'cs-fixture'},activeAdditionForm='a',additionDraft='',additionReady=true,additionData=[],lastOfferKey='',rejectPermissionReady=false,ff52LateOrderId='b';
 var $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 var amount=x=>String(x),time=x=>String(x),branchName=x=>x,driverName=x=>x,canAction=()=>true;
-var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',ffLuxeOrderStaffMeta=()=>'',ffLuxeDial=()=>'',ff27DriverCall=()=>'',rejectControl=()=>'',itemLines=()=>'',ding=()=>{},notify=()=>{},toast=m=>window.lastToast=m,confirm=()=>true;
+var phaseNames={},cashierNames={},presenceNames={},ffLuxeAssignmentPanel=()=>'',ffLuxeOrderStaffMeta=()=>'',ffLuxeDial=()=>'',ff27DriverCall=()=>'',rejectControl=()=>'',ding=()=>{},notify=()=>{},toast=m=>window.lastToast=m,confirm=()=>true;
 var ff49CatalogAt=0,ff49CatalogActor='',ff49Catalog=[{id:'chicken',name:'تشكن فرايز',price:1500,category:'وجبات',active:true,parser_aliases:['تشكن']},{id:'cheese',name:'جبن شيدر وذرة',price:300,category:'سمبوسة',active:true,parser_aliases:['جبن ذرة']}];
 var data={role:'customer_service',orders:[{id:'a',number:1,driver_id:'driver',status:'sent',phase:'assigned',cashier_stage:'ready',total:2000,delivery_fee:500,branch_id:'cairo'},{id:'b',number:2,driver_id:'driver',status:'sent',phase:'on_way',cashier_stage:'handed_over',total:2500,delivery_fee:500,branch_id:'cairo'}],offers:[]};
 window.calls=[];
-var ff49LoadCatalog=async()=>{};
-var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});if(name==='ff52_late_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000001',state:'awaiting_driver',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};return {addition_id:'fixture'}};
+var catalogAvailable=true,ff49LoadCatalog=async()=>catalogAvailable;
+var rpc=async(name,args)=>{if(name==='ff49_catalog')return ff49Catalog;window.calls.push({name,args});if(name==='ff52_late_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000001',state:'awaiting_driver',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};if(name==='ff52_regular_addition_create')return {addition_id:'00000000-0000-4000-8000-000000000002',status:'pending',amount:args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0)};return {addition_id:'fixture'}};
 var reload=async()=>{},ffOfferSecondsLeft=()=>0,rejectAllowed=()=>false;
 $('ff52LateClose').onclick=()=>{ff52LateOrderId=null};
 """
@@ -39,10 +41,33 @@ with sync_playwright() as pw:
         ctx=browser.new_context(viewport={'width':width,'height':850},service_workers='block')
         ctx.route('**/*',lambda route:route.abort())
         page=ctx.new_page()
-        page.set_content('<div id="staffOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
-        for code in (fixture,parser,cards,staff,driver,review,clicks,operational_ack,late_save,photo):
+        page.set_content('<div id="staffOrders"></div><div id="cashierOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
+        for code in (fixture,parser,item_lines,cards,staff,cashier,driver,review,clicks,operational_ack,late_save,photo):
             page.add_script_tag(content=code)
-        page.evaluate('drawOrders()')
+        # Issue #61 / FIX-08: exercise the actual item renderer, not an empty stub.
+        # Distinguish current note, legacy fallback, no note, and order-level note.
+        page.evaluate("""data.orders[0].items=[
+          {qty:2,name:'synthetic item A',price:500,item_notes:'current note <b>literal</b>',notes:'unused legacy note'},
+          {qty:1,name:'synthetic item B',price:300,notes:'legacy note only'},
+          {qty:1,name:'synthetic item C',price:100}];
+          data.orders[0].notes='separate order note'""")
+        for role, renderer, panel in (
+          ('manager','drawOrders','#staffOrders'),
+          ('customer_service','drawOrders','#staffOrders'),
+          ('supervisor','drawOrders','#staffOrders'),
+          ('cashier','drawCashier','#cashierOrders'),
+          ('driver','drawDriver','#driverTasks')):
+            page.evaluate("([role,renderer])=>{data.role=role;window[renderer]()}",[role,renderer])
+            box=page.locator(panel)
+            note=box.locator('.note').filter(has_text='synthetic item A').first
+            text=note.inner_text()
+            assert 'current note <b>literal</b>' in text and 'legacy note only' in text,(role,text)
+            assert 'unused legacy note' not in text and 'separate order note' not in text,(role,text)
+            assert text.count('ملاحظة:')==2 and 'synthetic item C' in text,(role,text)
+            assert '2 × synthetic item A' in text and '1000 ريال' in text,(role,text)
+            assert note.locator('b').count()==0 and 'separate order note' in box.inner_text(),role
+        assert page.evaluate('calls.length')==0
+        page.evaluate("data.role='customer_service';delete data.orders[0].items;delete data.orders[0].notes;drawOrders()")
         page.add_script_tag(content=menu)
         regular=page.locator('#additionItemsInput')
         save=page.locator('[data-save-addition]')
@@ -77,6 +102,29 @@ with sync_playwright() as pw:
         page.locator('[data-ff75-preview-addition]').click()
         page.wait_for_function("document.querySelector('#ff75AdditionPreview').textContent.includes('بمنزلتين')")
         assert save.is_hidden() and page.evaluate('ff75AdditionReview===null')
+        # No successful review when catalog read fails, even with an explicit price.
+        page.evaluate('catalogAvailable=false')
+        regular.fill('1 تشكن | 1600')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("document.querySelector('#ff75AdditionPreview').textContent.includes('تعذر تحميل المنيو')")
+        assert save.is_hidden() and page.evaluate('ff75AdditionReview===null')
+        page.evaluate('catalogAvailable=true')
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].unit_price===1500")
+        page.evaluate('ff49Catalog[0].price=1501')
+        save.click()
+        page.wait_for_function("lastToast.includes('تغيرت المعاينة')")
+        assert page.evaluate("!calls.some(c=>c.name==='ff52_regular_addition_create') && ff75AdditionReview===null")
+        page.evaluate('ff49Catalog[0].price=1500')
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].unit_price===1500")
+        page.evaluate("data.orders[0].branch_id='other'")
+        save.click()
+        page.wait_for_function("lastToast.includes('حلّل أصناف الإضافة')")
+        assert page.evaluate("!calls.some(c=>c.name==='ff52_regular_addition_create')")
+        page.evaluate("data.orders[0].branch_id='cairo'")
         regular.fill('3 تشكن بدون شطة | 1600\nملاحظة: اتصال بالعميل')
         page.locator('[data-ff75-preview-addition]').click()
         page.wait_for_function("window.ff75AdditionReview?.items[0].quantity===3")
@@ -84,6 +132,15 @@ with sync_playwright() as pw:
         page.wait_for_function("calls.some(c=>c.name==='ff52_regular_addition_create')")
         result=page.evaluate("calls.find(c=>c.name==='ff52_regular_addition_create').args")
         assert result=={'p_order':'a','p_items':[{'item_name':'تشكن فرايز','quantity':3,'unit_price':1600,'item_notes':'بدون شطة','addition_notes':'اتصال بالعميل'}]}
+        page.wait_for_function("activeAdditionForm===null && lastToast.includes('تم حفظ الإضافة')")
+        page.evaluate("""activeAdditionForm='a';drawOrders();const oldRpc=rpc;rpc=async(n,a)=>{const r=await oldRpc(n,a);return n==='ff52_regular_addition_create'?{...r,amount:r.amount+1}:r}""")
+        regular.fill('1 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===1")
+        save.click()
+        page.wait_for_function("lastToast.includes('لم يؤكد الخادم')")
+        assert page.evaluate("activeAdditionForm==='a' && ff75AdditionReview===null")
+        assert regular.input_value()=='1 تشكن' and save.is_hidden()
         late=page.locator('#ff52LateItems')
         late.fill('1 جبن ذرة')
         late.locator('xpath=following-sibling::div[contains(@class,"ff-unified-wrapper")]//button').first.click()
@@ -104,6 +161,42 @@ with sync_playwright() as pw:
         page.wait_for_function("lastToast.includes('لم يؤكد الخادم')")
         assert page.evaluate("ff52LateOrderId==='b' && ff75LateAdditionReview===null")
         assert late.input_value()=='1 جبن ذرة' and page.locator('#ff52LateSave').is_hidden()
+        # A confirmed reply consumes only the exact old review, even if its scope
+        # changed while the RPC was in flight. A newer review must survive.
+        page.evaluate("""window.heldAck=null;const beforeHeld=rpc;rpc=async(name,args)=>{
+          if(['ff52_regular_addition_create','ff52_late_addition_create'].includes(name)){
+            calls.push({name,args});const amount=args.p_items.reduce((n,x)=>n+x.quantity*x.unit_price,0);
+            return new Promise(resolve=>window.heldAck=()=>{window.heldAck=null;resolve(name==='ff52_regular_addition_create'?{addition_id:'00000000-0000-4000-8000-000000000003',status:'pending',amount}:{addition_id:'00000000-0000-4000-8000-000000000004',state:'awaiting_driver',amount})});
+          }return beforeHeld(name,args)}""")
+        regular.fill('2 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===2")
+        save.click()
+        page.wait_for_function("typeof heldAck==='function'")
+        page.evaluate("data.orders[0].branch_id='other';heldAck()")
+        page.wait_for_function("lastToast.includes('تم حفظ الإضافة') && ff75AdditionReview===null")
+        assert regular.input_value()=='2 تشكن' and save.is_hidden()
+        page.evaluate("data.orders[0].branch_id='cairo'")
+        regular.fill('2 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===2")
+        save.click()
+        page.wait_for_function("typeof heldAck==='function'")
+        regular.fill('3 تشكن')
+        page.locator('[data-ff75-preview-addition]').click()
+        page.wait_for_function("ff75AdditionReview?.items[0].quantity===3")
+        page.evaluate("window.newerReview=ff75AdditionReview;heldAck()")
+        page.wait_for_function("lastToast.includes('تم حفظ الإضافة') && ff75AdditionReview===newerReview")
+        assert regular.input_value()=='3 تشكن' and save.is_visible() and save.is_enabled()
+        late.fill('2 جبن ذرة')
+        page.locator('#ff75LatePreview').click()
+        page.wait_for_function("ff75LateAdditionReview?.items[0].quantity===2")
+        page.locator('#ff52LateSave').click()
+        page.wait_for_function("typeof heldAck==='function'")
+        page.evaluate("data.orders[1].branch_id='other';heldAck()")
+        page.wait_for_function("lastToast.includes('تم إرسال الإضافة') && ff75LateAdditionReview===null")
+        assert late.input_value()=='2 جبن ذرة' and page.locator('#ff52LateSave').is_hidden()
+        page.evaluate("data.orders[1].branch_id='cairo'")
         page.evaluate("""data.role='driver';data.orders[0].cashier_stage='handed_over';
           additionData=[{id:'add',order_id:'a',status:'pending',amount:4800,items:[{quantity:3,item_name:'تشكن فرايز',line_total:4800,item_notes:'بدون شطة <script>'}],addition_notes:'اتصال بالعميل'}, {id:'late',order_id:'b',status:'invoiced',amount:600,late_state:'invoiced',items:[]}];
           drawDriver()""")
@@ -120,5 +213,5 @@ with sync_playwright() as pw:
         assert page.locator('[data-progress="a"][data-phase="on_way"]').count()==0
         assert page.locator('[data-progress="b"][data-phase="delivered"]').count()==0
         ctx.close()
-        print(f'PASS FIX-08 {width}px: actual parser/menu preview, draft sync, regular/late RPC payloads, notes escaping, invoice totals and delivery guards',flush=True)
+        print(f'PASS FIX-08 {width}px: actual parser/menu preview, draft sync, regular/late RPC payloads, original item notes on five role fixtures, notes escaping, invoice totals and delivery guards',flush=True)
     browser.close()
