@@ -63,6 +63,23 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  report_original=(base/report_asset).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(report_original)).encode()+b'\x00'+report_original).hexdigest()=='f73181c73a00dc8671d9fbad220cde027781d6a1'
  report_candidate=(root/report_asset).read_bytes()
+ # F11 #62: undo only the reviewed approval time boundary.
+ for before,after in [
+  [
+    "  await verifyExport(uid,tag,revision);if(!current()",
+    "  const verifiedAt=await verifyExport(uid,tag,revision);if(!current()"
+  ],
+  [
+    "  if(!approvalAck(res,notes,name))",
+    "  // The write must follow the last successful scoped read, even if an older approval matches.\n  if(!approvalAck(res,notes,name)||!reportAtLeast(res.approved_at,verifiedAt))"
+  ],
+  [
+    " return true}\n function sameReportEvidence",
+    " return check.generated_at}\n function sameReportEvidence"
+  ]
+]:
+  assert report_candidate.count(after.encode())==1,'unexpected approval time boundary delta'
+  report_candidate=report_candidate.replace(after.encode(),before.encode(),1)
  # Approval-only readback must preserve the reviewed data.
  for before,after in [["  const edited=el('ff76ManagerNotes')", "  // The save changes approval only. Never present the new totals or rows\n  // as the report the manager reviewed if the source changed during the write.\n  if(JSON.stringify(check.available_sections)!==JSON.stringify(result.available_sections)||!sameReportEvidence({...result,approval:check.approval},check))\n   throw Error('تغيرت بيانات التقرير أو صلاحياته أثناء الحفظ. قد يكون الاعتماد محفوظًا؛ راجع التقرير قبل تكرار العملية.');\n  const edited=el('ff76ManagerNotes')"], [" // A branch/role hash alone", " if(!sameReportEvidence(prior,check)){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}\n return true}\n function sameReportEvidence(prior,check){\n // A branch/role hash alone"], [" if(details.some(k=>JSON.stringify(canonical(prior[k],k))!==JSON.stringify(canonical(check[k],k)))){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}\n return true}", " return details.every(k=>JSON.stringify(canonical(prior[k],k))===JSON.stringify(canonical(check[k],k)));\n }"]]:
   assert report_candidate.count(after.encode())==1,'unexpected approval snapshot delta'

@@ -106,6 +106,7 @@ with sync_playwright() as pw:
  return {from:args.p_from,to:args.p_to,role:data.role,scope:window.a10SourceDrift==='missing_scope'?'':'فرع اختبار',access_key:window.a10Revoked?'revoked':'allowed',generated_at:window.a10SourceDrift==='older_stamp'?'2026-11-25T03:59:59.999999+03:00':
  window.a10SourceDrift==='same_instant'?'2026-11-25T04:00:00.000000+03:00':
  window.a10SourceDrift==='later_stamp'?'2026-11-25T01:00:00.000001Z':
+ !window.a10Approval&&window.a10MutationCase==='approval_before_verify'?'2026-11-25T01:00:00.000001Z':
  window.a10Approval?(window.a10MutationCase==='approval_stale_read'?'2026-12-11T00:00:00.123455Z':'2026-12-11T00:00:00.123456Z'):
  window.a10SourceDrift==='invalid_stamp'?'invalid':window.a10SourceDrift==='missing_stamp'?null:window.a10SourceDrift==='calendar_stamp'?'2026-02-31T01:00:00Z':window.a10SourceDrift==='rollover_stamp'?'2026-11-25T24:00:00Z':'2026-11-25T01:00:00Z',
  available_sections:window.a10Approval&&window.a10MutationCase==='approval_section_drift'?['summary','approval']:money?['summary','finance','orders','branches','drivers','staff','areas','items','ratings','cases','attendance','analytics','comparisons','approval']:['summary','orders','items'],
@@ -125,7 +126,7 @@ with sync_playwright() as pw:
  if(name==='ff_report_preset_save'){if(window.a10MutationCase!=='preset_missing')window.a10Presets=[{id:'preset-1',title:args.p_title,sections:args.p_sections,trend:args.p_trend}];return null}
  if(name==='ff_a10_report_grants')return {accounts:[{id:'s1',name:'موظف تجريبي'}],grants:window.a10GrantRows};
  if(name==='ff_a10_report_grant'){window.a10Grant=args;if(window.a10MutationCase==='grant_false')return false;if(window.a10MutationCase!=='grant_missing'){window.a10GrantRows=window.a10GrantRows.filter(g=>g.user_id!==args.p_user||g.section!==args.p_section);if(args.p_allowed!==null)window.a10GrantRows.push({user_id:args.p_user,section:args.p_section,allowed:args.p_allowed})}return true}
- if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:window.a10MutationCase==='approval_invalid_time'?'2026-02-31T00:00:00Z':'2026-12-11T00:00:00.123456Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:window.a10MutationCase==='approval_time_drift'?'2026-12-11T00:00:00.123457Z':window.a10MutationCase==='approval_invalid_time'?ack.approved_at:'2026-12-11T03:00:00.123456+03:00'};return ack}
+ if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const earlier=window.a10MutationCase==='approval_before_verify';const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:earlier?'2026-11-25T01:00:00Z':window.a10MutationCase==='approval_invalid_time'?'2026-02-31T00:00:00Z':'2026-12-11T00:00:00.123456Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:earlier?'2026-11-25T04:00:00+03:00':window.a10MutationCase==='approval_time_drift'?'2026-12-11T00:00:00.123457Z':window.a10MutationCase==='approval_invalid_time'?ack.approved_at:'2026-12-11T03:00:00.123456+03:00'};return ack}
  if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {already_exists:false}}
  return prior(name,args);
  };
@@ -223,14 +224,14 @@ with sync_playwright() as pw:
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
  page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
- for mode in ('approval_total_drift','approval_section_drift','approval_item_drift','approval_false','approval_missing','approval_time_drift','approval_invalid_time','approval_stale_read',''):
+ for mode in ('approval_total_drift','approval_section_drift','approval_item_drift','approval_false','approval_missing','approval_time_drift','approval_invalid_time','approval_stale_read','approval_before_verify',''):
   page.evaluate("(mode)=>window.a10MutationCase=mode",mode)
   page.locator('#ff76ManagerName').fill('QA manager');page.locator('#ff76ManagerNotes').fill('QA notes');page.locator('#ff76SaveApproval').click()
   if mode:
    page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد') || document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
    assert 'تعذر تأكيد الاعتماد' in page.locator('#ff76Status').inner_text(),mode
    assert page.locator('#ff76ApprovalBox').is_hidden()
-   page.evaluate("window.a10Approval=null")
+   page.evaluate("window.a10Approval=null;window.a10MutationCase=''")
    page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
   else:
    page.wait_for_function("document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")

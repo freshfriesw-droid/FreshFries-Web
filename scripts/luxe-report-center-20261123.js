@@ -243,10 +243,11 @@ el('ff76SaveApproval').onclick=async()=>{
  const current=()=>auxCurrent(uid,tag,request)&&result.role==='manager'&&allowed('approval')&&result.access_key===access;
  button.disabled=true;el('ff76ApprovalStatus').textContent='جارٍ التحقق من التقرير وحفظ الاعتماد...';
  try{
-  await verifyExport(uid,tag,revision);if(!current()||el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name)throw Error('تغيرت مسودة الاعتماد؛ أعد المحاولة بعد مراجعتها');
+  const verifiedAt=await verifyExport(uid,tag,revision);if(!current()||el('ff76ManagerNotes').value!==notes||el('ff76ManagerName').value!==name)throw Error('تغيرت مسودة الاعتماد؛ أعد المحاولة بعد مراجعتها');
   const res=await rpc('ff76_report_approval_save',{p_day:requested.p_to,p_branch:requested.p_branch,p_notes:notes,p_manager_name:name});
   if(!current())return;
-  if(!approvalAck(res,notes,name))throw Error('لم يؤكد الخادم الاعتماد المطلوب');
+  // The write must follow the last successful scoped read, even if an older approval matches.
+  if(!approvalAck(res,notes,name)||!reportAtLeast(res.approved_at,verifiedAt))throw Error('لم يؤكد الخادم الاعتماد المطلوب');
   const check=await rpc('ff_a10_reporting_center',requested);
   if(!current())return;
   if(!exactReportScope(check,requested)||!reportAtLeast(check.generated_at,res.approved_at)||!reportAtLeast(check.generated_at,result.generated_at)||check.role!=='manager'||check.access_key!==access||!check.available_sections.includes('approval')||!approvalReadback(check.approval,res))throw Error('لم تطابق إعادة قراءة الاعتماد النتيجة المطلوبة');
@@ -462,7 +463,7 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
   clear();throw Error('وقت بيانات التحقق أقدم من التقرير المعروض. أعد إعداد التقرير.');
  }
  if(!sameReportEvidence(prior,check)){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
- return true}
+ return check.generated_at}
  function sameReportEvidence(prior,check){
  // A branch/role hash alone cannot detect row ownership or note changes.
  // Reject a stale file if any identity-bearing/private detail changed. Timers
