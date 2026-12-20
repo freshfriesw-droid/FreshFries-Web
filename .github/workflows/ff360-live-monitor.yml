@@ -1,9 +1,10 @@
 name: FF360 R2 live monitor
-# Read-only, credential-free liveness of what is published: hourly, on demand, and on changes to the monitor.
+# Read-only, credential-free liveness of what is published: twice an hour, on demand, and on changes to the monitor.
 # A failed scheduled run is the alert (GitHub notifies per its scheduled-workflow rules; the run list is the record).
 on:
   schedule:
-    - cron: '41 * * * *'
+    # Two off-hour slots: GitHub may drop a scheduled slot under load, and a dropped slot raises no alert (#394).
+    - cron: '17,41 * * * *'
   workflow_dispatch:
   pull_request:
     paths:
