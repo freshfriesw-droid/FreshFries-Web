@@ -212,7 +212,7 @@ with sync_playwright() as pw:
  page.locator('#ffA10GrantAllowed').select_option('true')
  assert not page.locator('#ffA10GrantStatus').text_content()
  page.locator('#ff76Mode').select_option('custom')
- page.locator('#ff76Choices input').evaluate_all("nodes=>nodes.forEach(n=>{n.checked=n.value==='items';n.dispatchEvent(new Event('change'))})")
+ page.locator('#ff76Choices input').evaluate_all("nodes=>nodes.forEach(n=>{n.checked=n.value==='items';n.dispatchEvent(new Event('change',{bubbles:true}))})")
  assert page.locator('#ff76Body [data-report-section]').count()==1
  page.locator('details:has(#ff76PresetName) summary').click()
  page.evaluate("window.a10MutationCase='preset_missing'")
@@ -227,6 +227,7 @@ with sync_playwright() as pw:
  page.locator('#ff76SavePreset').click()
  page.wait_for_function("()=>document.querySelector('#ff76PresetStatus').textContent.includes('حُفظ')")
  page.locator('#ff76Mode').select_option('full')
+ # Apply the selected saved snapshot.
  page.locator('#ff76UsePreset').click()
  assert page.locator('#ff76Body [data-report-section]').count()==1
  assert page.locator('#ff76Body [data-report-section=items]').count()==1
@@ -246,6 +247,39 @@ with sync_playwright() as pw:
  assert page.evaluate("window.a10Presets[0].title==='قالب قبل التعديل'")
  page.locator('#ff76PresetName').fill('مسودة لاحقة')
  assert not page.locator('#ff76PresetStatus').text_content()
+ # Real checkbox events must clear feedback via the delegated change listener.
+ summary_box=page.locator('#ff76Choices input[value="summary"]')
+ assert not summary_box.is_checked()
+ page.locator('#ff76PresetList').select_option('قالب قبل التعديل')
+ # Apply the selected saved snapshot.
+ page.locator('#ff76UsePreset').click()
+ assert page.locator('#ff76PresetStatus').text_content()
+ summary_box.check()
+ assert not page.locator('#ff76PresetStatus').text_content()
+ summary_box.uncheck()
+ # Delay the readback itself. Changing sections and period must leave the
+ # user's new report intact while the stored snapshot remains unchanged.
+ page.evaluate("""()=>{const prev=rpc;rpc=async(n,a)=>{
+  if(n==='ff_report_preset_list'){rpc=prev;await new Promise(r=>window.finishList=r)}
+  return prev(n,a)
+ }}""")
+ page.locator('#ff76PresetName').fill('قالب قبل تغيير الأقسام')
+ page.locator('#ff76SavePreset').click()
+ page.wait_for_function("typeof window.finishList==='function'")
+ assert page.locator('#ff76SavePreset').is_disabled()
+ assert page.locator('#ff76UsePreset').is_disabled()
+ summary_box.check()
+ page.locator('#ff76Trend').select_option('weekly')
+ page.evaluate("window.finishList()")
+ page.wait_for_function("document.getElementById('ff76PresetStatus').textContent.includes('غير محفوظة')")
+ assert summary_box.is_checked() and page.locator('#ff76Trend').input_value()=='weekly'
+ page.locator('#ff76PresetList').select_option('قالب قبل تغيير الأقسام')
+ assert page.evaluate("JSON.stringify(a10Presets[0].sections)==='[\"items\"]' && a10Presets[0].trend==='daily'")
+ # Apply the selected saved snapshot.
+ page.locator('#ff76UsePreset').click()
+ assert not summary_box.is_checked() and page.locator('#ff76Trend').input_value()=='daily'
+ assert page.locator('#ff76Body [data-report-section=items]').count()==1
+ print('PASS F11 checkbox feedback, delayed readback and saved snapshot restore',flush=True)
  print('PASS F11 pending grant lock and unsaved preset edits',flush=True)
  # Administrative approval: keep report scope identical and test exact readback.
  for field in ('ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'):page.locator('#'+field).select_option('')
