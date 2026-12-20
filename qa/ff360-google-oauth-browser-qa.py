@@ -27,6 +27,7 @@ server_open=False
 stopped=False
 ready=False
 preview_checkpoint=None
+invalid_counts=False
 prepare_error=None
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome',headless=True)
@@ -65,7 +66,7 @@ with sync_playwright() as p:
     rev=0 if payload['action']=='start' else payload['revision']+1
     if rev: assert payload==dict(target='sam_mall',action='advance',scanId=scan,revision=rev-1)
     result=dict(mode='preview_only',target='sam_mall',scanId=scan,revision=rev,phase='inventory' if rev==0 else 'photos',sourcePhotos=2,targetPhotos=0 if rev==0 else 2,checkedPhotos=min(rev,4))
-    if rev==4: result.update(phase='complete',result='different',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
+    if rev==4: result.update(phase='complete',result='blocked_media',missingPhotos=1,ambiguousPhotos=0,matchedPhotos=1)
     preview_checkpoint=result
     return route.fulfill(json=result)
    if action=='menu-audit':
@@ -73,7 +74,8 @@ with sync_playwright() as p:
     assert req.all_headers().get('authorization')=='Bearer fixture.header.signature'
     payload=json.loads(req.post_data)
     assert payload in ({},{'comparison':'d168'})
-    result={'mode':'read_only','branches':[dict(branch=b,menus=1,sections=2,items=3,options=0,linkedItems=2,distinctMedia=2,sha256='a'*64) for b in ('cairo','sam_mall','khamseen')]}
+    result={'mode':'read_only','branches':[dict(branch=b,menus=1,sections=2,items=3,options=0,linkedItems=2,distinctMedia=2,sha256=str(i)*64) for i,b in enumerate(('cairo','sam_mall','khamseen'))]}
+    if invalid_counts:result['branches'][1]['linkedItems']=4
     if payload:
      result['comparison']=[dict(branch='sam_mall',content='match',imageLinkCounts='different'),dict(branch='khamseen',content='not_comparable',imageLinkCounts='not_comparable')]
     return route.fulfill(json=result)
@@ -137,6 +139,14 @@ with sync_playwright() as p:
  expect(page.get_by_text('سام مول — 1 قائمة، 2 قسم، 3 صنف',exact=False)).to_be_visible()
  assert [x[0] for x in requests][-3:]==['health','status','menu-audit']
  expect(compare).to_be_enabled()
+ invalid_counts=True
+ compare.click()
+ expect(page.get_by_role('status')).to_contain_text('لا تفترض نجاح الربط')
+ expect(page.get_by_text('سام مول — 1 قائمة',exact=False)).to_have_count(0)
+ expect(compare).to_be_disabled()
+ invalid_counts=False
+ inspect.click()
+ expect(compare).to_be_enabled()
  compare.click()
  expect(page.get_by_text('سام مول — المحتوى: مطابق؛ عدد روابط الصور: مختلف',exact=True)).to_be_visible()
  expect(page.get_by_text('شارع الخمسين — المحتوى: غير قابل للمقارنة؛ عدد روابط الصور: غير قابل للمقارنة',exact=True)).to_be_visible()
@@ -167,12 +177,21 @@ with sync_playwright() as p:
  next_preview.click()
  expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
  expect(next_preview).to_be_disabled()
- expect(page.get_by_text('توجد فروق؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
+ expect(page.get_by_text('توجد صور تحتاج مراجعة؛ مفقودة: 1؛ ملتبسة: 0؛ مطابقة: 1',exact=True)).to_be_visible()
  before=len(requests)
  recover_preview.click()
  expect(page.get_by_role('status')).to_contain_text('اكتمل جرد الصور للمعاينة فقط')
  expect(next_preview).to_be_disabled()
  assert len(requests)==before+1 and json.loads(requests[-1][3])=={'target':'sam_mall','action':'status'}
+ # A completed checkpoint with an impossible media verdict must not be displayed.
+ preview_checkpoint=dict(preview_checkpoint,result='unchanged')
+ recover_preview.click()
+ expect(page.get_by_role('status')).to_contain_text('لا تفترض نجاح الربط')
+ expect(page.get_by_text('لا فروق وفق الجرد',exact=False)).to_have_count(0)
+ expect(page.get_by_text('توجد صور تحتاج مراجعة؛ مفقودة: 1',exact=False)).to_have_count(0)
+ expect(next_preview).to_be_disabled()
+ inspect.click()
+ expect(recover_preview).to_be_enabled()
  expect(stop).to_be_disabled()
  stop_check.check()
  expect(stop).to_be_enabled()
