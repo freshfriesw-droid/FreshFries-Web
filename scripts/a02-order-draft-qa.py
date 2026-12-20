@@ -14,6 +14,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+import runpy
+runpy.run_path(str(Path(__file__).resolve().parent/'ff360-unified-preview-qa.py'),run_name='__main__')
 
 root = Path(os.environ.get('FF_QA_ROOT', Path(__file__).resolve().parents[1]))
 inline = os.environ.get('FF_QA_INLINE') == '1'
