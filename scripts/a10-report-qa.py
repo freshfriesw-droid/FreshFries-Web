@@ -127,7 +127,7 @@ with sync_playwright() as pw:
  if(name==='ff_a10_report_grants')return {accounts:[{id:'s1',name:'موظف تجريبي'}],grants:window.a10GrantRows};
  if(name==='ff_a10_report_grant'){window.a10Grant=args;if(window.a10MutationCase==='grant_false')return false;if(window.a10MutationCase!=='grant_missing'){window.a10GrantRows=window.a10GrantRows.filter(g=>g.user_id!==args.p_user||g.section!==args.p_section);if(args.p_allowed!==null)window.a10GrantRows.push({user_id:args.p_user,section:args.p_section,allowed:args.p_allowed})}return true}
  if(name==='ff76_report_approval_save'){if(window.a10MutationCase==='approval_false')return {approved:false};const earlier=window.a10MutationCase==='approval_before_verify';const ack={approved:true,manager_name:args.p_manager_name.trim()||'QA manager',approved_at:earlier?'2026-11-25T01:00:00Z':window.a10MutationCase==='approval_invalid_time'?'2026-02-31T00:00:00Z':'2026-12-11T00:00:00.123456Z',notes:args.p_notes};if(window.a10MutationCase!=='approval_missing')window.a10Approval={manager_name:ack.manager_name,manager_notes:ack.notes,approved_at:earlier?'2026-11-25T04:00:00+03:00':window.a10MutationCase==='approval_time_drift'?'2026-12-11T00:00:00.123457Z':window.a10MutationCase==='approval_invalid_time'?ack.approved_at:'2026-12-11T03:00:00.123456+03:00'};return ack}
- if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {already_exists:false}}
+ if(name==='ff_a10_escalate_rating'){window.a10Escalated=args;return {ok:true,case_id:'00000000-0000-4000-8000-000000000001',already_exists:false}}
  return prior(name,args);
  };
  }""")
@@ -145,6 +145,39 @@ with sync_playwright() as pw:
  assert "جلسة مفتوحة" in page.locator('#ff76Body [data-report-section=attendance]').inner_text()
  assert "خروج مسجل فعليًا" in page.locator('#ff76Body [data-report-section=attendance]').inner_text()
  assert "PRIVATE-QA" in page.locator('#ff76Body').inner_text()
+
+ # Existing manual quality follow-up: one in-flight request across redraws; exact acknowledgement.
+ page.evaluate("""()=>{const prev=rpc;window.qualityOriginalRPC=prev;window.qualityOriginalPrompt=window.prompt;window.qualityCalls=0;window.prompt=()=> 'سبب متابعة تجريبي مستقل';
+ rpc=async(n,a)=>{if(n==='ff_a10_escalate_rating'){window.qualityCalls++;return await new Promise(r=>window.finishQuality=r)}return prev(n,a)}}""")
+ page.locator('#ffA10RatingEscalateSave').click()
+ page.wait_for_function("typeof window.finishQuality==='function'")
+ page.locator('#ff76Trend').select_option('weekly')
+ assert page.locator('#ffA10RatingEscalateSave').is_disabled() and page.locator('#ffA10RatingEscalate').is_disabled()
+ page.locator('#ffA10RatingEscalateSave').evaluate("e=>e.click()")
+ assert page.evaluate("window.qualityCalls")==1
+ page.evaluate("window.finishQuality({ok:true,case_id:'00000000-0000-4000-8000-000000000001',already_exists:false})")
+ page.wait_for_function("document.getElementById('ff76Status').textContent.includes('أكد الخادم إنشاء')")
+ assert page.locator('#ffA10RatingEscalateSave').is_enabled()
+ for ack,expected in [({'ok':True,'case_id':'00000000-0000-4000-8000-000000000001','already_exists':True},'أكد الخادم وجود'),({'ok':False,'already_exists':False},'لم تتأكد نتيجة')]:
+  page.locator('#ffA10RatingEscalateSave').click()
+  page.evaluate("(ack)=>window.finishQuality(ack)",ack)
+  page.wait_for_function("(expected)=>document.getElementById('ff76Status').textContent.includes(expected)",arg=expected)
+ page.evaluate("window.prompt=()=> 'قصير'")
+ page.locator('#ffA10RatingEscalateSave').click()
+ assert page.evaluate("window.qualityCalls")==3
+ page.evaluate("window.prompt=()=> 'سبب متابعة تجريبي مستقل'")
+ page.locator('#ffA10RatingEscalateSave').click()
+ page.wait_for_function("window.qualityCalls===4")
+ page.locator('#ff76Run').click()
+ page.locator('#ffA10RatingEscalateSave').wait_for()
+ assert page.locator('#ffA10RatingEscalateSave').is_disabled()
+ page.evaluate("window.finishQuality({ok:true,case_id:'00000000-0000-4000-8000-000000000001',already_exists:false})")
+ page.wait_for_function("!document.getElementById('ffA10RatingEscalateSave').disabled")
+ assert 'أكد الخادم إنشاء' not in page.locator('#ff76Status').text_content()
+ page.evaluate("()=>{rpc=window.qualityOriginalRPC;window.prompt=window.qualityOriginalPrompt}")
+ page.locator('#ff76Trend').select_option('daily')
+ print('PASS F11 quality follow-up exact acknowledgement, redraw, note bounds and stale report response',flush=True)
+
 
  # Exact renderer: missing, real zero and partial groups must remain distinct.
  page.evaluate("window.a10MetricEvidence=true")
