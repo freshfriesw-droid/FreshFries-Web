@@ -47,13 +47,13 @@ test('server error codes are allowlisted and arbitrary response data is not expo
 });
 
 test('menu audit accepts only fixed ordered branches and counts; no arbitrary fields',async()=>{
- const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)}))};
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:String(i).repeat(64)}))};
  const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(),v);assert.equal(a.calls[0].url,O+P+'menu-audit');assert.deepEqual(JSON.parse(a.calls[0].options.body),{});
  for(const bad of [{...v,token:'fixture'},{...v,branches:[v.branches[1],v.branches[0],v.branches[2]]},{...v,branches:v.branches.map(x=>({...x,items:-1}))}])await assert.rejects(transportFixture({reply:bad}).c.menuAudit(),/INVALID_RESPONSE/);
 });
 
 test('D168 comparison is opt-in, strictly validated, never receives raw provider fields',async()=>{
- const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map(branch=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:'a'.repeat(64)})),comparison:[{branch:'sam_mall',content:'match',imageLinkCounts:'different'},{branch:'khamseen',content:'not_comparable',imageLinkCounts:'not_comparable'}]};
+ const v={mode:'read_only',branches:['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:2,items:3,options:0,linkedItems:2,distinctMedia:2,sha256:String(i).repeat(64)})),comparison:[{branch:'sam_mall',content:'match',imageLinkCounts:'different'},{branch:'khamseen',content:'not_comparable',imageLinkCounts:'not_comparable'}]};
  const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuAudit(true),v);assert.deepEqual(JSON.parse(a.calls[0].options.body),{comparison:'d168'});
  await assert.rejects(a.c.menuAudit(false),/INVALID_RESPONSE/);
  await assert.rejects(a.c.menuAudit('d168'),/INVALID_REQUEST/);
@@ -82,10 +82,60 @@ test('D168 image preview is restricted to approved targets and exact bounded res
  for(const bad of [{...input,target:'cairo'},{...input,write:true},{...input,action:'advance',scanId,revision:-1}])await assert.rejects(a.c.menuCopyPreview(bad),/INVALID_REQUEST/);
  assert.equal(a.calls.length,1);
  for(const bad of [{...v,target:'khamseen'},{...v,revision:1},{...v,phase:'complete'},{...v,checkedPhotos:3},{...v,sourcePhotos:2001},{...v,token:'fixture'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(input),/INVALID_RESPONSE/);
- const next={target:'sam_mall',action:'advance',scanId,revision:0},done={...v,revision:1,phase:'complete',targetPhotos:2,checkedPhotos:4,result:'different',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
+ const next={target:'sam_mall',action:'advance',scanId,revision:0},done={...v,revision:1,phase:'complete',targetPhotos:2,checkedPhotos:4,result:'blocked_media',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
  assert.deepEqual(await transportFixture({reply:done}).c.menuCopyPreview(next),done);
  for(const bad of [{...done,revision:2},{...done,scanId:'12345678-1234-4234-8234-123456789abd'},{...done,checkedPhotos:3},{...done,fingerprint:'fixture'},{...done,result:'write_ready'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(next),/INVALID_RESPONSE/);
  a.invalidate();await assert.rejects(a.c.menuCopyPreview(input),/SESSION_CHANGED/);assert.equal(a.calls.length,1);
 });
 
 test('D168 status accepts only the current read-only checkpoint response, never restarts or exposes private values',async()=>{const input={target:'sam_mall',action:'status'},v={mode:'preview_only',target:'sam_mall',scanId:'12345678-1234-4234-8234-123456789abc',revision:7,phase:'photos',sourcePhotos:2,targetPhotos:2,checkedPhotos:3};const a=transportFixture({reply:v});assert.deepEqual(await a.c.menuCopyPreview(input),v);assert.deepEqual(JSON.parse(a.calls[0].options.body),input);const done={...v,revision:8,phase:'complete',checkedPhotos:4,result:'unchanged',missingPhotos:0,ambiguousPhotos:0,matchedPhotos:2};assert.deepEqual(await transportFixture({reply:done}).c.menuCopyPreview(input),done);for(const bad of [{...v,revision:-1},{...v,revision:10000},{...v,target:'khamseen'},{...v,token:'private'},{...done,fingerprint:'private'}])await assert.rejects(transportFixture({reply:bad}).c.menuCopyPreview(input),/INVALID_RESPONSE/);await assert.rejects(a.c.menuCopyPreview({...input,scanId:v.scanId}),/INVALID_REQUEST/);assert.equal(a.calls.length,1);});
+
+test('D168 pins the validated preview request across the asynchronous session read',async()=>{
+ const scanId='12345678-1234-4234-8234-123456789abc';
+ const reply={mode:'preview_only',target:'sam_mall',scanId,revision:0,phase:'inventory',sourcePhotos:2,targetPhotos:0,checkedPhotos:0};
+ const a=transportFixture({reply}),input={target:'sam_mall',action:'start'};
+ const pending=a.c.menuCopyPreview(input);
+ input.target='khamseen';input.action='status';input.extra=true;
+ assert.deepEqual(await pending,reply);
+ assert.deepEqual(JSON.parse(a.calls[0].options.body),{target:'sam_mall',action:'start'});
+ const inherited=Object.assign(Object.create({toJSON:()=>({target:'khamseen',action:'start'})}),{target:'sam_mall',action:'start'});
+ await a.c.menuCopyPreview(inherited);
+ assert.deepEqual(JSON.parse(a.calls[1].options.body),{target:'sam_mall',action:'start'});
+});
+
+test('D168 reconciles preview phases and distinct image counts before display',async()=>{
+ const scanId='12345678-1234-4234-8234-123456789abc',input={target:'sam_mall',action:'status'};
+ const done={mode:'preview_only',target:'sam_mall',scanId,revision:12,phase:'complete',sourcePhotos:3,targetPhotos:2,checkedPhotos:5,result:'blocked_media',missingPhotos:1,ambiguousPhotos:0,matchedPhotos:1};
+ const check=reply=>transportFixture({reply}).c.menuCopyPreview(input);
+ // More than one source may reference a single target. Do not require equality.
+ for(const v of [done,{...done,missingPhotos:0,ambiguousPhotos:1,matchedPhotos:0},{...done,missingPhotos:0,result:'unchanged'}])assert.deepEqual(await check(v),v);
+ for(const patch of [{missingPhotos:0},{missingPhotos:3},{matchedPhotos:3},{result:'different'},{result:'unchanged'},{ambiguousPhotos:1,targetPhotos:2},{targetPhotos:0,checkedPhotos:3}])
+  await assert.rejects(check({...done,...patch}),/INVALID_RESPONSE/);
+ const partial={mode:'preview_only',target:'sam_mall',scanId,revision:2,sourcePhotos:3,targetPhotos:2,checkedPhotos:1};
+ for(const phase of ['inventory','verify_inventory','finalize'])await assert.rejects(check({...partial,phase}),/INVALID_RESPONSE/);
+});
+
+test('denied popup cannot become a connection even with a contradictory finish reply',async()=>{
+ const a=f(),p=beginOAuthPopup(a);await a.moved;
+ a.send({type:'ff360-google-oauth',state:S,error:'access_denied'});
+ a.send(msg);
+ await assert.rejects(p,/OAUTH_REQUEST_FAILED/);
+ assert.equal(a.calls.length,2);
+ assert.deepEqual(a.calls[1].body,{state:S,error:'access_denied'});
+ assert.equal(a.close,1);
+});
+
+test('D168 validates inventory bounds and cross-branch comparison evidence',async()=>{
+ const rows=['cairo','sam_mall','khamseen'].map((branch,i)=>({branch,menus:1,sections:1,items:2,options:1,linkedItems:1,distinctMedia:2,sha256:String(i).repeat(64)}));
+ const check=(patch={},verdict={})=>transportFixture({reply:{mode:'read_only',branches:[rows[0],{...rows[1],...patch},rows[2]],comparison:[
+  {branch:'sam_mall',content:'match',imageLinkCounts:'match',...verdict},
+  {branch:'khamseen',content:'different',imageLinkCounts:'not_comparable'}
+ ]}}).c.menuAudit(true);
+ for(const patch of [{menus:31},{sections:201},{items:5001},{options:201},{linkedItems:3},{distinctMedia:0},{distinctMedia:201},{items:3},{options:2},{linkedItems:0}])
+  await assert.rejects(check(patch),/INVALID_RESPONSE/);
+ await assert.rejects(check({sha256:rows[0].sha256},{imageLinkCounts:'different'}),/INVALID_RESPONSE/);
+ await assert.rejects(check({sha256:rows[0].sha256,distinctMedia:1}),/INVALID_RESPONSE/);
+ // Option-only media are valid, and matching link counts can share keys.
+ await check({linkedItems:0,distinctMedia:1},{imageLinkCounts:'different'});
+ await check({distinctMedia:1});
+});
