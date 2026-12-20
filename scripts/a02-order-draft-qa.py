@@ -121,6 +121,16 @@ with sync_playwright() as pw:
         page.locator('#ffbUndoCart').evaluate('(b)=>b.click()');assert 'بدون شطّة | 1200' in draft.input_value()
         draft.evaluate('(el)=>{el.value+="\\nملاحظة: جديدة";el.dispatchEvent(new Event("input",{bubbles:true}))}');assert page.locator('#ffbUndoCart').count()==0
         page.locator('#ffbCart').screenshot(path=out/f'cart-{width}.png')
+        # Catalog tile removal must not silently discard a different priced or noted line.
+        separate='١ تشكن\n١ تشكن بدون شطّة | 1200\n1 تشكن | 1300\nملاحظة: اتصل بالعميل'
+        draft.evaluate('(el,raw)=>{el.value=raw;el.dispatchEvent(new Event("input",{bubbles:true}))}',separate)
+        remove="el=>window.ffLuxeOrderText.appendText(el,{name:'تشكن فرايز',price:1500},-1)"
+        draft.evaluate(remove)
+        assert draft.input_value()==separate.split('\n',1)[1]
+        assert draft.evaluate("el=>{try{("+remove+")(el);return false}catch(e){return e.message.includes('السطر')}}")
+        assert draft.input_value()==separate.split('\n',1)[1]
+        page.locator('#ffbUndoCart').evaluate('(b)=>b.click()')
+        assert draft.input_value()==separate
         # Real current launcher, real host protocol, no mutation RPC. Retain non-item notes.
         draft.evaluate('(el)=>{el.value="ملاحظة: اختبار";el.dispatchEvent(new Event("input",{bubbles:true}))}')
         page.locator('#ff360MainPicker').click(); dialog=page.locator('#ff360PickerDialog');dialog.wait_for(state='visible')

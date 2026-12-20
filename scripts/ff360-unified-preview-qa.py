@@ -218,6 +218,47 @@ def main():
   assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('newItems'))")
   area('newBranch').select_option('b1')
   assert page.evaluate("!ffLuxeOrderText.canUndo(document.getElementById('newItems'))")
+  # Same-name lines with distinct notes or prices are separate cart choices.
+  page.evaluate("""() => {
+   ff49ParseItemsAndNotes=t=>({items:t.trim()?[{name:'fixture',qty:Number(t.split(' ')[0])||1,
+    price:t.includes('|')?2:1,item_notes:t.includes('note')?t.slice(t.indexOf('note')):''}]:[],errors:[]});
+   ffLuxePhotoMenu.createTile=(item,c)=>{
+    const element=document.createElement('button');element.id='fixtureMinus';
+    element.textContent='minus';element.onclick=c.onRemove;return {element}
+   };
+  }""")
+  cart=area('newItems')
+  def open_cart(raw):
+   cart.fill(raw)
+   cart.locator('xpath=following-sibling::*[1]').get_by_text('🍟 المنيو التفاعلي').click()
+   area('fixtureMinus').wait_for()
+  raw='1 fixture\n1 fixture note A\n1 fixture | 2'
+  open_cart(raw)
+  area('fixtureMinus').click()
+  assert cart.input_value()=='1 fixture note A\n1 fixture | 2',cart.input_value()
+  area('fixtureMinus').click()
+  assert cart.input_value()=='1 fixture note A\n1 fixture | 2'
+  assert 'السطر' in area('ffUnifiedMenuStatus').inner_text()
+  area('ffUnifiedMenuUndo').click()
+  assert cart.input_value()==raw
+  area('ffUnifiedMenuClose').click()
+  raw='1 fixture note A\n1 fixture note B'
+  open_cart(raw)
+  area('fixtureMinus').click()
+  assert cart.input_value()==raw
+  first=page.get_by_role('button',name='تقليل سطر 1 fixture',exact=True)
+  page.evaluate("window.oldFirst=document.querySelector('#ffUnifiedMenuDraft button')")
+  first.click()
+  assert cart.input_value()=='1 fixture note B'
+  page.evaluate("oldFirst.click()")
+  assert cart.input_value()=='1 fixture note B'
+  page.evaluate("document.getElementById('newItems').value='2 fixture note C'")
+  first.click()
+  assert cart.input_value()=='2 fixture note C'
+  first.click()
+  assert cart.input_value()=='1 fixture note C'
+  area('ffUnifiedMenuClose').click()
+  print('PASS F6 separate notes, prices, undo, stale cart controls and draft replacement',flush=True)
   print("PASS F6 native cart undo and four additional editor scopes",flush=True)
   browser.close()
   print("PASS F6 sibling preview, exact branch/order scope, invalid input, changed text and same-session reset",flush=True)

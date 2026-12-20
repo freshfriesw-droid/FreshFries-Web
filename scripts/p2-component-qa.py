@@ -56,7 +56,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  preview_after=(root/preview_asset).read_bytes()
  def preview_blob(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()
  assert preview_blob(preview_before)=='1a5c3e0568415420f8afc647d25b0de3f37041b7'
- assert preview_blob(preview_after)=='36a3b2b9629027374261b24c8e5778342ca1b283'
+ assert preview_blob(preview_after)=='75bff3398686f665dd80c33d5553ff6ab2d175de'
  current_assets[preview_asset]=hashlib.sha256(preview_before).hexdigest()
  current_assets[asset]=hashlib.sha256(candidate_asset).hexdigest()
  report_asset='scripts/luxe-report-center-20261123.js'
@@ -178,7 +178,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  fixture_before=(base/fixture).read_bytes()
  fixture_after=(root/fixture).read_bytes()
  assert preview_blob(fixture_before)=='e1be785f9b0d4ebedee4402eb6fd6300b0ad9b2c'
- assert preview_blob(fixture_after)=='b711734154d1694f5017b03aff7eb1a87d5ab461'
+ assert preview_blob(fixture_after)=='2de46bfcc8b56aa288e80b52e8bfbe8ad3d963ae'
  current_assets[fixture]=hashlib.sha256(fixture_before).hexdigest()
  # F7/D3: allow only the exact separately tested offline queue module (not loaded by index.html).
  queue_asset='scripts/ff360-offline-queue.mjs'
