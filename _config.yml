@@ -18,3 +18,4 @@ exclude:
   - qa/ff360-mfa-browser.cjs
   - pos/print
   - android
+  - tools/live-monitor-cron
