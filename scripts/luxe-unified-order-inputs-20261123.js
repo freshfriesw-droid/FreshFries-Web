@@ -94,14 +94,15 @@ function appendText(area,item,delta,lineIndex=null){
  // A tile represents the catalog price without a line note. Do not silently
  // remove a different customization just because it happens to be last.
  const plain=typeof item==='object'?matches.find(row=>!row.notes&&row.price===Number(item.price)):null;
- let last=lineIndex!==null?matches.find(row=>row.index===lineIndex):plain;
- if(lineIndex===null&&!last&&(delta<0||typeof item==='string')){
-  last=matches.at(-1);
-  if(matches.some(row=>row.notes!==last.notes||row.price!==last.price))throw Error('للصنف أكثر من خيار. عدّل الكمية من السطر المطلوب في السلة.');
- }
+ // Legacy name-only callers select the last line; UI tiles pass catalog objects.
+ let last=lineIndex!==null?matches.find(row=>row.index===lineIndex):typeof item==='string'?matches.at(-1):plain;
  if(lineIndex!==null&&!last)throw Error('تغيرت السلة؛ أعد المحاولة');
+ if(delta>0&&total>=99)return;
+ if(lineIndex===null&&!last&&delta<0&&typeof item==='object'){
+  last=matches.at(-1);
+  if(last&&matches.some(row=>row.notes!==last.notes||row.price!==last.price))throw Error('للصنف أكثر من خيار. عدّل الكمية من السطر المطلوب في السلة.');
+ }
  if(delta>0){
-  if(total>=99)return;
   if(last)lines[last.index]=lines[last.index].replace(/^(\s*)[0-9٠-٩۰-۹]+(?:\.[0-9٠-٩۰-۹]+)?/u,(_,space)=>space+String(last.qty+1));
   else if(lines.length===1&&!lines[0])lines[0]='1 '+name;
   else lines.push('1 '+name);

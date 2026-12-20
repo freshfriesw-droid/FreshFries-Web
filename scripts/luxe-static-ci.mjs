@@ -494,6 +494,22 @@ assert.equal(a02Area.value,'1 تشكن بدون شطة | 900\n1 تشكن فرا�
 a02Area.value+='\nملاحظة: جديدة';assert.equal(a02Picker.canUndo(a02Area),false);
 assert.throws(()=>a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1,99));
 a02Area.value='1 صنف مجهول';assert.throws(()=>a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1));
+// Catalog-object tiles preserve variants; the legacy name-only A02 contract above remains intact.
+a02Area.value='98 تشكن بدون شطة | 900\n1 تشكن فرايز | 1000';
+const a02Tile={name:menuNames[0],price:1000};
+a02Picker.appendText(a02Area,a02Tile,1);
+assert.equal(a02Area.value,'98 تشكن بدون شطة | 900\n1 تشكن فرايز | 1000');
+a02Picker.appendText(a02Area,a02Tile,-1);
+assert.equal(a02Area.value,'98 تشكن بدون شطة | 900');
+a02Area.value='1 تشكن بدون شطة | 900\n1 تشكن فرايز | 1100';
+const a02Variants=a02Area.value;
+assert.throws(()=>a02Picker.appendText(a02Area,a02Tile,-1),/السطر/);
+assert.equal(a02Area.value,a02Variants);
+a02Picker.appendText(a02Area,a02Tile,-1,1);
+assert.equal(a02Area.value,'1 تشكن بدون شطة | 900');
+a02Area.value='';
+a02Picker.appendText(a02Area,a02Tile,-1);
+assert.equal(a02Area.value,'');
 const exactParser=vm.runInNewContext(parserSource+'\nff49ParseItemsAndNotes',{ff49Catalog:[{id:1,name:menuNames[0],price:1000,parser_aliases:[menuNames[0]]},{id:2,name:'عرض الأسرة',price:2000,parser_aliases:[menuNames[0]]}]});
 assert.equal(exactParser('1 تشكن فرايز').items[0].name,menuNames[0]);
 console.log('PASS A02: exact names, line-specific prices and notes, reversible edits, ambiguous draft guard');
