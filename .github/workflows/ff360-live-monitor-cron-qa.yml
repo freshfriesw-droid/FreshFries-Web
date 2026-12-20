@@ -1,0 +1,31 @@
+name: FF360 R2 live monitor cron QA
+on:
+  pull_request:
+    paths:
+      - 'tools/live-monitor-cron/**'
+      - '.github/workflows/ff360-live-monitor-cron-qa.yml'
+      - '.github/workflows/ff360-live-monitor.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/live-monitor-cron/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Dispatch contract, failure handling and config (no network, no secret)
+        run: node --test tools/live-monitor-cron/worker.test.mjs
+      - name: The cron Worker stays outside the production site's assets
+        run: node scripts/ff360-worker-assets-qa.mjs
