@@ -170,10 +170,35 @@ if(selectedSet.has('approval'))html.push(section('approval',r.approval?.approved
  '<p class="r-muted">لم يعتمد هذا التقرير إدارياً بعد.</p>'));
 if(selectedSet.has('summary')||selectedSet.has('comparisons'))html.push('<section class="r-section"><h3>المؤشر الإداري والخاتمة والتوصيات</h3><p class="r-muted">توصيات تشغيلية للمدير والمشرف وخدمة العملاء بحسب المؤشرات، وتحتاج مراجعة مسؤول معتمد.</p><ul>'+recommendations(t).map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul></section>');
 return html.join('')}
+const qualityPending=new Set();
+function syncQualityControls(){
+ const busy=qualityPending.has(me());
+ for(const id of ['ffA10RatingEscalate','ffA10RatingEscalateSave']){const field=el(id);if(field)field.disabled=busy}
+}
+function qualityAck(value){
+ return !!value&&value.ok===true&&typeof value.already_exists==='boolean'&&typeof value.case_id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.case_id);
+}
+async function escalateQuality(select,btn){
+ const who=me(),tag=identity,request=reportRequest,rating=select.value;
+ const current=()=>auxCurrent(who,tag,request)&&result.role==='manager'&&selected().includes('ratings');
+ if(!current()||!btn.isConnected||qualityPending.has(who)||!rating||!result.internal_low_ratings?.some(r=>r.rating_id===rating))return;
+ const note=prompt('اكتب سبب المتابعة التشغيلية دون نقل الملاحظة الخاصة');
+ if(note===null||!current()||!btn.isConnected||select.value!==rating||qualityPending.has(who))return;
+ const reason=note.trim();
+ if(Array.from(reason).length<10||Array.from(reason).length>1000){el('ff76Status').textContent='اكتب سبب متابعة من 10 إلى 1000 حرف.';return}
+ qualityPending.add(who);syncQualityControls();el('ff76Status').textContent='جارٍ إنشاء متابعة الجودة...';
+ try{
+  const ack=await rpc('ff_a10_escalate_rating',{p_rating:rating,p_note:reason});
+  if(!current())return;
+  if(!qualityAck(ack))throw Error('لم يؤكد الخادم متابعة الجودة');
+  el('ff76Status').textContent=ack.already_exists?'أكد الخادم وجود متابعة سابقة':'أكد الخادم إنشاء متابعة جودة في مركز الشكاوى';
+ }catch(e){if(current())el('ff76Status').textContent='لم تتأكد نتيجة متابعة الجودة؛ راجع مركز الشكاوى قبل إعادة المحاولة.'}
+ finally{qualityPending.delete(who);syncQualityControls()}
+}
 function draw(){if(!result)return;el('ff76Body').innerHTML=compose(selected())||'<p class="r-muted">حدد قسماً واحداً على الأقل.</p>';
 const allowedApproval=allowed('approval')&&result.role==='manager'&&el('ff76From').value===el('ff76To').value&&!el('ff76Driver').value&&!partial();
  el('ffA10Grants').hidden=result.role!=='manager';
- if(result.role==='manager'&&selected().includes('ratings')&&(result.internal_low_ratings||[]).some(x=>x.rating_id)){const box=document.createElement('div');box.className='r-actions';box.dataset.a10Action='quality';const label=document.createElement('label');label.textContent='تصعيد يدوي لتقييم منخفض (لا يصدّر)';const select=document.createElement('select');select.id='ffA10RatingEscalate';for(const r of result.internal_low_ratings.filter(x=>x.rating_id))select.add(new Option('#'+r.order_number+' — '+r.stars+' نجوم · '+r.rater_role,r.rating_id));label.append(select);const btn=document.createElement('button');btn.type='button';btn.textContent='إنشاء متابعة جودة';btn.onclick=async()=>{const note=prompt('اكتب سبب المتابعة التشغيلية دون نقل الملاحظة الخاصة');if(note===null)return;const who=me(),tag=identity;btn.disabled=true;try{const v=await rpc('ff_a10_escalate_rating',{p_rating:select.value,p_note:note});if(who===me()&&tag===identity){el('ff76Status').textContent=v.already_exists?'توجد متابعة سابقة':'تم إنشاء متابعة جودة في مركز الشكاوى';}}catch(e){if(who===me()&&tag===identity)el('ff76Status').textContent=e.message}finally{btn.disabled=false}};box.append(label,btn);el('ff76Body').append(box)}
+ if(result.role==='manager'&&selected().includes('ratings')&&(result.internal_low_ratings||[]).some(x=>x.rating_id)){const box=document.createElement('div');box.className='r-actions';box.dataset.a10Action='quality';const label=document.createElement('label');label.textContent='تصعيد يدوي لتقييم منخفض (لا يصدّر)';const select=document.createElement('select');select.id='ffA10RatingEscalate';for(const r of result.internal_low_ratings.filter(x=>x.rating_id))select.add(new Option('#'+r.order_number+' — '+r.stars+' نجوم · '+r.rater_role,r.rating_id));label.append(select);const btn=document.createElement('button');btn.id='ffA10RatingEscalateSave';btn.type='button';btn.textContent='إنشاء متابعة جودة';btn.onclick=()=>escalateQuality(select,btn);box.append(label,btn);el('ff76Body').append(box);syncQualityControls()}
 el('ff76ApprovalBox').hidden=!allowedApproval;
 ['ff76Preview','ff76Download','ff76Share','ff76CSV','ff76Excel'].forEach(id=>el(id).disabled=!selected().length)}
 // PostgreSQL timestamptz evidence preserves up to six fractional digits.
