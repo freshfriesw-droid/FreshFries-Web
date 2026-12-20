@@ -231,7 +231,7 @@ with sync_playwright() as pw:
    page.wait_for_function("document.getElementById('ff76Status').textContent.includes('تعذر تأكيد الاعتماد') || document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
    assert 'تعذر تأكيد الاعتماد' in page.locator('#ff76Status').inner_text(),mode
    assert page.locator('#ff76ApprovalBox').is_hidden()
-   page.evaluate("window.a10Approval=null")
+   page.evaluate("window.a10Approval=null;window.a10MutationCase=''")
    page.locator('#ff76Run').click();page.locator('#ff76ApprovalBox').wait_for()
   else:
    page.wait_for_function("document.getElementById('ff76ApprovalStatus').textContent.includes('بعد التحقق من إعادة القراءة')")
