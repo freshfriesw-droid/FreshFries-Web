@@ -417,6 +417,22 @@ with sync_playwright() as pw:
   with page.expect_download(timeout=30000) as fresh:page.locator('#ff76CSV').click()
   assert fresh.value.suggested_filename.endswith('.csv')
  page.evaluate("window.a10SourceDrift=''")
+ # A rejected obsolete verification cannot overwrite the newer same-user report status.
+ for button in ('ff76CSV','ff76Excel'):
+  page.evaluate("""()=>{
+   const original=rpc;window.oldExportReject=null;window.oldExportOriginal=original;
+   rpc=async(name,args)=>{if(name==='ff_a10_reporting_center'&&!window.oldExportReject)return new Promise((_,reject)=>{window.oldExportReject=reject});return original(name,args)};
+  }""")
+  page.locator('#'+button).click()
+  page.wait_for_function("typeof window.oldExportReject==='function'")
+  page.evaluate("()=>{rpc=oldExportOriginal}")
+  page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
+  page.wait_for_function("()=>!document.querySelector('#ff76Run').disabled")
+  status=page.locator('#ff76Status').inner_text()
+  page.evaluate("()=>oldExportReject(Error('obsolete verification fixture'))")
+  page.wait_for_timeout(150)
+  assert page.locator('#ff76Status').inner_text()==status and not page.locator('#ff76CSV').is_disabled()
+ print('PASS F11 obsolete export response leaves the current report status intact',flush=True)
  # A stable access key does not establish that the exported report values are current.
  for source,button in [('older_stamp','ff76CSV'),('older_stamp','ff76Excel'),('older_stamp','ff76Preview'),('items','ff76CSV'),('totals','ff76Excel'),('branch_rows','ff76Download'),('offer_performance','ff76Preview'),('days','ff76CSV'),('closed_duration','ff76Excel'),('scope_echo','ff76CSV'),('partial_flag','ff76Excel'),('invalid_stamp','ff76Preview'),('missing_stamp','ff76CSV'),('missing_scope','ff76Download'),('calendar_stamp','ff76CSV'),('rollover_stamp','ff76Excel')]:
   downloads=[];listener=lambda d:downloads.append(d.suggested_filename);page.on('download',listener)
@@ -424,6 +440,7 @@ with sync_playwright() as pw:
   page.locator('#'+button).click()
   page.wait_for_function("()=>document.querySelector('#ff76Body').textContent===''")
   assert not downloads and page.locator('#ff76Excel').is_disabled() and page.locator('#ff76PdfDialog').is_hidden()
+  assert any(msg in page.locator('#ff76Status').inner_text() for msg in ('أعد إعداد التقرير','أعد إعداده'))
   page.remove_listener('download',listener)
   page.evaluate("window.a10SourceDrift=''")
   page.locator('#ff76Run').click();page.locator('#ff76Body [data-report-section=items]').wait_for()
