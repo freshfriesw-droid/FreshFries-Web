@@ -73,7 +73,7 @@ BEGIN
  UPDATE public.ff_app_settings SET setting_value='{"qa":false}' WHERE setting_key=tag;GET DIAGNOSTICS n=ROW_COUNT;
  IF n<>1 THEN RAISE EXCEPTION 'Manager setting update denied';END IF;checks:=checks+1;
  RESET ROLE;
- IF (SELECT name FROM public.ff_branches WHERE id=b) IS DISTINCT FROM 'QA branch' OR (SELECT enabled FROM public.ff_user_permissions WHERE user_id=c AND permission=tag) IS DISTINCT FROM false OR (SELECT count(*) FROM public.ff_role_permissions WHERE role='cashier' AND permission=tag)<>1 OR (SELECT price FROM public.ff_offers WHERE id=offer) IS DISTINCT FROM 100::numeric OR (SELECT new_status FROM public.ff_order_events WHERE id=ev) IS DISTINCT FROM 'new' THEN RAISE EXCEPTION 'Protected fixture altered';END IF;checks:=checks+1;
+ IF (SELECT name FROM public.ff_branches WHERE id=b) IS DISTINCT FROM 'QA branch' OR (SELECT enabled FROM public.ff_user_permissions WHERE user_id=c AND permission=tag) IS DISTINCT FROM false OR (SELECT count(*) FROM public.ff_role_permissions WHERE role='cashier' AND permission=tag)<>1 OR (SELECT enabled FROM public.ff_role_permissions WHERE role='cashier' AND permission=tag) IS DISTINCT FROM false OR (SELECT count(*) FROM public.ff_user_permissions WHERE user_id=c AND permission=tag)<>1 OR (SELECT price FROM public.ff_offers WHERE id=offer) IS DISTINCT FROM 100::numeric OR (SELECT new_status FROM public.ff_order_events WHERE id=ev) IS DISTINCT FROM 'new' THEN RAISE EXCEPTION 'Protected fixture altered';END IF;checks:=checks+1;
  IF checks<>88 THEN RAISE EXCEPTION 'Expected 88 checks, got %',checks;END IF;
 END $qa$;
 SELECT 'PASS STEP12 direct client DML: 88 assertions (84 denied writes, 2 manager writes, 1 refused manager legacy permission write, 1 fixture integrity check)' result;
