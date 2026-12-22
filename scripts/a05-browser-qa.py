@@ -13,10 +13,11 @@ fixture="""async () => {
  document.getElementById('loginOverlay').classList.add('hidden');
  user={id:'qa-manager'};selfPermissions={create_order:true,edit_order:true,manage_branches:true};
  data={role:'manager',branches:[{id:'b1',name:'القاهرة',code:'cairo'},{id:'b2',name:'سام مول',code:'sam_mall'}],orders:[],drivers:[],offers:[]};
+ window.__hours={b1:Array.from({length:7},(_,i)=>({day_of_week:i,opens_at:"09:00:00",closes_at:"22:00:00",closed:false,effective_at:"2026-01-01T00:00:00Z",source:"QA",reason:"Fixture"})),b2:[]};
  window.__calls=[];rpc=async(name,args={})=>{
  window.__calls.push({name,args});
  if(name==='ff38_admin_staff_list')return [{user_id:'one',name:'أحمد محمد',role:'cashier',active:true,branches:['b1']},{user_id:'two',name:'سالم علي',role:'driver',active:false,branches:['b2']}];
- if(name==='ff_a05_branch_policy')return {can_write:true,hours:[],tariffs:[],hour_history:[],tariff_history:[]};
+ if(name==='ff_a05_branch_policy')return {can_write:true,hours:window.__hours[args.p_branch]||[],tariffs:[],hour_history:[],tariff_history:[]};
  if(name==='ff_a05_area_fee_hint')return {approved:{fee:500,effective_at:new Date().toISOString(),source:'QA'},history:[]};
  if(name==='ff_a05_set_area_tariff')return {saved:true};
  return [];
@@ -46,6 +47,21 @@ try:
    page.wait_for_function("!document.querySelector('#ffA05BranchCard').classList.contains('hidden')")
    page.locator("#ffA05BranchPolicyBtn").evaluate("(e)=>e.click()")
    page.wait_for_function("!document.getElementById('ffA05PolicyWrite').hidden")
+   current=page.locator("#ffA05PolicyCurrent")
+   assert "الأيام المسجلة: 0 من 7" in current.inner_text()
+   assert "عدم التسجيل لا يعني الإغلاق" in current.inner_text()
+   page.evaluate("""()=>{window.__hours.b2=[{day_of_week:0,opens_at:"09:00:00",closes_at:"01:00:00",closed:false,effective_at:"2026-01-01T00:00:00Z",source:"QA",reason:"Fixture"},{day_of_week:5,closed:true,effective_at:"2026-01-01T00:00:00Z",source:"QA",reason:"Fixture"}];document.getElementById('ffA05PolicyBranch').dispatchEvent(new Event('change'))}""")
+   page.wait_for_function("document.getElementById('ffA05PolicyCurrent').textContent.includes('2 من 7')")
+   assert "01:00 (اليوم التالي)" in current.inner_text()
+   assert "الجمعة — مغلق" in current.inner_text()
+   assert "الأيام غير المسجلة: الاثنين، الثلاثاء، الأربعاء، الخميس، السبت" in current.inner_text()
+   page.locator("#ffA05PolicyBranch").select_option("b1")
+   page.wait_for_function("document.getElementById('ffA05PolicyCurrent').textContent.includes('7 من 7')")
+   assert "الأيام غير المسجلة" not in current.inner_text()
+   assert "اليوم التالي" not in current.inner_text()
+   page.locator("#ffA05PolicyBranch").select_option("b2")
+   page.wait_for_function("document.getElementById('ffA05PolicyCurrent').textContent.includes('2 من 7')")
+   assert not any(c["name"]=="ff_a05_set_branch_hours" for c in page.evaluate("window.__calls"))
    page.locator("#ffA05Area").fill("QA area");page.locator("#ffA05Tariff").fill("700");page.locator("#ffA05Reason").fill("QA reason")
    page.locator("#ffA05SaveTariff").click()
    page.wait_for_function("window.__calls.some(c=>c.name==='ff_a05_set_area_tariff'&&c.args.p_fee===700&&c.args.p_branch==='b2')")
