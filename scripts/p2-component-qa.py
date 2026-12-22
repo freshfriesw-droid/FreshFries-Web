@@ -234,6 +234,13 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert thermal_asset not in app_assets(base)
  assert '!/'+thermal_asset in (root/'.assetsignore').read_text().splitlines()
  del current_assets[thermal_asset]
+ # A05 D222 #407: allow only the exact separately tested schedule-display delta.
+ branch_hours_asset='scripts/luxe-a05-branch-policy.js'
+ branch_hours_before=(base/branch_hours_asset).read_bytes()
+ branch_hours_after=(root/branch_hours_asset).read_bytes()
+ assert preview_blob(branch_hours_before)=='d5e86639b7252ece31219cfe3d094872a6969cda'
+ assert preview_blob(branch_hours_after)=='ffdd04a0e2c4770912a8e6c5114c526ef97afdd4'
+ current_assets[branch_hours_asset]=hashlib.sha256(branch_hours_before).hexdigest()
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
