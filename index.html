@@ -1043,7 +1043,8 @@ function ffV12Render(){
      await ffV12Refresh(true);
     }catch(e){
      if(generation!==ffV12Generation)return;
-     ffV12Get('ffV12AssemblyStatus').textContent='⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';
+     const lost=ffLost(e);if(lost){await ffV12Refresh(true);if(generation!==ffV12Generation)return}
+     ffV12Get('ffV12AssemblyStatus').textContent=lost?'⚠️ '+ffUnsure:'⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';
      button.disabled=false;button.textContent=next[1];
     }finally{
      if(generation===ffV12Generation){ffV12AssemblyBusy=false;if(ffV12AssemblyPayload)ffV12Render();}
@@ -1104,14 +1105,23 @@ let rejectPermissions={},rejectPermissionReady=false,rejectPermissionsNextTry=0;
 function toast(s){$('toast').textContent=window.ffContentStudio?.decorateMessage(s)??s;$('toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),5700)}
 function conn(s){$('connection').textContent=s}
 async function rpc(name,args={}){if(!client)throw Error('الاتصال غير مهيأ');const {data:result,error,status}=await client.rpc(name,args);if(error)throw ffServerError(error,status);return result}
-// Database messages stay as they are. Without a database code the text is raw browser or gateway text, never shown to staff.
+// Arabic database messages stay as they are. Without a database code the text is raw browser or gateway text, never shown to staff.
 // A 4xx answer means the request was refused before it ran; anything else is an unknown result, so it gets no code.
 const ffNoAnswer='لم يصل رد من الخادم. تحقق من الاتصال، وراجع السجل قبل تكرار أي حفظ';
 function ffServerError(error,status){
  const code=String(error?.code||'').slice(0,32),refused=status>=400&&status<500&&status!==408;
- const text=code?error.message||'خطأ في قاعدة البيانات':status===429?'الطلبات كثيرة الآن؛ انتظر قليلًا ثم حاول مجددًا':refused?'رفض الخادم الطلب قبل تنفيذه ('+status+')؛ حدّث الصفحة أو سجّل الدخول مجددًا':ffNoAnswer;
+ const text=code?/[\u0600-\u06ff]/.test(error.message)?error.message:(Object.hasOwn(ffCodeText,code)?ffCodeText[code]:'لم يقبل الخادم العملية')+' ('+code+')':status===429?'الطلبات كثيرة الآن؛ انتظر قليلًا ثم حاول مجددًا':refused?'رفض الخادم الطلب قبل تنفيذه ('+status+')؛ حدّث الصفحة أو سجّل الدخول مجددًا':ffNoAnswer;
  return Object.assign(new Error(text,{cause:error}),{code:code||(refused?'HTTP'+status:'')});
 }
+// A lost reply does not mean the action failed: say it may be done, then show the real state.
+const ffUnsure='لم يصل تأكيد من الخادم؛ قد تكون العملية تمت. راجع حالتها بعد التحديث قبل تكرارها';
+const ffLost=e=>e?.message===ffNoAnswer;
+async function ffActionFailed(text,e,refresh){
+ if(!ffLost(e)){toast(text+': '+(e?.message||e));return}
+ toast(ffUnsure);try{await refresh()}catch{}
+}
+// Refusals the database wrote itself, in English. The code stays in the text and on the error.
+const ffCodeText={'23505':'السجل موجود من قبل؛ حدّث القائمة','42501':'غير مصرح بهذه العملية','PT401':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST301':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST303':'انتهت الجلسة؛ سجّل الدخول مجددًا','57014':'استغرقت العملية وقتًا أطول من المسموح ولم تُنفذ؛ حاول مجددًا','55P03':'السجل مشغول بعملية أخرى؛ حاول مجددًا','40001':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا','40P01':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا'};
 async function ffFetch(url,options){try{return await fetch(url,options)}catch(cause){throw new Error(ffNoAnswer,{cause})}}
 function ffLoginError(e){
  if(e?.code==='invalid_credentials'||e?.message==='Invalid login credentials')return 'بيانات الدخول غير صحيحة';
@@ -1392,8 +1402,8 @@ $('logoutBtn').onclick=async()=>{const b=$('logoutBtn'),seq=ff28Epoch;if(b.disab
 $('refreshBtn').onclick=()=>reload(true);
 for(const id of ['orderSearch','orderBranchFilter','orderStatusFilter'])$(id).addEventListener(id==='orderSearch'?'input':'change',()=>{if(data)drawOrders()});
 $('auditRefreshBtn').onclick=async()=>{let b=$('auditRefreshBtn');b.disabled=true;try{const arr=await rpc('ff38_list_reject_permission_audit');$('auditHistory').className='';$('auditHistory').innerHTML=arr.length?arr.map(a=>`<div class="item"><b>طلب #${esc(a.order_number??'—')}</b> · ${a.new_value?'✅ سماح':'🔒 منع'}<div class="muted">${esc(a.actor_name||'مستخدم')} · ${time(a.changed_at)}</div></div>`).join(''):'<div class="empty">لا توجد تغييرات مسجلة.</div>'}catch(e){toast('تعذر تحميل السجل: '+e.message)}finally{b.disabled=false}};
-$('clockInBtn').onclick=async()=>{try{await rpc('ff38_clock_in');ffHeartbeatRequiresClockIn=false;ffHeartbeatLastError='';toast('تم تسجيل الحضور');void ffDriverHeartbeat();await reload(true)}catch(e){toast('تعذر تسجيل الحضور: '+e.message)}};
-$('clockOutBtn').onclick=async()=>{try{await rpc('ff38_clock_out');ffHeartbeatRequiresClockIn=true;toast('تم إنهاء الدوام — لن تعود جاهزًا تلقائيًا');await reload(true)}catch(e){toast('تعذر إنهاء الدوام: '+e.message)}};
+$('clockInBtn').onclick=async()=>{try{await rpc('ff38_clock_in');ffHeartbeatRequiresClockIn=false;ffHeartbeatLastError='';toast('تم تسجيل الحضور');void ffDriverHeartbeat();await reload(true)}catch(e){await ffActionFailed('تعذر تسجيل الحضور',e,()=>reload(true))}};
+$('clockOutBtn').onclick=async()=>{try{await rpc('ff38_clock_out');ffHeartbeatRequiresClockIn=true;toast('تم إنهاء الدوام — لن تعود جاهزًا تلقائيًا');await reload(true)}catch(e){await ffActionFailed('تعذر إنهاء الدوام',e,()=>reload(true))}};
 $('notificationsBtn').onclick=async()=>{ding();if('Notification'in window){let p=await Notification.requestPermission();toast(p==='granted'?'تم تفعيل إشعارات المتصفح':'الإشعارات غير مفعلة؛ أبقِ الصفحة مفتوحة')}else toast('الإشعارات غير مدعومة في هذا المتصفح')};
 $('createBtn').onclick=async()=>{let b=$('createBtn');try{b.disabled=true;let p_items=parseItems($('newItems').value);let x=await rpc('ff_luxe_create_delivery_order_in_desk',{p_desk:window.ffLuxeChosenCashierDesk?.()||'cairo_first',p_branch:$('newBranch').value,p_phone:$('newPhone').value.trim(),p_area:$('newArea').value.trim(),p_items,p_delivery_fee:window.ffRequiredDeliveryFee($('newFee').value),p_notes:$('newNotes').value});toast('تم اعتماد الطلب رقم '+x.order_number+' — التوزيع: '+(x.dispatch?.state==='offered'?'أُرسل عرض للموصل':x.dispatch?.state==='assigned_cumulative'?'أُسند تلقائيًا للموصل (تراكمي)':'بانتظار موصل متاح'));$('newItems').value='';$('newNotes').value='';await reload(true)}catch(e){toast((window.ffContentStudio?.text('orders.error','تعذر إنشاء الطلب',$('newBranch').value)||'تعذر إنشاء الطلب')+': '+e.message)}finally{b.disabled=false}};
 let ffA05StaffRequest=0;
@@ -1432,10 +1442,10 @@ document.addEventListener('click',async ev=>{const btn=ev.target.closest('button
  btn.disabled=true;
  try{await rpc('ff68_admin_staff_set_role',{p_user:uid,p_role:role,p_branches:['cashier','driver'].includes(role)?[branch]:[]});
  toast('تم تعديل دور الموظف');await loadStaffAdmin();}
- catch(e){toast('تعذر تحويل الدور: '+e.message)}finally{btn.disabled=false}
+ catch(e){await ffActionFailed('تعذر تحويل الدور',e,loadStaffAdmin)}finally{btn.disabled=false}
 });
 $('staffAuditRefresh').onclick=async()=>{try{let arr=await rpc('ff38_admin_staff_audit');$('staffAuditList').innerHTML=arr.length?arr.map(a=>`<div class="item"><b>${a.action==='set_access'?'تعديل الدور والفروع':(a.new_data?.active?'إعادة تفعيل':'تعطيل')}</b> — ${esc(a.target_user_id)}<p class="muted">${esc(time(a.created_at))}</p></div>`).join(''):'لا توجد تغييرات مسجلة';}catch(e){toast('تعذر تحميل السجل: '+e.message)}};
-document.addEventListener('click',async e=>{let b=e.target.closest('button[data-staff-toggle]');if(!b)return;const active=b.dataset.staffActive==='true';if(!confirm(active?'هل تريد إعادة تفعيل هذا الموظف؟':'هل تريد تعطيل هذا الموظف؟'))return;b.disabled=true;try{await rpc('ff38_admin_staff_set_active',{p_user:b.dataset.staffToggle,p_active:active});toast(active?'تم تفعيل الحساب':'تم تعطيل الحساب');await loadStaffAdmin()}catch(err){toast('تعذر تغيير الحالة: '+err.message)}finally{b.disabled=false}});
+document.addEventListener('click',async e=>{let b=e.target.closest('button[data-staff-toggle]');if(!b)return;const active=b.dataset.staffActive==='true';if(!confirm(active?'هل تريد إعادة تفعيل هذا الموظف؟':'هل تريد تعطيل هذا الموظف؟'))return;b.disabled=true;try{await rpc('ff38_admin_staff_set_active',{p_user:b.dataset.staffToggle,p_active:active});toast(active?'تم تفعيل الحساب':'تم تعطيل الحساب');await loadStaffAdmin()}catch(err){await ffActionFailed('تعذر تغيير الحالة',err,loadStaffAdmin)}finally{b.disabled=false}});
 document.addEventListener('change',e=>{const box=e.target.closest('select[data-access-role]');if(!box)return;
  const uid=box.dataset.accessRole,wrap=document.querySelector(`div[data-access-branches="${uid}"]`);
  if(wrap)wrap.hidden=!['driver','cashier','assembly','burger_kitchen'].includes(box.value);
@@ -1445,7 +1455,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button[dat
   const args={p_user:uid,p_role:role,p_branches:['driver','cashier','assembly','burger_kitchen'].includes(role)?branches:[]};
   if(role==='assembly'||oldRole==='assembly')await rpc('ff68_admin_staff_set_role',args);
   else await rpc('ff38_admin_staff_set_access',args);
-  toast('تم تحديث الدور والفروع');await loadStaffAdmin()}catch(err){toast('تعذر تحديث الصلاحيات: '+err.message)}finally{b.disabled=false}});
+  toast('تم تحديث الدور والفروع');await loadStaffAdmin()}catch(err){await ffActionFailed('تعذر تحديث الصلاحيات',err,loadStaffAdmin)}finally{b.disabled=false}});
 function syncLinkRole(){
  const assembly=$('addRole').value==='assembly';
  $('addName').parentElement.hidden=assembly;
@@ -1561,7 +1571,7 @@ document.addEventListener('click',async ev=>{let b=ev.target.closest('button[dat
    const reason=prompt('سبب إلغاء الإضافة المعلقة (إلزامي):','أدخلت الإضافة بالخطأ');if(reason===null)return;await rpc('ff52_regular_addition_cancel',{p_addition:a.id,p_reason:reason.trim()});toast('تم إلغاء الإضافة');
  }
  await reload(true);
- }catch(e){toast('تعذر التنفيذ: '+e.message)}finally{b.disabled=false}});
+ }catch(e){await ffActionFailed('تعذر التنفيذ',e,()=>reload(true))}finally{b.disabled=false}});
 initialize().catch(e=>{document.body.classList.remove('ff-booting');$('loginStatus').textContent='تعذر فتح الجلسة: '+e.message});
 
 // v38.8: manager-controlled individual overrides. The server stores and audits every change.
@@ -1972,7 +1982,7 @@ document.addEventListener('click',async e=>{
  if(!confirm(`تأكيد تغيير حالة البلاغ إلى «${ff41StatusNames[status]}»؟`))return;
  b.disabled=true;
  try{await rpc('ff41_case_transition',{p_case:b.dataset.ff41Transition,p_status:status,p_resolution:resolution});toast('تم تحديث الحالة وتوثيقها');await ff41ShowDetail(b.dataset.ff41Transition);await ff41LoadCases();}
- catch(err){toast('تعذر تحديث الحالة: '+err.message)}finally{b.disabled=false;}
+ catch(err){await ffActionFailed('تعذر تحديث الحالة',err,async()=>{await ff41ShowDetail(b.dataset.ff41Transition);await ff41LoadCases()})}finally{b.disabled=false;}
 });
 const ff41PriorDraw=draw;
 draw=function(){ff41PriorDraw();ff41Nav();};
@@ -2251,7 +2261,7 @@ async function ff42Save(){
   await rpc('ff42_settlement_save',{p_day:$('ff42Day').value,p_branch:r.branch_id,p_driver:r.driver_id,p_cash_due:due,p_cash_received:got,p_notes:notes});
   toast('تم حفظ التسوية وسجل المراجعة');await ff42Load();
   const index=ff42Rows.findIndex(x=>x.driver_id===r.driver_id&&x.branch_id===r.branch_id);if(index>=0)await ff42Pick(index);
- }catch(e){toast('تعذر حفظ التسوية: '+e.message);}finally{btn.disabled=false;}
+ }catch(e){await ffActionFailed('تعذر حفظ التسوية',e,ff42Load);}finally{btn.disabled=false;}
 }
 async function ff42Close(){
  const r=ff42Rows[ff42Selected];if(!r?.settlement_id||r.settlement_status==='closed')return;
@@ -2261,7 +2271,7 @@ async function ff42Close(){
  try{
   await rpc('ff42_settlement_close',{p_settlement:r.settlement_id,p_note:note.trim()});toast('تم إقفال التسوية وتوثيقها');
   await ff42Load();const index=ff42Rows.findIndex(x=>x.driver_id===r.driver_id&&x.branch_id===r.branch_id);if(index>=0)await ff42Pick(index);
- }catch(e){toast('تعذر إقفال التسوية: '+e.message);}finally{btn.disabled=false;}
+ }catch(e){await ffActionFailed('تعذر إقفال التسوية',e,ff42Load);}finally{btn.disabled=false;}
 }
 async function ff42ShowDetail(){
  const r=ff42Rows[ff42Selected];if(!r?.settlement_id||ff42DetailLoading)return;
@@ -3190,7 +3200,7 @@ document.addEventListener('click',async e=>{
    if(invoice.trim().length>80)throw Error('الحد الأقصى 80 حرفًا');if(!confirm('هل تأكدت من تغيير حساب الموصل في MicroPOS فعليًا؟'))return;
    await rpc('ff49_cashier_confirm_transfer',{p_transfer:b.dataset.ff49ConfirmTransfer,p_invoice_ref_after:invoice.trim()});toast('تم توثيق النقل وتحديث الموصل');await ff49LoadTransfers();}
   await reload(true);
- }catch(e){toast('تعذر التنفيذ: '+e.message)}finally{b.disabled=false}
+ }catch(e){await ffActionFailed('تعذر التنفيذ',e,async()=>{if(b.dataset.ff49ConfirmTransfer)await ff49LoadTransfers();await reload(true)})}finally{b.disabled=false}
 });
 // Manual assignment now requires a server-audited reason and shows capacity/connection.
 const ff49ManualOpen=function(orderId){
@@ -3233,7 +3243,7 @@ $('ff49ManualConfirm').onclick=async()=>{
    toast('لم يتم إرسال عرض جديد: '+(result?.reason||state||'غير معروف'));
   }
   await reload(true);
- }catch(e){toast('تعذر الإسناد: '+e.message)}finally{b.disabled=false}
+ }catch(e){await ffActionFailed('تعذر الإسناد',e,()=>reload(true))}finally{b.disabled=false}
 };
 </script>
 
@@ -3306,7 +3316,7 @@ document.addEventListener('click',async e=>{
    await rpc('ff50_change_cashier_confirm_pos',{p_change:b.dataset.ff50Pos,p_invoice_ref:ref.trim()});toast('تم تحديث أصناف الطلب وتوثيق الفاتورة');
   }
   await ff50Refresh();await reload(true);
- }catch(err){toast('تعذر تعديل الطلب: '+err.message)}finally{b.disabled=false}
+ }catch(err){await ffActionFailed('تعذر تعديل الطلب',err,async()=>{await ff50Refresh();await reload(true)})}finally{b.disabled=false}
 });
 </script>
 
@@ -3423,14 +3433,14 @@ $('ff51ItemSave').onclick=async()=>{
   await rpc('ff51_catalog_save_item',{p_id:$('ff51EditingItem').value||null,p_category:$('ff51CatName').value.trim(),
    p_name:$('ff51ItemName').value.trim(),p_price:$('ff51ItemPrice').value.trim()===''?null:Number($('ff51ItemPrice').value)});
   $('ff51ItemReset').click();toast('تم حفظ الصنف في المنيو المركزي');await ff51LoadCatalog();
- }catch(e){toast('تعذر حفظ الصنف: '+e.message)}finally{b.disabled=false}
+ }catch(e){await ffActionFailed('تعذر حفظ الصنف',e,ff51LoadCatalog)}finally{b.disabled=false}
 };
 $('ff51OfferReset').onclick=()=>{for(const id of ['ff51OfferName','ff51OfferPrice','ff51EditingOffer'])$(id).value=''};
 $('ff51OfferSave').onclick=async()=>{
  const b=$('ff51OfferSave');b.disabled=true;try{await rpc('ff51_offer_save',{
   p_id:$('ff51EditingOffer').value||null,p_name:$('ff51OfferName').value.trim(),
   p_price:$('ff51OfferPrice').value.trim()===''?null:Number($('ff51OfferPrice').value),p_active:$('ff51EditingOffer').value?(ff51CatalogInfo?.offers||[]).find(o=>o.id===$('ff51EditingOffer').value)?.active===true:false});$('ff51OfferReset').click();toast('تم حفظ مسودة العرض غير النشطة');await ff51LoadCatalog();
- }catch(e){toast('تعذر حفظ العرض: '+e.message)}finally{b.disabled=false}
+ }catch(e){await ffActionFailed('تعذر حفظ العرض',e,ff51LoadCatalog)}finally{b.disabled=false}
 };
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-ff51-item-edit],[data-ff51-item-toggle],[data-ff51-offer-edit],[data-ff51-offer-toggle]');if(!b||!ff51CatalogInfo)return;
@@ -3602,7 +3612,7 @@ document.addEventListener('click',async e=>{
   const rating=await window.ffLuxeStarPrompt('تقييم الموصل بعد تسليم الطلب');if(!current())return;
   if(rating){try{const y=await rpc('ff_luxe_rate_driver_cashier',{p_order:orderId,p_stars:rating.stars,p_note:rating.note});if(!current())return;ff360RequireOperationalAck(y,{saved:true,role});toast('تم حفظ تقييم الموصل');}catch(rateError){if(current())toast('تم تسليم الطلب بنجاح، لكن تعذر تأكيد حفظ تقييم الموصل: '+rateError.message);}}
   if(current())await reload(true);
- }catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
+ }catch(err){if(current())await ffActionFailed('تعذر تأكيد الإجراء',err,()=>reload(true))}finally{release();if(current()&&b.isConnected)b.disabled=false}
 },true);
 </script>
 <script>
@@ -3689,7 +3699,7 @@ document.addEventListener('click',async e=>{
   }
   else if(b.dataset.ff52RouteEdit){const r=ff52Routes.find(x=>x.id===b.dataset.ff52RouteEdit);if(!r)return;$('ff52RouteBranch').value=r.branch_id;ff52RouteSelections();$('ff52RouteDriver').value=r.driver_id;$('ff52RouteAreas').value=(r.area_terms||[]).join('، ');$('ff52RouteStart').value=String(r.start_local).slice(0,5);$('ff52RouteEnd').value=String(r.end_local).slice(0,5);$('ff52RouteActive').value=String(r.active);return;}
   if(current())await reload(true);
- }catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
+ }catch(err){if(current())await ffActionFailed('تعذر تأكيد الإجراء',err,()=>reload(true))}finally{release();if(current()&&b.isConnected)b.disabled=false}
 });
 </script>
 <script id="ff-official-logo">
@@ -7747,7 +7757,7 @@ async function doAction(type,id){const o=rows.find(x=>String(x.id)===String(id))
  if(typeof toast==='function')toast('تم اعتماد العملية في Supabase');
  if(typeof reload==='function')await reload(true).catch(()=>{});
  busy=false;await refresh();
- }catch(e){busy=false;err('لم تُنفذ العملية: '+e.message);render();}}
+ }catch(e){busy=false;if(ffLost(e)){await refresh();err(ffUnsure);return}err('لم تُنفذ العملية: '+e.message);render();}}
 const launch=document.createElement('button');launch.id='ff60-launch';launch.type='button';launch.textContent='🧾 دورة الطلب · المرحلة 6';document.body.append(launch);
 async function policyLoad(){if(role()!=='manager'){ $('ff60-policy-wrap').hidden=true;return;} $('ff60-policy-wrap').hidden=false;try{const policy=await rpc('ff60_read_policy');$('ff60-fast').value=Math.round(policy.fast_seconds/60);$('ff60-slow').value=Math.round(policy.slow_seconds/60);$('ff60-policy-message').textContent='مفعّلة — آخر تعديل '+(policy.updated_at?new Date(policy.updated_at).toLocaleString('ar-YE'):'—');}catch(e){$('ff60-policy-message').textContent='تعذر قراءة السياسة: '+e.message;}}
 function open(){if(!canUse()){if(typeof toast==='function')toast('سجل الدخول أولًا');return;}focusFrom=document.activeElement;options();panel.classList.add('open');panel.setAttribute('aria-hidden','false');void refresh();void policyLoad();}
