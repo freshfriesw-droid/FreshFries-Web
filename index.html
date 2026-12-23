@@ -641,7 +641,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
 
 <section id="ff42Panel" class="card hidden" aria-label="تسويات الموصلين النقدية">
  <div class="sectionbar"><h2>💰 تسويات الموصلين النقدية</h2><div class="flex"><button id="ff42Export" class="outline" disabled type="button">تصدير CSV</button><button id="ff42ClosePanel" class="outline" type="button">إغلاق</button></div></div>
- <p class="ff42-help"><b>مهم:</b> قيمة الطلبات المسلّمة تُحسب تلقائيًا من الطلبات والإضافات المفوترة بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>. أما <b>النقد الواجب توريده والمستلم فعليًا</b> فيدخلهما المدير بنفسه. لا ينشئ هذا القسم قيودًا محاسبية أو إيداعات بنكية، ولا يعني أن كل الطلبات مدفوعة نقدًا.</p>
+ <p class="ff42-help"><b>مهم:</b> قيمة الطلبات المسلّمة تُحسب تلقائيًا من الطلبات والإضافات المفوترة بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>، من منتصف الليل إلى منتصف الليل: ما سُلّم بعد الثانية عشرة ليلًا يظهر في تاريخ اليوم التالي حتى لو كان من الوردية نفسها. أما <b>النقد الواجب توريده والمستلم فعليًا</b> فيدخلهما المدير بنفسه. لا ينشئ هذا القسم قيودًا محاسبية أو إيداعات بنكية، ولا يعني أن كل الطلبات مدفوعة نقدًا.</p>
  <div class="row"><div><label for="ff42Day">تاريخ التسليم</label><input id="ff42Day" type="date" min="2020-01-01"/></div><div><label for="ff42Branch">الفرع</label><select id="ff42Branch"><option value="">كل الفروع</option></select></div><div class="ff42-filter-action"><button id="ff42Load" class="primary" type="button">عرض التسويات</button></div></div>
  <div id="ff42Status" class="muted" role="status"></div>
  <div id="ff42Summary" class="grid"></div><div id="ff42List" class="ff42-list"></div>
@@ -1123,6 +1123,12 @@ async function ffActionFailed(text,e,refresh){
 // Refusals the database wrote itself, in English. The code stays in the text and on the error.
 const ffCodeText={'23505':'السجل موجود من قبل؛ حدّث القائمة','42501':'غير مصرح بهذه العملية','PT401':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST301':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST303':'انتهت الجلسة؛ سجّل الدخول مجددًا','57014':'استغرقت العملية وقتًا أطول من المسموح ولم تُنفذ؛ حاول مجددًا','55P03':'السجل مشغول بعملية أخرى؛ حاول مجددًا','40001':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا','40P01':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا'};
 async function ffFetch(url,options){try{return await fetch(url,options)}catch(cause){throw new Error(ffNoAnswer,{cause})}}
+// An employee-service answer that is cut off, or comes from a gateway instead of the service, has an unknown result.
+async function ffFunctionReply(res,text){
+ const body=await res.json().catch(()=>null);
+ if(res.ok&&body?.ok)return body;
+ throw Error(body?.error||(res.status>=400&&res.status<500&&res.status!==408?text+' ('+res.status+')':ffNoAnswer));
+}
 function ffLoginError(e){
  if(e?.code==='invalid_credentials'||e?.message==='Invalid login credentials')return 'بيانات الدخول غير صحيحة';
  if(e?.status===429)return 'محاولات كثيرة؛ انتظر قليلًا ثم حاول مجددًا';
@@ -8247,9 +8253,7 @@ async function request(action, payload={},privileged=false){
  const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),25000);
  try{
   const res=await ffFetch(ENDPOINT,{method:'POST',headers:head,body:JSON.stringify({action,...payload}),signal:ctrl.signal});
-  const body=await res.json().catch(()=>({}));
-  if(!res.ok||!body.ok)throw Error(body.error||'تعذر الاتصال بخدمة طلبات الانضمام ('+res.status+')');
-  return body;
+  return await ffFunctionReply(res,'رفضت خدمة طلبات الانضمام الطلب');
  }finally{clearTimeout(timeout)}
 }
 
@@ -8282,7 +8286,9 @@ byId('ff61ApplyForm').onsubmit=async e=>{
   }));
   byId('ff61TrackCode').value=r.application_id;
   form.reset();
- }catch(err){info.textContent='تعذر تقديم الطلب: '+(err.message||err)}finally{button.disabled=false}
+ }catch(err){
+  info.textContent=ffLost(err)?'لم يصل تأكيد من الخادم، وقد يكون طلبك حُفظ. أعد الإرسال مرة واحدة بعد عودة الاتصال؛ إذا ظهر أن لديك طلبًا معلقًا فطلبك محفوظ، وتواصل مع إدارة المطعم لمعرفة نتيجته لأن رمز المتابعة لم يصلك.':'تعذر تقديم الطلب: '+(err.message||err);
+ }finally{button.disabled=false}
 };
 byId('ff61StatusForm').onsubmit=async e=>{
  e.preventDefault();const button=byId('ff61TrackSend'),out=byId('ff61TrackInfo');button.disabled=true;
@@ -8433,7 +8439,7 @@ function renderList(section,records){
       toast('تم إنشاء حساب الموظف واعتماد دوره. أبلغ الموظف بكلمة المرور عبر وسيلة آمنة.');
       // Password is never re-displayed or stored. Manager must communicate it securely at creation time.
       await refreshAfterDecision();
-     }catch(err){info.textContent=err.message||String(err)}finally{accept.disabled=false}
+     }catch(err){await decisionFailed(err,' إذا ظهر الطلب مقبولًا في «سجل القرارات» فالحساب أُنشئ، ويمكنك تعيين كلمة مرور جديدة من تعديل الموظف.')}finally{accept.disabled=false}
     });options.append(accept);card.append(options);
    }
    if(capabilities?.reject){
@@ -8443,7 +8449,7 @@ function renderList(section,records){
      if(!confirm('رفض طلب '+a.full_name+'؟'))return;
      reject.disabled=true;
      try{await request('reject',{application_id:a.id,reason:reason.value.trim()},true);toast('تم رفض الطلب وحفظ السبب');await refreshAfterDecision()}
-     catch(err){info.textContent=err.message||String(err)}finally{reject.disabled=false}
+     catch(err){await decisionFailed(err)}finally{reject.disabled=false}
     });box.append(reason,reject);card.append(box);
    }
   }
@@ -8513,6 +8519,12 @@ async function renderNotifications(requestToken=++viewToken){
   card.append(actions);content.append(card);
  }
 }
+async function decisionFailed(err,hint=''){
+ if(!ffLost(err)){info.textContent=err.message||String(err);return}
+ const viewer=ff61Viewer(),epoch=ff61SessionEpoch;
+ try{await refreshAfterDecision()}catch{}
+ if(dialog.open&&ff61Viewer()===viewer&&ff61SessionEpoch===epoch)info.textContent='⚠️ '+ffUnsure+'.'+hint;
+}
 async function refreshAfterDecision(){
  // Always refresh server-side after a decision: the pending count, page and filters may change.
  await refreshView();await refreshBadge();
@@ -8534,7 +8546,7 @@ async function renderDelegations(requestToken=++viewToken){
   const save=actionButton('حفظ التفويض','primary',async()=>{
    save.disabled=true;
    try{await request('set_delegation',{user_id:p.user_id,...Object.fromEntries(Object.entries(checks).map(([k,v])=>[k,v.checked]))},true);toast('تم حفظ تفويض '+p.display_name)}
-   catch(err){info.textContent=err.message||String(err)}finally{save.disabled=false}
+   catch(err){await decisionFailed(err)}finally{save.disabled=false}
   });card.append(save);content.append(card)
  }
 }
@@ -8862,9 +8874,7 @@ async function invoke(action,payload){
  const {data:session,error}=await client.auth.getSession();
  if(error||!session?.session?.access_token)throw Error('يرجى تسجيل الدخول مجددًا');
  const res=await ffFetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff61-employees',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+session.session.access_token},body:JSON.stringify({action,...payload})});
- const result=await res.json().catch(()=>({}));
- if(!res.ok||!result.ok)throw Error(result.error||'تعذر تنفيذ العملية');
- return result;
+ return ffFunctionReply(res,'رفض الخادم العملية');
 }
 let editEpoch=0;function reset(){editEpoch++;selected='';saved=null;form.reset();share.disabled=true;status.textContent='';document.getElementById('ffEditSave').disabled=false;}
 window.addEventListener('ff-luxe-session-reset',()=>{if(dlg.open)dlg.close();reset();});
@@ -8889,7 +8899,7 @@ form.addEventListener('submit',async e=>{
   share.disabled=!saved;form.elements.namedItem('password').value='';
   status.textContent=saved?'تم الحفظ. شارك اسم الدخول فقط وسلم كلمة المرور للموظف شخصيًا.':'تم حفظ بيانات الموظف بنجاح.';
   if(typeof loadStaffAdmin==='function')void loadStaffAdmin();
- }catch(err){if(epoch===editEpoch)status.textContent='تعذر الحفظ: '+err.message}
+ }catch(err){if(epoch===editEpoch)status.textContent=ffLost(err)?'⚠️ لم يصل تأكيد من الخادم؛ قد يكون التعديل حُفظ، بما فيه كلمة المرور. أغلق النافذة وافتحها من جديد للتحقق من البيانات، وأعد تعيين كلمة المرور إن كنت غيّرتها.':'تعذر الحفظ: '+err.message}
  finally{if(epoch===editEpoch)saveBtn.disabled=false}
 });
 share.onclick=async()=>{

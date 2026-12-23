@@ -117,9 +117,8 @@
     branch_id:employee.branch_id,password:employee.password,phone_ownership_verified:true
    }),cache:'no-store'
   });
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok||result.ok!==true||!result.user_id)
-    throw Error(result.error||'تعذر إنشاء حساب الدخول واعتماد الموظف');
+  const result=await ffFunctionReply(response,'رفض الخادم إنشاء حساب الدخول واعتماد الموظف');
+  if(!result.user_id)throw Error(ffNoAnswer);
   return result;
  }
  form.onsubmit=async event=>{
@@ -167,7 +166,9 @@
    if(typeof loadStaffAdmin==='function')void loadStaffAdmin();
    if(!warning){form.reset();setRole()}
   }catch(error){
-   status.textContent='⚠️ '+String(error?.message||error)+
+   const lost=ffLost(error);
+   if(lost&&typeof loadStaffAdmin==='function')void loadStaffAdmin();
+   status.textContent='⚠️ '+(lost?(appId?'لم يصل تأكيد من الخادم؛ قد يكون الحساب أُنشئ. ابحث عن الاسم في قائمة الموظفين قبل التكرار':'لم يصل تأكيد من الخادم؛ قد يكون ملف الموظف حُفظ. راجع «طلبات الانضمام» قبل التكرار'):String(error?.message||error))+
     (appId?' — إذا تعذّر الاعتماد، راجع «طلبات الانضمام» لاستخدام الطلب الذي جهزته الإدارة.':'');
   }finally{submitting=false;submit.disabled=false}
  };

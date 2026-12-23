@@ -254,7 +254,96 @@ def check_public_onboarding():
    ctx.close()
   browser.close()
 
+# A05: a cut-off or gateway answer is an unknown result for the applicant and for the manager. Mocked HTTP only.
+def check_lost_replies():
+ api="https://api.freshfriesz.com/functions/v1/ff61-employees"
+ headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"apikey, content-type, authorization","access-control-max-age":"600"}
+ person={"id":"66666666-6666-4666-8666-666666666666","full_name":"متقدم تجريبي","phone":"+967700000000","qualification":"QA","address":"QA","age_years":25,"marital_status":"single","requested_role":"customer_service","status":"pending","submitted_at":"2026-01-01T09:00:00Z"}
+ with sync_playwright() as pw:
+  browser=pw.chromium.launch(channel="chrome")
+  ctx=browser.new_context(viewport={"width":390,"height":900},is_mobile=True,service_workers="block")
+  calls=[];state={"answer":None,"status":"pending"}
+  def route_api(route):
+   req=route.request
+   if req.url.startswith(origin):return route.continue_()
+   if req.url!=api:return route.abort()
+   if req.method=="OPTIONS":return route.fulfill(status=204,headers=headers)
+   body=req.post_data_json;action=body["action"];calls.append(action)
+   if action=="capabilities":return route.fulfill(headers=headers,json={"ok":True,"view":True,"approve":True,"reject":True,"notify":False})
+   if action=="list":
+    rows=[{**person,"status":state["status"]}] if (body["status"]=="pending")==(state["status"]=="pending") else []
+    return route.fulfill(headers=headers,json={"ok":True,"applications":rows,"total_count":len(rows),"page":0,"page_size":25})
+   if action=="delegations":return route.fulfill(headers=headers,json={"ok":True,"staff":[{"user_id":"one","display_name":"أحمد محمد","role":"cashier","active":True}],"delegations":[]})
+   if action=="staff_details":return route.fulfill(headers=headers,json={"ok":True,"employee":{"name":"أحمد محمد","role":"cashier"}})
+   if state["answer"]=="lost":return route.abort()
+   if state["answer"]=="gateway":return route.fulfill(status=502,headers=headers,body="<html>bad gateway</html>")
+   if state["answer"]=="cut":return route.fulfill(status=200,headers=headers,body='{"ok":tr')
+   if state["answer"]=="blocked":return route.fulfill(status=403,headers=headers,body="<html>blocked</html>")
+   return route.fulfill(status=409,headers=headers,json={"error":"رفض تجريبي"})
+  ctx.route("**/*",route_api)
+  page=ctx.new_page();page.on("dialog",lambda d:d.accept());page.goto(origin,wait_until="load")
+  text=lambda sel:page.locator(sel).inner_text()
+  answers=[("lost",True),("gateway",True),("cut",True),("blocked",False),("refused",False)]
+  # Applicant.
+  page.evaluate("""()=>{document.body.dataset.access='locked';document.body.classList.remove('ff-booting');document.getElementById('loginOverlay').classList.remove('hidden')}""")
+  page.locator("#ff61ApplyToggle").click();form=page.locator("#ff61ApplyForm")
+  for name,value in {"full_name":"اسم تجريبي","phone":"700000000","qualification":"اختبار","address":"عنوان اصطناعي","age_years":"25"}.items():form.locator(f'[name="{name}"]').fill(value)
+  form.locator('[name="marital_status"]').select_option("prefer_not_say");form.locator('[name="requested_role"]').select_option("cashier");page.locator("#ff61Consent").check()
+  for answer,unknown in answers:
+   state["answer"]=answer;page.locator("#ff61ApplySend").click()
+   page.wait_for_function("!document.getElementById('ff61ApplySend').disabled")
+   said=text("#ff61ApplyInfo");assert ("قد يكون طلبك حُفظ" in said)==unknown and ("تعذر تقديم الطلب" in said)!=unknown,(answer,said)
+   assert answer!="refused" or "رفض تجريبي" in said
+   assert form.locator('[name="full_name"]').input_value()=="اسم تجريبي","the form must keep what was typed"
+  # Manager.
+  page.evaluate(fixture)
+  page.evaluate("""()=>{client={auth:{getSession:async()=>({data:{session:{access_token:'qa'}}})}};window.__toasts=[];toast=t=>window.__toasts.push(t);window.dispatchEvent(new Event('ff-assembly-snapshot-success'))}""")
+  page.wait_for_function("!document.getElementById('ff61ManageShortcut').hidden")
+  page.evaluate("document.getElementById('ff61ManageShortcut').click()");page.wait_for_selector(".ff61-decision")
+  def decide(kind,answer):
+   state["answer"]=answer;before=calls.count("list")
+   if kind=="approve":
+    page.locator(".ff67-verify-phone input").check();page.locator(".ff61-decision input[type=password]").fill("qa-12345");page.locator(".ff61-decision button").click()
+   else:
+    page.locator(".ff61-reject textarea").fill("سبب تجريبي");page.locator(".ff61-reject button").click()
+   page.wait_for_function("k=>{const t=document.getElementById('ff61AdminInfo').textContent;return k?t.includes('لم يصل تأكيد'):/رفض تجريبي|رفضت خدمة/.test(t)}",arg=answer in ("lost","gateway","cut"))
+   return text("#ff61AdminInfo"),calls.count("list")-before
+  for kind in ("approve","reject"):
+   for answer,unknown in answers:
+    said,reads=decide(kind,answer)
+    assert reads==(1 if unknown else 0),(kind,answer,reads)
+    assert ("سجل القرارات" in said)==(unknown and kind=="approve"),(kind,answer,said)
+    page.evaluate("document.getElementById('ff61AdminInfo').textContent=''")
+  # The decision was saved although its answer was lost: the refreshed list no longer offers it.
+  state["status"]="approved";decide("approve","lost");assert page.locator(".ff61-decision").count()==0
+  state["status"]="pending"
+  page.get_by_role("button",name="تفويض الصلاحيات").click();save=page.get_by_role("button",name="حفظ التفويض");save.wait_for()
+  state["answer"]="lost";save.click();page.wait_for_function("document.getElementById('ff61AdminInfo').textContent.includes('لم يصل تأكيد')")
+  page.evaluate("document.getElementById('ff61AdminDialog').close()")
+  # Edit an employee.
+  page.evaluate("()=>{const b=document.createElement('button');b.dataset.ffedit='one';document.body.append(b);b.click()}")
+  page.wait_for_function("document.querySelector('#ffEditForm [name=name]').value==='أحمد محمد'")
+  for answer,unknown in answers:
+   state["answer"]=answer;page.evaluate("document.getElementById('ffEditForm').dispatchEvent(new Event('submit',{cancelable:true}))")
+   page.wait_for_function("!document.getElementById('ffEditSave').disabled&&document.getElementById('ffEditStatus').textContent!=='جاري الحفظ...'")
+   said=text("#ffEditStatus");assert ("قد يكون التعديل حُفظ" in said)==unknown and ("تعذر الحفظ" in said)!=unknown,(answer,said)
+  page.evaluate("document.getElementById('ffEditClose').click()")
+  # Add an employee: the profile step and the account step can each lose their answer.
+  page.evaluate("""()=>{const old=rpc;window.__prepare='lost';rpc=async(n,a)=>{if(n!=='ff_luxe_manager_prepare_staff')return old(n,a);if(window.__prepare==='lost')throw Error(ffNoAnswer);return {ok:true,application_id:'app'}};document.getElementById('fflAddStaffBtn').click();
+   const f=document.getElementById('fflStaffForm'),set=(n,v)=>f.elements.namedItem(n).value=v;set('name','موظف تجريبي');set('phone','700000000');set('qualification','QA');set('address','عنوان اصطناعي');set('age','25');set('password','qa-12345');f.elements.namedItem('verified').checked=true}""")
+  add=lambda:(page.evaluate("document.getElementById('fflStaffForm').dispatchEvent(new Event('submit',{cancelable:true}))"),page.wait_for_function("!document.getElementById('fflStaffSubmit').disabled"),text("#fflStaffStatus"))[-1]
+  said=add();assert "قد يكون ملف الموظف حُفظ" in said,said
+  page.evaluate("window.__prepare='ok'")
+  for answer,unknown in answers:
+   state["answer"]=answer;reads=page.evaluate("window.__calls.filter(c=>c.name==='ff38_admin_staff_list').length");said=add()
+   assert ("قد يكون الحساب أُنشئ" in said)==unknown,(answer,said)
+   assert (page.evaluate("window.__calls.filter(c=>c.name==='ff38_admin_staff_list').length")>reads)==unknown,(answer,'staff list refresh')
+   assert answer!="refused" or "رفض تجريبي" in said
+  print("PASS A05 lost replies: application, approval, rejection, delegation, staff edit and staff creation; unknown results are named, refusals stay refusals",flush=True)
+  ctx.close();browser.close()
+
 try:
  check_step09()
  check_public_onboarding()
+ check_lost_replies()
 finally: server.shutdown()
