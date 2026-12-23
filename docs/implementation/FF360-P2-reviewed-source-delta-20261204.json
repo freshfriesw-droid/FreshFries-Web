@@ -5,6 +5,71 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f8_sale_build",
+      "before": " if(a==='purchase_match')p.receipt_ids=",
+      "after": " if(a==='sale_post'){const x=saleRow();if(!x)return null;p.source_kind=x.source_kind}\n if(a==='purchase_match')p.receipt_ids="
+    },
+    {
+      "id": "f8_sale_keys",
+      "before": "stock_limit:['warehouse_id','material_id','minimum','maximum','source_ref','approval_ref']}[a]",
+      "after": "stock_limit:['warehouse_id','material_id','minimum','maximum','source_ref','approval_ref'],sale_post:['source_id','map_id','approval_ref']}[a]"
+    },
+    {
+      "id": "f8_sale_form",
+      "before": "والحد السابق يبقى في السجل.'),list);show()}\n controls()\n }\n",
+      "after": "والحد السابق يبقى في السجل.'),list);show()}\n else if(a==='sale_post'){\n  sales=null;const now=create('p','ff360-muted','اقرأ المبيعات غير المرحّلة أولاً.'),list=create('div'),read=btn('قراءة المبيعات غير المرحّلة',()=>void readSales(src,map,now,list));read.id='ff360F8SaleRead';now.id='ff360F8SaleNow';now.setAttribute('role','status');now.style.overflowWrap='anywhere';list.id='ff360F8SaleList';list.style.overflowWrap='anywhere';\n  form.append(read,now);const src=choice('source_id','العملية الجاهزة للترحيل',[]),map=choice('map_id','خريطة الحسابات المعتمدة',[]);\n  src.onchange=()=>{const x=saleRow();map.replaceChildren(new Option('اختر',''),...(x?sales.maps.filter(m=>m.source_kind===x.source_kind&&m.method===x.method):[]).map(m=>new Option('مدين: '+m.debit+' — دائن: '+m.credit+(m.delivery?' — أجور التوصيل: '+m.delivery:''),m.map_id)));if(x)now.textContent=saleLine(x)+(map.options.length===1?' — لا توجد خريطة حسابات معتمدة لهذا النوع.':'');changed()};\n  common(['approval_ref']);form.append(create('p','ff360-muted','المبلغ واليوم يأتيان من العملية المحفوظة. أجور التوصيل تُقيد في حساب مستقل عن المبيعات. الترتيب: الفاتورة، ثم تحصيلها، ثم مرتجعه.'),list)}\n controls()\n }\n const saleRow=()=>sales?.rows.find(x=>x.source_id===val('source_id'));\n const saleLine=x=>saleKinds[x.source_kind]+' '+x.number+' · '+x.business_date+' · '+x.amount+' ر.ي'+(x.method?' · '+saleMethods[x.method]:' (أصناف '+x.items_subtotal+' + توصيل '+x.delivery_fee+')');\n async function readSales(src,map,now,list){\n  const c=ctx();if(!c||busy)return;sales=null;src.replaceChildren(new Option('اختر',''));map.replaceChildren(new Option('اختر',''));list.replaceChildren();const run=begin(c),here=()=>run.current()&&fields.source_id===src;now.textContent='جاري قراءة المبيعات…';\n  try{const r=await transport({action:'f8_sale_post_review',branch_id:c.branch_id},run.current,run.connection);if(!here())return;if(!r.gate_enabled)throw Error('closed');\n   sales=r;const ready=r.rows.filter(x=>x.state==='ready');src.append(...ready.map(x=>new Option(saleLine(x),x.source_id)));\n   now.textContent=r.rows.length?'غير مرحّل: '+r.rows.length+(r.has_more?' أو أكثر (تُعرض أقدم 200)':'')+' · جاهز الآن: '+ready.length+'.':'لا توجد مبيعات غير مرحّلة في هذا الفرع.';\n   list.replaceChildren(...r.rows.map(x=>{const card=create('div','ff360-module');card.dataset.f8Sale=x.source_id;card.dataset.state=x.state;card.append(create('strong','',saleLine(x)),create('p','ff360-muted',saleStates[x.state]));return card}));\n  }catch{if(here())now.textContent='تعذرت قراءة المبيعات غير المرحّلة؛ أعد المحاولة. لم يُرحّل شيء.'}finally{run.finish()}\n }\n"
+    },
+    {
+      "id": "f8_sale_reset",
+      "before": "workspace=null;limits=null;stamp=0;",
+      "after": "workspace=null;limits=null;sales=null;stamp=0;"
+    },
+    {
+      "id": "f8_sale_label",
+      "before": "stock_limit:'تسجيل حدود المخزون المعتمدة'};",
+      "after": "stock_limit:'تسجيل حدود المخزون المعتمدة',sale_post:'ترحيل فاتورة أو تحصيل أو مرتجع'};\n const saleKinds={invoice:'فاتورة',collection:'تحصيل',refund:'مرتجع'},saleMethods={cash:'نقد',wallet:'محفظة',bank:'بنك'},saleStates={ready:'جاهزة للترحيل',earlier_entry_required:'رحّل العملية السابقة لها أولاً',earlier_entry_reversed:'قيد العملية السابقة معكوس؛ عالجها بقيد يومية'};\n let sales=null;"
+    },
+    {
+      "id": "f8_sale_result",
+      "before": "return b.action==='f8_limit_review'?lim.validLimitReviewResult(r,b):",
+      "after": "return b.action==='f8_limit_review'?lim.validLimitReviewResult(r,b):b.action==='f8_sale_post_review'?salesReview.validSalePostReviewResult(r,b):"
+    },
+    {
+      "id": "f8_sale_all_targets",
+      "before": "'stock_receive','stock_limit'];\nconst targets",
+      "after": "'stock_receive','stock_limit','sale_post'];\nconst targets"
+    },
+    {
+      "id": "f8_sale_ledger_module",
+      "before": "const ledger=new Set(['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post']);",
+      "after": "const ledger=new Set(['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post','sale_post']);"
+    },
+    {
+      "id": "f8_sale_contract",
+      "before": "return {validLimitReviewRequest,validLimitReviewResult};\n})();\n",
+      "after": "return {validLimitReviewRequest,validLimitReviewResult};\n})();\nconst salesReview=(()=>{\nconst exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));\nconst uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);\nconst text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=500&&!/[\\x00-\\x1f\\x7f]/.test(v);\nconst money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,2})?$/.test(v);\nconst cents=v=>{const [a,b='']=v.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'))};\nconst day=v=>typeof v==='string'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;\nconst kinds=new Set(['invoice','collection','refund']),methods=new Set(['cash','wallet','bank']),channels=new Set(['local','delivery','reservation']),states=new Set(['ready','earlier_entry_required','earlier_entry_reversed']);\nfunction validSalePostReviewRequest(b){return exact(b,['action','branch_id'])&&b.action==='f8_sale_post_review'&&uuid(b.branch_id)}\nfunction validSalePostReviewResult(r,b){\n if(!validSalePostReviewRequest(b)||!exact(r,['mode','branch_id','gate_enabled','commercial_activation','limit','has_more','rows','maps'])||r.mode!=='sale_posting_review_only'||r.branch_id!==b.branch_id||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.limit!==200||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||!Array.isArray(r.maps)||r.rows.length>200||r.has_more&&r.rows.length!==200||!r.gate_enabled&&(r.rows.length||r.maps.length||r.has_more))return false;\n return new Set(r.rows.map(x=>x?.source_id)).size===r.rows.length&&new Set(r.maps.map(x=>x?.map_id)).size===r.maps.length&&r.rows.every(x=>{\n  if(!exact(x,['source_kind','source_id','number','channel','business_date','method','amount','items_subtotal','delivery_fee','state'])||!kinds.has(x.source_kind)||!uuid(x.source_id)||!text(x.number)||!channels.has(x.channel)||!day(x.business_date)||!money(x.amount)||!states.has(x.state))return false;\n  // An invoice splits into items and delivery fee; a collection or refund has a method and no split.\n  return x.source_kind==='invoice'?x.method===null&&x.state==='ready'&&money(x.items_subtotal)&&money(x.delivery_fee)&&cents(x.items_subtotal)+cents(x.delivery_fee)===cents(x.amount):methods.has(x.method)&&x.items_subtotal===null&&x.delivery_fee===null;\n })&&r.maps.every(x=>exact(x,['map_id','source_kind','method','debit','credit','delivery','approval_ref'])&&uuid(x.map_id)&&kinds.has(x.source_kind)&&text(x.debit)&&text(x.credit)&&text(x.approval_ref)&&(x.source_kind==='invoice'?x.method===null&&text(x.delivery):methods.has(x.method)&&x.delivery===null));\n}\nreturn {validSalePostReviewRequest,validSalePostReviewResult};\n})();\n"
+    },
+    {
+      "id": "f8_sale_target",
+      "before": "\"stock_receive\",\"stock_limit\"];\nconst ledger=new Set([\"journal_manual\",\"journal_reverse\",\"purchase_post\",\"supplier_payment\",\"voucher_post\"]);",
+      "after": "\"stock_receive\",\"stock_limit\",\"sale_post\"];\nconst ledger=new Set([\"journal_manual\",\"journal_reverse\",\"purchase_post\",\"supplier_payment\",\"voucher_post\",\"sale_post\"]);"
+    },
+    {
+      "id": "f8_sale_ledger",
+      "before": "const ledger=new Set([\"journal_manual\",\"journal_reverse\",\"purchase_post\",\"supplier_payment\",\"voucher_post\"]);\nfunction validF8Request(b){",
+      "after": "const ledger=new Set([\"journal_manual\",\"journal_reverse\",\"purchase_post\",\"supplier_payment\",\"voucher_post\",\"sale_post\"]);\nfunction validF8Request(b){"
+    },
+    {
+      "id": "f8_sale_kind",
+      "before": "nullableuuid,countkind};",
+      "after": "nullableuuid,countkind,salekind:v=>['invoice','collection','refund'].includes(v)};"
+    },
+    {
+      "id": "f8_sale_rule",
+      "before": "    \"approval_ref\": \"approval\",\n    \"supersedes\": \"nullableuuid\"\n  }\n};\nconst micro=",
+      "after": "    \"approval_ref\": \"approval\",\n    \"supersedes\": \"nullableuuid\"\n  },\n  \"sale_post\": {\n    \"request_id\": \"uuid\",\n    \"source_kind\": \"salekind\",\n    \"source_id\": \"uuid\",\n    \"map_id\": \"uuid\",\n    \"approval_ref\": \"approval\"\n  }\n};\nconst micro="
+    },
+    {
       "id": "f8_limit_build",
       "before": " if(a==='purchase_match')p.receipt_ids=",
       "after": " if(a==='stock_limit'){const x=limitRow();if(!x)return null;p.unit=x.base_unit;p.supersedes=x.limit_id}\n if(a==='purchase_match')p.receipt_ids="
