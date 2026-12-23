@@ -13,7 +13,7 @@ fixture=fixture.replace("draw();", "document.getElementById('ff39InboxBtn').clas
 fixture=fixture.replace("window.__a06Calls.push({name,args});", """window.__a06Calls.push({name,args});
  if(name==='ff_a11_message_access')return {manager:role==='manager'&&!window.a11Revoked,can_send:role==='manager'&&!window.a11Revoked,branches:[b,b2]};
  if(name==='ff_a11_message_preview')return {ok:true,count:2,people:[{user_id:'u1',display_name:'QA one',role:'cashier'},{user_id:'u2',display_name:'QA two',role:'cashier'}]};
- if(name==='ff_a11_message_send'){window.a11Sent=args;return {ok:true,recipients:args.p_expected.length,message_id:'m1'}}
+ if(name==='ff_submit_once'&&args.p_action==='message'){window.a11Sent=args.p_input;return {saved:true,ok:true,recipients:args.p_input.p_expected.length,message_id:'m1'}}
  if(name==='ff_a11_message_templates')return [{id:'t1',name:'QA template',title:'QA saved',body:'saved body',priority:'urgent',requires_ack:true,internal_route:'messages'}];
  if(name==='ff_a11_message_template_save'){window.a11Template=args;return {ok:true}}
  if(name==='ff_a11_message_history')return [{id:'m1',title:'QA proof',sender:'QA',created_at:new Date().toISOString(),role:'cashier',priority:'urgent',recipients:3,push_accepted_count:1,push_unverified_count:1,push_unavailable_count:1,read_count:0,ack_count:0}];

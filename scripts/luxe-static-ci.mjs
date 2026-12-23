@@ -144,7 +144,7 @@ assert.match(html, /ff_luxe_cancel_assigned/, 'Assigned-order cancellation missi
 assert.match(html, /ff_luxe_ack_cashier_cancel/, 'Cashier cancellation acknowledgement missing');
 assert.match(html, /ff_luxe_dispatch_preview/, 'Courier candidate preview missing');
 assert.match(html, /ff_luxe_driver_rate_order/, 'Courier feedback missing');
-assert.match(html, /ff_luxe_driver_grievance/, 'Courier grievance form missing');
+assert.match(html, /ffSubmitOnce\('grievance'/, 'Courier grievance form missing');
 assert.match(get(operationalFiles[1]).toString('utf8'), /ff_luxe_manager_driver_progress/,
   'Manager driver-phase action missing');
 const guardedReset=get('scripts/luxe-a12-recovery.js').toString('utf8');

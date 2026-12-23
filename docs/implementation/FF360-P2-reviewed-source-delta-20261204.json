@@ -5,6 +5,66 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f10_grievance_safe_retry",
+      "before": "toast(e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. راجع قائمة الشكاوى والتظلمات قبل إرساله مرة أخرى');",
+      "after": "toast(e.code==='PT409'?e.message:e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. اضغط الإرسال مرة أخرى للتأكد دون تكراره');"
+    },
+    {
+      "id": "f10_grievance_submit_once",
+      "before": "try{await rpc('ff_luxe_driver_grievance',{p_order:orderId,p_category:dlg.querySelector('select').value,p_details:dlg.querySelector('textarea').value.trim()});toast('تم إرسال التظلم وحفظه للإدارة');",
+      "after": "try{const r=await ffSubmitOnce('grievance',{p_order:orderId??null,p_category:dlg.querySelector('select').value,p_details:dlg.querySelector('textarea').value.trim()},orderId);toast(r.recovered?'التظلم محفوظ من المحاولة السابقة ولم يتكرر':'تم إرسال التظلم وحفظه للإدارة');"
+    },
+    {
+      "id": "f10_fee_safe_retry",
+      "before": "راجع السجل أعلاه قبل الحفظ مرة أخرى.';if(!e.code)await history()",
+      "after": "اضغط الحفظ مرة أخرى للتأكد دون تكراره.';if(!e.code||e.code==='PT409')await history()"
+    },
+    {
+      "id": "f10_fee_submit_once",
+      "before": "try{await rpc('ff_a10_confirm_fee',{p_settlement:r.settlement_id,p_amount:amount,p_note:n});if(current()){status.textContent='تم حفظ الإثبات.';",
+      "after": "try{const saved=await ffSubmitOnce('fee',{p_settlement:r.settlement_id,p_amount:amount,p_note:n},r.settlement_id);if(current()){status.textContent=saved.recovered?'الإثبات محفوظ من المحاولة السابقة ولم يتكرر.':'تم حفظ الإثبات.';"
+    },
+    {
+      "id": "f10_note_safe_retry",
+      "before": "  if(e.code)toast(e.message);\n  else{await ff51CustomerNotes(phone);toast('لم يصل تأكيد الحفظ؛ قد تكون الملاحظة محفوظة. راجع القائمة قبل حفظها مرة أخرى');}",
+      "after": "  if(e.code&&e.code!=='PT409')toast(e.message);\n  else{await ff51CustomerNotes(phone);toast(e.code?e.message:'لم يصل تأكيد الحفظ؛ قد تكون الملاحظة محفوظة. اضغط الحفظ مرة أخرى للتأكد دون تكرارها');}"
+    },
+    {
+      "id": "f10_note_recovered",
+      "before": "ff51SelectedPhone===phone)toast('تم حفظ ملاحظة العميل');",
+      "after": "ff51SelectedPhone===phone)toast(r.recovered?'الملاحظة محفوظة من المحاولة السابقة ولم تتكرر':'تم حفظ ملاحظة العميل');"
+    },
+    {
+      "id": "f10_note_submit_once",
+      "before": "  await rpc('ff51_customer_note_add',{p_phone:phone,p_note:note});\n",
+      "after": "  const r=await ffSubmitOnce('note',{p_phone:phone,p_note:note});\n"
+    },
+    {
+      "id": "f10_comment_retry_notice",
+      "before": "toast('لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. راجع سجل المتابعة قبل إرساله مرة أخرى');",
+      "after": "toast(err.code?err.message:'لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. اضغط الإرسال مرة أخرى للتأكد دون تكراره');"
+    },
+    {
+      "id": "f10_comment_safe_retry",
+      "before": "the reply may already be saved. Show the replies and keep the text.\n  if(err.code)toast('تعذر حفظ الرد: '+err.message);",
+      "after": "the reply may already be saved. Show the replies and keep the text; the same button is a safe retry.\n  if(err.code&&err.code!=='PT409')toast('تعذر حفظ الرد: '+err.message);"
+    },
+    {
+      "id": "f10_comment_submit_once",
+      "before": "try{await rpc('ff41_case_comment',{p_case:b.dataset.ff41Comment,p_body:body});toast('تم حفظ الرد');",
+      "after": "try{const r=await ffSubmitOnce('comment',{p_case:b.dataset.ff41Comment,p_body:body},b.dataset.ff41Comment);toast(r.recovered?'الرد محفوظ من المحاولة السابقة ولم يتكرر':'تم حفظ الرد');"
+    },
+    {
+      "id": "f10_once_helper_refusal",
+      "before": "  throw e;\n }\n live();\n if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');\n",
+      "after": "  throw e;\n }\n live();\n // A refusal given as a normal reply: nothing was saved, and the identity stays free for the corrected entry.\n if(result?.saved===false&&result.error)throw Object.assign(Error(result.error),{code:'refused'});\n if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');\n"
+    },
+    {
+      "id": "f10_once_helper_scope",
+      "before": "// Complaints and reward codes: one request identity per actor and action in this tab, kept until the server confirms.\n// The server saves an identity once, so pressing again after a lost reply returns the first result.\nasync function ffSubmitOnce(action,input){\n const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor;\n",
+      "after": "// Entries that must be saved once: one request identity per actor and action (and record, when given) in this tab,\n// kept until the server confirms. The server saves an identity once, so pressing again after a lost reply returns the first result.\nasync function ffSubmitOnce(action,input,record=''){\n const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor+(record?'-'+record:'');\n"
+    },
+    {
       "id": "f10_case_comment_unclear",
       "before": " catch(err){toast('تعذر حفظ الرد: '+err.message)}finally{b.disabled=false;}",
       "after": " catch(err){\n  // No error code means no answer from the server: the reply may already be saved. Show the replies and keep the text.\n  if(err.code)toast('تعذر حفظ الرد: '+err.message);\n  else{await ff41ShowDetail(b.dataset.ff41Comment);const field=$('ff41CommentBody');if(field&&!field.value)field.value=body;toast('لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. راجع سجل المتابعة قبل إرساله مرة أخرى');}\n }finally{b.disabled=false;}"
