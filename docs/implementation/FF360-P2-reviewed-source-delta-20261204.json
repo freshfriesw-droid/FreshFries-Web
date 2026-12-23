@@ -5,6 +5,26 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f10_case_comment_unclear",
+      "before": " catch(err){toast('تعذر حفظ الرد: '+err.message)}finally{b.disabled=false;}",
+      "after": " catch(err){\n  // No error code means no answer from the server: the reply may already be saved. Show the replies and keep the text.\n  if(err.code)toast('تعذر حفظ الرد: '+err.message);\n  else{await ff41ShowDetail(b.dataset.ff41Comment);const field=$('ff41CommentBody');if(field&&!field.value)field.value=body;toast('لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. راجع سجل المتابعة قبل إرساله مرة أخرى');}\n }finally{b.disabled=false;}"
+    },
+    {
+      "id": "f10_customer_note_unclear",
+      "before": " }catch(e){if(current())toast(e.message)}finally{b.disabled=false}\n};\nfunction ff51DefaultArchiveDates()",
+      "after": " }catch(e){if(current()){\n  // No error code means no answer from the server. The reload keeps the typed note.\n  if(e.code)toast(e.message);\n  else{await ff51CustomerNotes(phone);toast('لم يصل تأكيد الحفظ؛ قد تكون الملاحظة محفوظة. راجع القائمة قبل حفظها مرة أخرى');}\n }}finally{b.disabled=false}\n};\nfunction ff51DefaultArchiveDates()"
+    },
+    {
+      "id": "f10_fee_evidence_unclear",
+      "before": "await history()}}catch(e){if(current())status.textContent=e.message}finally{b.disabled=false}}",
+      "after": "await history()}}catch(e){if(current()){status.textContent=e.code?e.message:'لم يصل تأكيد الحفظ؛ قد يكون الإثبات محفوظًا. راجع السجل أعلاه قبل الحفظ مرة أخرى.';if(!e.code)await history()}}finally{b.disabled=false}}"
+    },
+    {
+      "id": "f10_driver_grievance_unclear",
+      "before": "catch(e){toast('تعذر إرسال التظلم: '+e.message);btn.disabled=false}",
+      "after": "catch(e){toast(e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. راجع قائمة الشكاوى والتظلمات قبل إرساله مرة أخرى');btn.disabled=false}"
+    },
+    {
       "id": "f6_submit_once_helper",
       "before": "// Additions: one request identity per actor and order in this tab, kept until the server confirms.\n",
       "after": "// Complaints and reward codes: one request identity per actor and action in this tab, kept until the server confirms.\n// The server saves an identity once, so pressing again after a lost reply returns the first result.\nasync function ffSubmitOnce(action,input){\n const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor;\n const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع القائمة قبل المتابعة')};\n live();\n const prior=sessionStorage.getItem(slot),request=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(prior||'')?prior:crypto.randomUUID();\n const clear=()=>{if(sessionStorage.getItem(slot)===request)sessionStorage.removeItem(slot)};\n sessionStorage.setItem(slot,request);\n let result;\n try{result=await rpc('ff_submit_once',{p_request:request,p_action:action,p_input:input});}\n catch(e){\n  live();\n  // The identity is already used up: the next explicit press is a new operation.\n  if(['PT409','55000'].includes(e.code))clear();\n  if(e.code==='PT409')throw Object.assign(Error('حُفظت المحاولة السابقة بمحتوى مختلف. راجع القائمة، ثم اضغط مرة أخرى إذا أردت تسجيل عملية جديدة'),{code:e.code});\n  throw e;\n }\n live();\n if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');\n clear();return result;\n}\n// Additions: one request identity per actor and order in this tab, kept until the server confirms.\n"
