@@ -63,6 +63,30 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  report_original=(base/report_asset).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(report_original)).encode()+b'\x00'+report_original).hexdigest()=='f73181c73a00dc8671d9fbad220cde027781d6a1'
  report_candidate=(root/report_asset).read_bytes()
+ # F11 #431: reverse only the exact notes on limited report tables.
+ for before,after in [
+  ["],r.staff_grievances)", "],r.staff_grievances,80)"],
+  ["],r.grievances)", "],r.grievances,80)"],
+  ["],r.complaints)", "],r.complaints,80)"],
+  ["],r.cashier_coordination)", "],r.cashier_coordination,100)"],
+  ["],r.driver_feedback)", "],r.driver_feedback,100)"],
+  ["],r.internal_low_ratings)", "],r.internal_low_ratings,100)"],
+  ["],r.low_ratings)", "],r.low_ratings,60)"],
+  ["],r.offer_performance)", "],r.offer_performance,40)"],
+  ["],r.items)", "],r.items,40)"],
+  ["],r.customers)", "],r.customers,40)"],
+  ["],r.areas)", "],r.areas,40)"],
+  ["],r.service_staff)", "],r.service_staff,70)"],
+  ["],r.drivers)", "],r.drivers,100)"],
+  ["],r.invoice_review)", "],r.invoice_review,100)"],
+  ["],r.free_delivery_orders)", "],r.free_delivery_orders,100)"],
+  ["],r.late_orders)", "],r.late_orders,100)"],
+  ["],r.cancellations)", "],r.cancellations,70)"],
+  ["+'</tr>').join('')+'</tbody></table></div>'}\nfunction cards(", "+'</tr>').join('')+'</tbody></table></div>'+(limit&&rows.length>=limit?'<p class=\"r-muted\">يعرض هذا الجدول '+fmt(limit)+' سطرًا كحد أقصى، وقد توجد سجلات أخرى. قصّر الفترة أو استخدم الفلاتر لعرضها.</p>':'')}\nfunction cards("],
+  ["function table(cols,rows){if(!rows?.length)", "// limit: the most rows the server returns for this list. A full list may be incomplete, so say it here and in every export.\nfunction table(cols,rows,limit){if(!rows?.length)"]
+ ]:
+  assert report_candidate.count(after.encode())==1,'unexpected limited report table delta'
+  report_candidate=report_candidate.replace(after.encode(),before.encode(),1)
  # F11 #405/#406: reverse only the exact reviewed report lifecycle changes.
  for before,after in [
   ["  const rows=exportRows(),blob=format==='xlsx'?excelBlob(rows):new Blob(['\\uFEFF',rows.map(row=>row.map(csvField).join(',')).join('\\r\\n')],{type:'text/csv;charset=utf-8'});\n  const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='FreshFries_'+result.from+'_'+result.to+'.'+format;\n  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);\n }catch(e){if(me()===uid)el('ff76Status').textContent=e.message;}\n}\nel('ff76CSV').onclick=()=>exportTable('csv');\nel('ff76Excel').onclick=()=>exportTable('xlsx');\n", "  const rows=exportRows(),blob=format==='xlsx'?excelBlob(rows):new Blob(['\\uFEFF',rows.map(row=>row.map(csvField).join(',')).join('\\r\\n')],{type:'text/csv;charset=utf-8'});\n  const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='FreshFries_'+result.from+'_'+result.to+'.'+format;\n  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);\n }catch(e){if(exportCurrent(uid,tag,revision))el('ff76Status').textContent=e.message;}\n}\nel('ff76CSV').onclick=()=>exportTable('csv');\nel('ff76Excel').onclick=()=>exportTable('xlsx');\n"],
