@@ -1923,17 +1923,17 @@ $('ff41Create').addEventListener('click',async()=>{
  if(complaint&&!branch)return toast('يرجى اختيار فرع الشكوى');
  btn.disabled=true;
  try{
-  const r=await rpc('ff41_case_create',{p_kind:kind,p_subject:subject,p_description:description,p_branch:branch,p_order:order,p_priority:$('ff41Priority').value,
+  const r=await ffSubmitOnce('case',{p_kind:kind,p_subject:subject,p_description:description,p_branch:branch,p_order:order,p_priority:$('ff41Priority').value,
    p_customer_name:complaint?$('ff41CustomerName').value.trim()||null:null,
    p_customer_phone:complaint?$('ff41CustomerPhone').value.trim()||null:null,
    p_channel:complaint?$('ff41Channel').value:'phone'});
   if(!r?.case_id)throw Error('لم تتم إعادة رقم البلاغ');
   $('ff41Subject').value='';$('ff41Description').value='';$('ff41Order').value='';$('ff41CustomerName').value='';$('ff41CustomerPhone').value='';
-  toast('تم حفظ البلاغ في قاعدة البيانات');await ff41LoadCases();await ff41ShowDetail(r.case_id);
+  toast(r.recovered?'البلاغ محفوظ من المحاولة السابقة ولم يتكرر':'تم حفظ البلاغ في قاعدة البيانات');await ff41LoadCases();await ff41ShowDetail(r.case_id);
  }catch(e){
-  // No error code means no answer from the server: the complaint may already be saved.
-  if(e.code)toast('تعذر حفظ البلاغ: '+e.message);
-  else{await ff41LoadCases();toast('لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. راجع قائمة البلاغات قبل الحفظ مرة أخرى');}
+  // No error code means no answer from the server: the complaint may already be saved. The same button is a safe retry.
+  if(e.code&&e.code!=='PT409')toast('تعذر حفظ البلاغ: '+e.message);
+  else{await ff41LoadCases();toast(e.code?e.message:'لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. اضغط الحفظ مرة أخرى للتأكد دون تكراره');}
  }finally{btn.disabled=false;}
 });
 document.addEventListener('click',async e=>{
@@ -7986,6 +7986,28 @@ render();
  document.getElementById('logoutBtn').addEventListener('click',()=>{dialog.close();content.replaceChildren()});
 })();
 
+// Complaints and reward codes: one request identity per actor and action in this tab, kept until the server confirms.
+// The server saves an identity once, so pressing again after a lost reply returns the first result.
+async function ffSubmitOnce(action,input){
+ const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor;
+ const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع القائمة قبل المتابعة')};
+ live();
+ const prior=sessionStorage.getItem(slot),request=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(prior||'')?prior:crypto.randomUUID();
+ const clear=()=>{if(sessionStorage.getItem(slot)===request)sessionStorage.removeItem(slot)};
+ sessionStorage.setItem(slot,request);
+ let result;
+ try{result=await rpc('ff_submit_once',{p_request:request,p_action:action,p_input:input});}
+ catch(e){
+  live();
+  // The identity is already used up: the next explicit press is a new operation.
+  if(['PT409','55000'].includes(e.code))clear();
+  if(e.code==='PT409')throw Object.assign(Error('حُفظت المحاولة السابقة بمحتوى مختلف. راجع القائمة، ثم اضغط مرة أخرى إذا أردت تسجيل عملية جديدة'),{code:e.code});
+  throw e;
+ }
+ live();
+ if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');
+ clear();return result;
+}
 // Additions: one request identity per actor and order in this tab, kept until the server confirms.
 // After an unclear reply the next attempt asks the server first, so a saved addition is never sent twice.
 const ff52AdditionBusy=new Set();
