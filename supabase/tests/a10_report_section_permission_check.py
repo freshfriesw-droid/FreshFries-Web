@@ -1,7 +1,7 @@
 """Section permissions of ff_a10_reporting_center on synthetic data (Issue #62).
 
 Run on the same ISOLATED copy, after a10_report_independent_check.py has filled it. Every section is removed once and
-left alone once for five roles; amounts, notes, names and grievances must not appear without their permission.
+left alone once for seven roles; amounts, notes, names and grievances must not appear without their permission.
 It changes that copy's rows: never point it at a real database.
 
   FF_QA_ISOLATED=yes FF_QA_PSQL="psql -d isolated_copy" python3 supabase/tests/a10_report_section_permission_check.py

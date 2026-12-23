@@ -1,7 +1,7 @@
 """Independent check of ff_private.a10_report_core on synthetic data (Issue #62).
 
 Fills an ISOLATED copy with generated orders, additions, drivers, settlements, ratings, cases, reservations and shifts,
-then calculates every total and section again in Python and compares them for five roles, filters and three periods.
+then calculates every total and section again in Python and compares them for seven roles, filters and three periods.
 It EMPTIES those tables first: never point it at a real database.
 
   FF_QA_ISOLATED=yes FF_QA_PSQL="psql -d isolated_copy" python3 supabase/tests/a10_report_independent_check.py [seed]
@@ -38,6 +38,7 @@ def prof(role,i,bs):
     p={'user_id':U(),'display_name':f'{role} {i}','role':role,'active':True};T['ff_profiles'].append(p)
     T['ff_user_branches']+=[{'user_id':p['user_id'],'branch_id':b['id']} for b in bs];return p['user_id']
 M=prof('manager',0,[]);SUP=prof('supervisor',0,B[:1]);SUP2=prof('supervisor',1,B[1:]);CS=[prof('customer_service',i,B) for i in range(3)];CA=[prof('cashier',i,[B[i]]) for i in range(3)]
+ASM=prof('assembly',0,B[:1]);KIT=[prof('burger_kitchen',i,B[:1]) for i in range(2)];T['ff_v9_assembly_access']=[{'user_id':ASM,'branch_id':B[0]['id'],'enabled':True}]
 DR=[];DU={}
 for i in range(7):
     d={'id':U(),'name':'موصل %d'%i,'branch_id':B[i%3]['id'],'active':True};DR.append(d);u=prof('driver',i,[]);DU[u]=d;T['ff38_driver_links'].append({'user_id':u,'driver_id':d['id']})
@@ -89,6 +90,8 @@ for d in DR:
             x=t+timedelta(minutes=R.randint(1,20));br={'driver_id':d['id'],'started_at':x,'ended_at':x+timedelta(minutes=R.randint(1,9))};T['ff51_driver_breaks'].append(br);w['_b'].append(br)
 for n in range(60):
     c=base+timedelta(seconds=R.randrange(12*86400));T['ff49_reservations'].append({'branch_id':R.choice(B)['id'],'status':R.choice(['collected','cancelled','new']),'created_at':c,'created_by':R.choice(CS)})
+# Burger tickets: two kitchen accounts share a branch, and some orders have two tickets or none.
+KR=random.Random(repr(sys.argv[1:]));T['ff_burger_tickets']=[{'branch_id':o['branch_id'],'order_kind':'delivery','delivery_order_id':o['id'],'kitchen_id':KR.choice(KIT+[None]),'status':'sent','sent_at':o['created_at']} for o in O if o['branch_id']==B[0]['id'] for _ in range(KR.choice([0,1,1,2]))]
 enc=lambda rows:json.dumps([{k:(v.isoformat() if isinstance(v,(datetime,date)) else v) for k,v in r.items() if k[0]!='_'} for r in rows],ensure_ascii=False)
 if psql("select count(*) from public.ff_orders where order_number>900 or created_at>='2020-04-01'").strip()!='0':sys.exit('This database holds other orders; stopped.')
 q='begin;'+''.join(f'truncate public.{t};' for t in T)+'truncate ff_private.a10_fee_evidence;'
@@ -101,6 +104,7 @@ first={}
 for o in sorted(O,key=lambda o:(o['created_at'],o['id'])):
     if o['_p']:first.setdefault(o['_p'],o['id'])
 ara=lambda o:(o['area_snapshot'] or '').strip() or 'غير محددة'
+KT={(k['delivery_order_id'],k['kitchen_id']) for k in T['ff_burger_tickets']}
 def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None):
     bs={B[i]['id'] for i in range(3)} if role in('manager','customer_service') else {x['branch_id'] for x in T['ff_user_branches'] if x['user_id']==u}
     me=DU.get(u);bs={me['branch_id']} if me else bs
@@ -110,7 +114,7 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
         return (staff is None or o['created_by']==staff) and (area is None or ara(o).lower()==area.strip().lower()) and (status is None or (o['status'] not in('delivered','cancelled') if status=='pending' else o['status']==status)) and (item is None or any(x[0].lower()==item.lower() for x in o['_items']) or any(a['status']=='invoiced' and any(x[0].lower()==item.lower() for x in ai) for a,ai in o['_adds']))
     def seen(o):
         h=o['created_at'].astimezone(TZ).hour
-        return o['order_type']=='delivery' and not 2<=h<8 and o['branch_id'] in bs and (br is None or o['branch_id']==br) and (role!='customer_service' or o['created_by']==u) and (role!='driver' or drv(o)==me['id']) and (role!='cashier' or o['_rc']==u) and (dv is None or drv(o)==dv) and flt(o)
+        return o['order_type']=='delivery' and not 2<=h<8 and o['branch_id'] in bs and (br is None or o['branch_id']==br) and (role!='customer_service' or o['created_by']==u) and (role!='driver' or drv(o)==me['id']) and (role!='cashier' or o['_rc']==u) and (role!='burger_kitchen' or (o['id'],u) in KT) and (dv is None or drv(o)==dv) and flt(o)
     X=[o for o in O if f<=o['business_date']<=t and seen(o)];dn=[o for o in X if o['status']=='delivered'];cn=[o for o in X if o['status']=='cancelled'];op=[o for o in X if o not in dn and o not in cn]
     add=lambda o:sum(a['amount'] for a,_ in o['_adds'] if a['status']=='invoiced')
     val=lambda o:D(o['total']+add(o));dm=lambda o:mins(o['created_at'],o['delivered_at'])
@@ -151,7 +155,8 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
     E['free_delivery_orders']=[(o['order_number'],bn(o),val(o)) for o in new([o for o in X if o['delivery_fee']==0])[:100]]
     E['late_orders']=[(o['order_number'],o['status'],rnd(dm(o),1) if o['status']=='delivered' else None) for o in sorted(late+op,key=lambda o:(o['delivered_at'] or datetime.now(TZ))-o['created_at'],reverse=True)[:100]]
     E['late_orders'].sort(key=lambda x:x[0])
-    if role!='driver':E['cancellations']=[(o['order_number'],bn(o),o['cancel_reason']) for o in new(cn)[:70]]
+    if role in('assembly','burger_kitchen'):del E['late_orders'] # Not part of their report; the closed-list check below covers it.
+    if role not in('driver','assembly','burger_kitchen'):E['cancellations']=[(o['order_number'],bn(o),o['cancel_reason']) for o in new(cn)[:70]]
     if role in('manager','supervisor','customer_service'):E['low_ratings']=[(o['order_number'],o['rating']) for o in new([o for o in X if o['rating'] and o['rating']<=2])[:60]]
     if role in('manager','supervisor'):
         g=defaultdict(list)
@@ -233,7 +238,7 @@ def actual(r,E):
     c=r['comparison'];z=lambda d:(d.get('orders',0),d.get('delivered',0),d.get('net',0));A['comparison']=dict(today=z(c['today']),yesterday=z(c['yesterday']),last_week=z(c['last_week']),avg=(c['previous_week_average']['orders'],c['previous_week_average']['net']))
     return {k:A[k] for k in E}
 bad=Counter();n=0;shown=Counter()
-cases=[(M,'manager',{}),(M,'manager',{'br':B[0]['id']}),(M,'manager',{'dv':DR[0]['id']}),(M,'manager',{'item':'cola'}),(M,'manager',{'area':'HADDA'}),(M,'manager',{'status':'pending'}),(M,'manager',{'status':'cancelled'}),(M,'manager',{'staff':CS[0]}),(SUP,'supervisor',{}),(SUP2,'supervisor',{}),(SUP2,'supervisor',{'br':B[1]['id'],'item':'برجر'}),(SUP,'supervisor',{'dv':DR[0]['id']}),(CS[1],'customer_service',{}),(CA[2],'cashier',{})]+[(u,'driver',{}) for u in list(DU)[:3]]
+cases=[(M,'manager',{}),(M,'manager',{'br':B[0]['id']}),(M,'manager',{'dv':DR[0]['id']}),(M,'manager',{'item':'cola'}),(M,'manager',{'area':'HADDA'}),(M,'manager',{'status':'pending'}),(M,'manager',{'status':'cancelled'}),(M,'manager',{'staff':CS[0]}),(SUP,'supervisor',{}),(SUP2,'supervisor',{}),(SUP2,'supervisor',{'br':B[1]['id'],'item':'برجر'}),(SUP,'supervisor',{'dv':DR[0]['id']}),(CS[1],'customer_service',{}),(CA[2],'cashier',{})]+[(u,'driver',{}) for u in list(DU)[:3]]+[(ASM,'assembly',{}),(ASM,'assembly',{'item':'برجر'}),(ASM,'assembly',{'status':'cancelled'}),(KIT[0],'burger_kitchen',{}),(KIT[1],'burger_kitchen',{'item':'cola'})]
 for u,role,kw in cases:
     for f,t in [(date(2020,3,2),date(2020,3,2)),(date(2020,3,4),date(2020,3,10)),(date(2020,2,29),date(2020,3,12))]:
         a=[f"'{f}'",f"'{t}'"]+["null" if kw.get(k) is None else "'"+kw[k]+"'" for k in('br','dv','staff','area','item','status')]
@@ -247,4 +252,22 @@ for u,role,kw in cases:
                     shown[k]+=1
                     dif={i:(e.get(i),c.get(i)) for i in set(e)|set(c) if not same(e.get(i),c.get(i))} if isinstance(e,dict) else (e,c)
                     print('DIFF',k,role,list(kw),f,t,'expected/actual',str(dif)[:400])
+# What an assembly or kitchen account must not receive from the function the page calls, and requests that must be refused.
+call=lambda u,br='null':f"begin;set local request.jwt.claim.sub='{u}';select public.ff_a10_reporting_center('2020-02-29','2020-03-12',{br},null,null,null,null,null);"
+for u in (ASM,KIT[0]):
+    r=json.loads(psql(call(u)))
+    for k in('late_orders','cancellations','customers','low_ratings','internal_low_ratings','invoice_review','drivers','settlements','service_staff','complaints','staff_grievances','grievances','attendance','finance_evidence','dispatch_by_driver','approval'):
+        n+=1
+        if r.get(k):bad['closed '+k]+=1
+    for k in('net','item_sales','delivery_fees','average_order','rating_avg','new_customers'):
+        n+=1
+        if k in r['totals']:bad['closed total '+k]+=1
+    print(r['role'],'orders',r['totals']['orders'],'sections',r['available_sections'])
+def refused(name,sql):
+    global n
+    n+=1;p=subprocess.run(PSQL+['-v','ON_ERROR_STOP=1','-qAt','-v','VERBOSITY=sqlstate'],input=sql+';rollback;',text=True,capture_output=True)
+    if '42501' not in p.stderr:bad['not refused: '+name]+=1
+refused('assembly, other branch',call(ASM,"'"+B[1]['id']+"'"));refused('kitchen, other branch',call(KIT[0],"'"+B[1]['id']+"'"))
+refused('assembly, access switched off','begin;update public.ff_v9_assembly_access set enabled=false;'+call(ASM)[6:])
+refused('kitchen, two branches',f"begin;insert into public.ff_user_branches(user_id,branch_id) values('{KIT[0]}','{B[1]['id']}');"+call(KIT[0])[6:])
 print('sections compared',n,'differences',dict(bad));sys.exit(bool(bad))
