@@ -2899,8 +2899,14 @@ function ff49AliasGroups(catalog){
  }
  return result;
 }
+// Messages copied from chat apps carry invisible direction marks. They are never part of the order text.
+const ff49CleanLine=x=>String(x||'').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'').trim();
+const ff49QuantityWord='(?:واحد|واحده|حبه|حبتين|اثنين|اثنان|اتنين|اثنتين|ثنتين|ثلاث|ثلاثه|تلاته|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه|ثمان|ثماني|ثمانيه|تسع|تسعه|عشر|عشره)';
 // Match only the normalized label. Slice the original string so addresses, names and notes keep their spelling.
 const ff49FieldLabels=[
+ // Spelling variants count as a phone or fee only when a number follows, so "الجوال مغلق" stays a note.
+ [/^(?:رقم\s*)?(?:ال)?(?:هاتف|جوال|تلفون|تليفون|موبايل)(?=\s*[:：]?\s*\+?\d)/u,'phone'],
+ [/^(?:(?:اجره|رسوم)\s*)?توصيل(?=\s*[:：]?\s*\d+(?:\.\d+)?\s*(?:ريال)?$)/u,'fee'],
  [/^(?:رقم\s*(?:العميل|الهاتف|التلفون)?|هاتف(?:\s*العميل)?|جوال|تلفون|موبايل)(?=$|[\s:：+\d-])/u,'phone'],
  [/^(?:المنطقه|منطقه|العنوان|عنوان)(?=$|[\s:：-])/u,'area'],
  [/^(?:اجره\s*التوصيل|رسوم\s*التوصيل|التوصيل)(?=$|[\s:：\d-])/u,'fee'],
@@ -2939,9 +2945,12 @@ function ff49ParseItemsAndNotes(value, options={}){
   for(const name of names)if(norm(name))aliases.push({text:norm(name),item,exact:false});
  }
  const uniqueAlias=[...new Map(aliases.slice().reverse().map(a=>[a.text+'|'+(a.item.id||a.item.name),a])).values()];
+ const named=t=>uniqueAlias.some(a=>a.text&&(t===a.text||t.startsWith(a.text+' ')));
  const fail=(raw,line,reason)=>{const e={line,text:raw,reason};errors.push(e);details.push({line,kind:'error',raw,reason})};
  for(let k=0;k<lines.length;k++){
-  const raw=lines[k].trim(),text=norm(raw),line=k+1;if(!raw)continue;
+  const source=ff49CleanLine(lines[k]),line=k+1;
+  // A list bullet is layout, not text. A bare minus touching a digit stays ambiguous and is refused below.
+  const raw=source.replace(/^(?:[-–—*]\s+|[•·▪●]\s*)/u,''),text=norm(raw);if(!raw)continue;
   const field=ff49ReadField(raw,text);
   if(field){
    let {key,value}=field;
@@ -2952,7 +2961,7 @@ function ff49ParseItemsAndNotes(value, options={}){
    }else{
     if(!value){fail(raw,line,'أدخل قيمة الحقل بعد اسمه');continue}
     if(key==='fee'){
-     const amount=norm(value).replace(/[,،\s]/g,'');
+     const amount=norm(value).replace(/\s*ريال$/u,'').replace(/[,،\s]/g,'');
      if(!/^\d+(?:\.\d+)?$/.test(amount)||!Number.isFinite(Number(amount))){fail(raw,line,'أجرة التوصيل غير صحيحة');continue}
      value=Number(amount);
     }else if(key==='phone'){
@@ -2986,12 +2995,23 @@ function ff49ParseItemsAndNotes(value, options={}){
     const tail=normalizedSuffix.slice(m.index+m[0].length);
     return uniqueAlias.some(a=>a.text&&(tail===a.text||tail.startsWith(a.text+' ')));
    });
-   if(suffix&&(joinedItem||/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s*\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s*(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
+   // The same rule for symbols and written quantities: "+ فرايز" is a second item, while "بدون كاتشب / شطة" stays a note.
+   const symbolItem=[...normalizedSuffix.matchAll(new RegExp('(?:^|\\s)(?:[+/&،,–—-]\\s*(?:'+ff49QuantityWord+'\\s+)?|(?:و\\s*)?'+ff49QuantityWord+'\\s+)(?=\\S)','gu'))].some(m=>
+    !/(?:^|\s)(?:و\s*)?(?:بدون|بلا|من غير|دون)\s/u.test(normalizedSuffix.slice(0,m.index+1))&&named(normalizedSuffix.slice(m.index+m[0].length)));
+   if(suffix&&/^=?\s*\d+(?:\.\d+)?(?:\s*(?:ريال|ر\.?\s?ي\.?))?$/u.test(normalizedSuffix)){fail(raw,line,'رقم غير واضح بعد اسم الصنف؛ لكتابة سعر الوحدة ضع | قبله');continue}
+   if(suffix&&(joinedItem||symbolItem||/(?:^|\s)(?:\d+\s+|\+\s*\d+\s*|و\s*\d+\s+)/u.test(normalizedSuffix)||/(?:^|\s)و\s*(?:تشكن|استربس|ستربس|رايس|فرايز|بطاطس|برجر|سماش|جبن\s+(?:ذره|هلبينو)|عرض)(?:\s|$)/u.test(normalizedSuffix))){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
    const price=manualPrice??Number(found.price);if(!Number.isFinite(price)||price<0){fail(raw,line,'سعر الصنف غير صالح');continue}
    // Distinct item_notes are passed as their own field, never merged into the item name.
    items.push({name:found.name,qty,price,item_notes:suffix});details.push({line,kind:'item',raw,value:found.name,qty,price,suffix});continue;
   }
+  // A line that names a menu item but has no usable quantity must never become a note, an area or a driver.
+  const marked=text.replace(/\*/g,'').match(/^(?:[-–—+]|و)?\s*\d+\s*(.+)$/u);
+  if(!/^\d/u.test(text)&&marked&&named(marked[1])){fail(raw,line,'ابدأ السطر بالكمية ثم اسم الصنف دون رموز أو حرف عطف');continue}
+  const worded=text.match(new RegExp('^(?:و\\s*)?'+ff49QuantityWord+'\\s+(.+)$','u'));
+  if(worded&&named(worded[1])){fail(raw,line,'اكتب الكمية بالأرقام أولًا مثل: 1 تشكن');continue}
+  if(uniqueAlias.some(a=>a.text===text)){fail(raw,line,'يبدو أنه اسم صنف؛ اكتب الكمية أولًا مثل: 1 '+raw);continue}
   if(/^\d+(?:\.\d+)?$/.test(text)&&meta.phone&&meta.area&&meta.fee===undefined){meta.fee=Number(text);details.push({line,kind:'fee',raw,value:meta.fee});continue}
+  if(!meta.area&&meta.phone&&/^\d+(?:\.\d+)?$/.test(text)){fail(raw,line,'اكتب المنطقة قبل أجرة التوصيل');continue}
   if(!meta.area&&meta.phone){meta.area=raw;details.push({line,kind:'area',raw,value:raw});continue}
   if(!meta.driver&&meta.phone&&meta.area&&meta.fee!==undefined){
    // A free-text note after the fee is not automatically a driver name.
@@ -3232,6 +3252,8 @@ $('ff50RequestSave').onclick=async()=>{
   if(await ff49LoadCatalog()!==true||!current())throw Error('تغيرت بيانات التعديل أو تعذر تحميل المنيو؛ راجعها مجددًا');
   const parsed=ff49ParseItemsAndNotes(text);
   if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}
+  // This request carries items only. Refuse anything else instead of dropping it after a successful preview.
+  if(parsed.notes||Object.keys(parsed.meta||{}).length)throw Error('اكتب الأصناف فقط؛ اكتب الملاحظة العامة في سبب التعديل');
   const x=await rpc('ff50_change_request',{p_order:order,p_items:parsed.items,p_reason:reason.trim()});
   if(!session())return;
   if(typeof x?.change_id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x.change_id)||typeof x.difference!=='number'||!Number.isFinite(x.difference))throw Error('لم يؤكد الخادم طلب التعديل؛ حدّث القائمة قبل إعادة المحاولة');

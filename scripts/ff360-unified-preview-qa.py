@@ -102,6 +102,15 @@ def main():
   area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
   area('ff50RequestSave').click();page.wait_for_function('submits.length===1')
   assert page.evaluate("submits[0].p_order==='order1'&&submits[0].p_items[0].price===2")
+  page.wait_for_function("document.getElementById('ff50ChangeRequestBox').classList.contains('hidden')&&!document.getElementById('ff50RequestSave').disabled")
+  # An item change carries items only: a typed note, phone or fee is refused, never dropped.
+  for extra in ("notes:'call first'","meta:{phone:'777123456'}","meta:{fee:0}"):
+   page.evaluate("()=>{window.messages=[];window.toast=m=>messages.push(m);window.ff49ParseItemsAndNotes=t=>({items:[{name:t,qty:1,price:2}],errors:[],"+extra+"})}")
+   area(change).fill('1 '+extra[:5]);page.evaluate("document.getElementById('ff50ChangeRequestBox').classList.remove('hidden')")
+   area('ff50RequestSave').click();review(change).locator('.synthetic-review').wait_for()
+   area('ff50RequestSave').click();page.wait_for_function('messages.length===2',timeout=5000)
+   assert 'اكتب الأصناف فقط' in page.evaluate('messages[1]'),extra
+   assert page.evaluate('submits.length')==1,extra
   # Keep the form unchanged while a catalog refresh changes the quoted price.
   # Run the actual reservation handler, including its post-load evidence check.
   start=html.index("$('ff49ReserveSave').onclick=async()=>")

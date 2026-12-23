@@ -424,7 +424,7 @@ async function exportTable(format){
   const rows=exportRows(),blob=format==='xlsx'?excelBlob(rows):new Blob(['\uFEFF',rows.map(row=>row.map(csvField).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='FreshFries_'+result.from+'_'+result.to+'.'+format;
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
- }catch(e){if(me()===uid)el('ff76Status').textContent=e.message;}
+ }catch(e){if(exportCurrent(uid,tag,revision))el('ff76Status').textContent=e.message;}
 }
 el('ff76CSV').onclick=()=>exportTable('csv');
 el('ff76Excel').onclick=()=>exportTable('xlsx');
@@ -496,11 +496,13 @@ window.ff360ReportPDF=async function(rows,title,authorized){
 };
 window.addEventListener('ff-luxe-session-reset',()=>document.querySelectorAll('[data-ff360-pdf-layer]').forEach(x=>x.remove()));
 function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA10Area','ffA10Item','ffA10Status'];return labels.filter(id=>el(id).value).map(id=>el(id).selectedOptions[0]?.textContent).filter(Boolean).join(' · ')||'جميع النطاقات المسموحة'}
- async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!exactReportScope(check,snapshotArgs)||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){clear();throw Error('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
+ function exportCurrent(uid,tag,revision){return me()===uid&&identity===tag&&revision===pdfRevision;}
+ function rejectExport(msg){clear();el('ff76Status').textContent=msg;throw Error(msg)}
+ async function verifyExport(uid,tag,revision){authorized(uid,tag,revision);if(!result||!identity.startsWith(uid+':'))throw Error('أعد التقرير');if(JSON.stringify(args())!==JSON.stringify(snapshotArgs)){rejectExport('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}const prior=result;let check;try{check=await rpc('ff_a10_reporting_center',args())}catch(e){if(me()===uid&&identity===tag){clear();el('ff76Status').textContent='تغيرت الصلاحيات؛ أعد التقرير'}throw e}authorized(uid,tag,revision);if(!exactReportScope(check,snapshotArgs)||check.role!==prior.role||check.access_key!==prior.access_key||JSON.stringify(check.available_sections)!==JSON.stringify(prior.available_sections)){rejectExport('تغيرت الصلاحيات أو النطاق؛ أعد إعداد التقرير قبل التصدير')}
  if(!reportAtLeast(check.generated_at,prior.generated_at)){
-  clear();throw Error('وقت بيانات التحقق أقدم من التقرير المعروض. أعد إعداد التقرير.');
+  rejectExport('وقت بيانات التحقق أقدم من التقرير المعروض. أعد إعداد التقرير.');
  }
- if(!sameReportEvidence(prior,check)){clear();throw Error('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
+ if(!sameReportEvidence(prior,check)){rejectExport('تغيرت بيانات التقرير أو تفاصيله؛ أعد إعداده قبل التصدير أو المشاركة')}
  return check.generated_at}
  function sameReportEvidence(prior,check){
  // A branch/role hash alone cannot detect row ownership or note changes.
@@ -518,7 +520,7 @@ function filterText(){const labels=['ff76Branch','ff76Driver','ffA10Staff','ffA1
  }).sort().map(k=>[k,canonical(v[k],group)])):v;
  return details.every(k=>JSON.stringify(canonical(prior[k],k))===JSON.stringify(canonical(check[k],k)));
  }
- function authorized(uid,tag,revision){if(me()!==uid||identity!==tag||revision!==pdfRevision)throw Error('تغير الحساب أو التقرير');if(!snapshotArgs||JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();el('ff76Status').textContent='تغيرت عوامل التصفية؛ أعد إعداد التقرير';throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}}
+ function authorized(uid,tag,revision){if(!exportCurrent(uid,tag,revision))throw Error('تغير الحساب أو التقرير');if(!snapshotArgs||JSON.stringify(args())!==JSON.stringify(snapshotArgs)){clear();el('ff76Status').textContent='تغيرت عوامل التصفية؛ أعد إعداد التقرير';throw Error('تغيرت عوامل التصفية؛ أعد إعداد التقرير')}}
 async function producePDF(){if(pdf)return pdf;if(pdfPromise)return pdfPromise;if(!result||!me()||!identity.startsWith(me()+':')||!selected().length)throw Error('أعد التقرير وحدد أقسامه');
 const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
  beginPdfRender();let staging,overlay;
@@ -549,7 +551,7 @@ const uid=me(),tag=identity,revision=pdfRevision;pdfPromise=(async()=>{
  }finally{overlay?.remove();staging?.remove();endPdfRender()}})();
  try{return await pdfPromise}finally{if(revision===pdfRevision)pdfPromise=null}}
 function saveBlob(){if(!pdf||!me()||!identity.startsWith(me()+':'))return;const url=pdfURL||URL.createObjectURL(pdf),a=document.createElement('a');a.href=url;a.download=fileName;a.click();if(!pdfURL)setTimeout(()=>URL.revokeObjectURL(url),5000)}
-async function download(){if(!pdf||!me())return;const uid=me(),tag=identity,revision=pdfRevision;try{await verifyExport(uid,tag,revision);saveBlob()}catch(e){if(me()===uid)el('ff76Status').textContent=e.message}}
+async function download(){if(!pdf||!me())return;const uid=me(),tag=identity,revision=pdfRevision;try{await verifyExport(uid,tag,revision);saveBlob()}catch(e){if(exportCurrent(uid,tag,revision))el('ff76Status').textContent=e.message}}
  async function preview(){const uid=me(),tag=identity,revision=pdfRevision;el('ff76Preview').disabled=true;el('ff76Status').textContent='إعداد ملف PDF للمعاينة...';
 try{await verifyExport(uid,tag,revision);await producePDF();authorized(uid,tag,revision);await verifyExport(uid,tag,revision);authorized(uid,tag,revision);if(!pdfURL)pdfURL=URL.createObjectURL(pdf);el('ff76PDFFrame').src=pdfURL;if(!previewDialog.open)previewDialog.showModal();previewed=true;el('ff76Status').textContent='راجع ملف PDF قبل الإرسال.'}
 catch(e){if(me()===uid&&tag===identity&&revision===pdfRevision)el('ff76Status').textContent='تعذر إنشاء PDF: '+e.message}finally{if(me()===uid&&tag===identity&&revision===pdfRevision)el('ff76Preview').disabled=!selected().length}}
