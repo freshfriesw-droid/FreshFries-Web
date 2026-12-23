@@ -236,7 +236,9 @@ async function answerChecks(){
  const call=async reply=>{const c=vm.createContext({client:{rpc:async()=>reply}});vm.runInContext(code,c);try{return {value:await c.rpc('x')}}catch(e){return e}};
  assert.deepEqual(await call({data:7,error:null,status:200}),{value:7});n++;
  // Database messages and codes are unchanged.
- for(const [c,m] of [['P0001','قاعدة عمل'],['PT401','session invalid'],['PGRST301','JWT expired'],['42501','غير مصرح']]){const e=await call({error:{code:c,message:m},status:400});assert.equal(e.message,m);assert.equal(e.code,c);n++;}
+ for(const [c,m] of [['P0001','قاعدة عمل'],['PT409','حُفظت عملية سابقة'],['42501','غير مصرح: orders']]){const e=await call({error:{code:c,message:m},status:400});assert.equal(e.message,m);assert.equal(e.code,c);n++;}
+ // English database text becomes Arabic; the code stays on the error (session handling reads it) and in the text.
+ for(const [c,m,want] of [['PT401','session invalid',/انتهت الجلسة/],['PGRST301','JWT expired',/انتهت الجلسة/],['23505','duplicate key value violates unique constraint "x"',/موجود من قبل/],['55P03','canceling statement due to lock timeout',/مشغول/],['XX000','internal error',/^لم يقبل الخادم العملية/],['toString','x',/^لم يقبل الخادم العملية/]]){const e=await call({error:{code:c,message:m},status:400});assert.equal(e.code,c);assert.match(e.message,want);assert.ok(e.message.endsWith('('+c+')'));assert.ok(!e.message.includes(m)||m==='x');assert.equal(e.cause.message,m);n++;}
  // No answer, or an unreadable one: unknown result, no code, no raw text.
  for(const [message,status] of [['TypeError: Failed to fetch',0],['<html><body>Bad gateway</body></html>',502],['',504],['Request timeout',408],['TypeError: Load failed',undefined]]){const e=await call({error:{message},status});assert.equal(e.code,'');assert.match(e.message,/لم يصل رد من الخادم.*راجع السجل/);assert.doesNotMatch(e.message,/[A-Za-z<]/);assert.equal(e.cause.message,message);n++;}
  // Refused before it ran: has a code, so no form says it may be saved.
@@ -247,7 +249,35 @@ async function answerChecks(){
  // Login.
  for(const [error,want] of [[{code:'invalid_credentials',message:'Invalid login credentials',status:400},/^فشل الدخول: بيانات الدخول غير صحيحة$/],[{name:'AuthRetryableFetchError',message:'Failed to fetch',status:0},/لم يصل رد/],[{message:'Request rate limit reached',status:429},/محاولات كثيرة/],[{message:'أدخل رقمًا صحيحًا'},/: أدخل رقمًا صحيحًا$/]]){
   const els={},$=id=>els[id]??={value:'x',textContent:''},c=vm.createContext({$,ff28Credentials:()=>({}),setSession:async()=>{throw Error('must not open')},client:{auth:{signInWithPassword:async()=>({data:{},error})}}});vm.runInContext(code+login,c);await els.loginBtn.onclick();assert.match(els.loginStatus.textContent,want);assert.equal(els.loginBtn.disabled,false);n++;}
- assert.equal(n,19);console.log('PASS server answers: '+n+' cases; lost, unreadable, refused, database rules, staff accounts, login');
+ assert.equal(n,24);console.log('PASS server answers: '+n+' cases; lost, unreadable, refused, database rules, staff accounts, login');
+}
+// Action buttons: the real handlers. A lost reply never says "not done" and refreshes; a refusal is shown and does not.
+async function actionTruthChecks(){
+ let n=0;const rpcCode=extract('async function rpc(name,args={}){','function branchName(id)');
+ const lost={message:'TypeError: Failed to fetch'},refused={code:'P0001',message:'قاعدة عمل'};
+ const run=async(code,extra,error,go)=>{const log=[],els={},$=id=>els[id]??={value:'5',textContent:''};
+  const c=vm.createContext({$,toast:x=>log.push('T:'+x),confirm:()=>true,prompt:()=>'سبب واضح',client:{rpc:async()=>({error,status:error===lost?0:400})},...extra(log)});
+  vm.runInContext(rpcCode+code,c);await go(c,els,log);return log};
+ const both=async(name,code,extra,go,mark)=>{
+  const a=await run(code,extra,lost,go);assert.ok(a.some(x=>/قد تكون العملية تمت/.test(x)),name+' lost '+a);assert.ok(!a.some(x=>/تعذر|لم تُنفذ/.test(x)),name+' false failure '+a);assert.ok(a.includes(mark),name+' no refresh '+a);n++;
+  const b=await run(code,extra,refused,go);assert.ok(b.some(x=>/: قاعدة عمل$/.test(x)),name+' refusal '+b);assert.ok(!b.includes(mark),name+' refreshed '+b);n++;};
+ const reload=log=>({reload:async()=>log.push('R')});
+ await both('clock',extract("$('clockInBtn').onclick=",'\n'),reload,(c,e)=>e.clockInBtn.onclick(),'R');
+ const settle=log=>({ff42Rows:[{driver_id:'d',branch_id:'b',settlement_id:'s'}],ff42Selected:0,ff42Load:async()=>log.push('R'),ff42Pick:async()=>{}});
+ await both('settlement save',extract('async function ff42Save(){','async function ff42Close(){'),settle,c=>c.ff42Save(),'R');
+ await both('settlement close',extract('async function ff42Close(){','async function ff42ShowDetail(){'),settle,c=>c.ff42Close(),'R');
+ const press=dataset=>async c=>{const b={dataset,disabled:false,isConnected:true};await c.h({target:{closest:()=>b},stopImmediatePropagation(){},preventDefault(){}});assert.equal(b.disabled,false);};
+ const wrap=code=>'let __h;const document={addEventListener:(_,f)=>{__h=f}};var h=(...a)=>__h(...a);'+code;
+ await both('transfer',wrap(extract("document.addEventListener('click',async e=>{\n const b=e.target.closest('button[data-ff49-confirm-transfer]",'// Manual assignment now')),log=>({...reload(log),ff49LoadTransfers:async()=>log.push('L')}),press({ff49Receive:'o'}),'R');
+ await both('order change',wrap(extract("document.addEventListener('click',async e=>{\n const b=e.target.closest('[data-ff50-change]",'</script>')),log=>({...reload(log),ff50Refresh:async()=>log.push('L')}),press({ff50Service:'o'}),'R');
+ await both('handover',wrap(extract("document.addEventListener('click',async e=>{\n const b=e.target.closest('button[data-cashier][data-stage=\"handed_over\"]","},true);")+'},true);'),log=>({...reload(log),data:{role:'cashier'},ff360OperationalContext:()=>()=>true,ff360OperationalLease:()=>()=>{}}),press({cashier:'o'}),'R');
+ // The order-cycle panel: its own error line, after its own refresh.
+ const cycle="var rows=[{id:'o'}],healthy=true,busy=false,expanded='',invoiceDrafts=new Map(),reofferDrafts=new Map();"+extract('async function doAction(type,id){',"const launch=document.createElement('button');launch.id='ff60-launch'");
+ await both('order cycle',cycle,log=>({err:x=>{if(x)log.push('T:'+x)},render(){},hasIssues:()=>false,refresh:async()=>log.push('R')}),c=>c.doAction('receive','o'),'R');
+ // Cancelling a reward code used to show nothing at all when it failed.
+ const rewards=fs.readFileSync('scripts/luxe-one-time-rewards-20261123.js','utf8'),at=rewards.indexOf('cancel.onclick=async()=>{');assert.ok(at>0);
+ await both('reward cancel','var cancel={};const x={code:"c"};'+rewards.slice(at,rewards.indexOf('line.append(cancel)',at)),log=>({managerRefresh:async()=>log.push('R')}),async c=>{await c.cancel.onclick();assert.equal(c.cancel.disabled,false)},'R');
+ assert.equal(n,16);console.log('PASS action buttons: '+n+' cases; a lost reply is never shown as not done, and the screen refreshes');
 }
 async function main(){
  let count=0;
@@ -311,4 +341,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(onceMoreChecks).then(answerChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(onceMoreChecks).then(answerChecks).then(actionTruthChecks).catch(e=>{console.error(e);process.exitCode=1});

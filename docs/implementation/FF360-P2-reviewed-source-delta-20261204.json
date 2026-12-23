@@ -5,6 +5,111 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f12_truth_assembly",
+      "before": "     ffV12Get('ffV12AssemblyStatus').textContent='⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';\n",
+      "after": "     const lost=ffLost(e);if(lost){await ffV12Refresh(true);if(generation!==ffV12Generation)return}\n     ffV12Get('ffV12AssemblyStatus').textContent=lost?'⚠️ '+ffUnsure:'⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';\n"
+    },
+    {
+      "id": "f12_truth_cycle",
+      "before": "}catch(e){busy=false;err('لم تُنفذ العملية: '+e.message);render();}}",
+      "after": "}catch(e){busy=false;if(ffLost(e)){await refresh();err(ffUnsure);return}err('لم تُنفذ العملية: '+e.message);render();}}"
+    },
+    {
+      "id": "f12_truth_late",
+      "before": "catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}\n});",
+      "after": "catch(err){if(current())await ffActionFailed('تعذر تأكيد الإجراء',err,()=>reload(true))}finally{release();if(current()&&b.isConnected)b.disabled=false}\n});"
+    },
+    {
+      "id": "f12_truth_handover",
+      "before": "catch(err){if(current())toast('تعذر تأكيد الإجراء: '+err.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}\n},true);",
+      "after": "catch(err){if(current())await ffActionFailed('تعذر تأكيد الإجراء',err,()=>reload(true))}finally{release();if(current()&&b.isConnected)b.disabled=false}\n},true);"
+    },
+    {
+      "id": "f12_truth_offer",
+      "before": "catch(e){toast('تعذر حفظ العرض: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر حفظ العرض',e,ff51LoadCatalog)}"
+    },
+    {
+      "id": "f12_truth_item",
+      "before": "catch(e){toast('تعذر حفظ الصنف: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر حفظ الصنف',e,ff51LoadCatalog)}"
+    },
+    {
+      "id": "f12_truth_change",
+      "before": "catch(err){toast('تعذر تعديل الطلب: '+err.message)}",
+      "after": "catch(err){await ffActionFailed('تعذر تعديل الطلب',err,async()=>{await ff50Refresh();await reload(true)})}"
+    },
+    {
+      "id": "f12_truth_assign",
+      "before": "catch(e){toast('تعذر الإسناد: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر الإسناد',e,()=>reload(true))}"
+    },
+    {
+      "id": "f12_truth_transfer",
+      "before": "  await reload(true);\n }catch(e){toast('تعذر التنفيذ: '+e.message)}finally{b.disabled=false}\n});\n// Manual assignment",
+      "after": "  await reload(true);\n }catch(e){await ffActionFailed('تعذر التنفيذ',e,async()=>{if(b.dataset.ff49ConfirmTransfer)await ff49LoadTransfers();await reload(true)})}finally{b.disabled=false}\n});\n// Manual assignment"
+    },
+    {
+      "id": "f12_truth_settlement_close",
+      "before": "catch(e){toast('تعذر إقفال التسوية: '+e.message);}",
+      "after": "catch(e){await ffActionFailed('تعذر إقفال التسوية',e,ff42Load);}"
+    },
+    {
+      "id": "f12_truth_settlement_save",
+      "before": "catch(e){toast('تعذر حفظ التسوية: '+e.message);}",
+      "after": "catch(e){await ffActionFailed('تعذر حفظ التسوية',e,ff42Load);}"
+    },
+    {
+      "id": "f12_truth_case",
+      "before": "catch(err){toast('تعذر تحديث الحالة: '+err.message)}",
+      "after": "catch(err){await ffActionFailed('تعذر تحديث الحالة',err,async()=>{await ff41ShowDetail(b.dataset.ff41Transition);await ff41LoadCases()})}"
+    },
+    {
+      "id": "f12_truth_orders",
+      "before": " await reload(true);\n }catch(e){toast('تعذر التنفيذ: '+e.message)}finally{b.disabled=false}});\ninitialize()",
+      "after": " await reload(true);\n }catch(e){await ffActionFailed('تعذر التنفيذ',e,()=>reload(true))}finally{b.disabled=false}});\ninitialize()"
+    },
+    {
+      "id": "f12_truth_access",
+      "before": "catch(err){toast('تعذر تحديث الصلاحيات: '+err.message)}",
+      "after": "catch(err){await ffActionFailed('تعذر تحديث الصلاحيات',err,loadStaffAdmin)}"
+    },
+    {
+      "id": "f12_truth_active",
+      "before": "catch(err){toast('تعذر تغيير الحالة: '+err.message)}",
+      "after": "catch(err){await ffActionFailed('تعذر تغيير الحالة',err,loadStaffAdmin)}"
+    },
+    {
+      "id": "f12_truth_role",
+      "before": "catch(e){toast('تعذر تحويل الدور: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر تحويل الدور',e,loadStaffAdmin)}"
+    },
+    {
+      "id": "f12_truth_clock_out",
+      "before": "catch(e){toast('تعذر إنهاء الدوام: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر إنهاء الدوام',e,()=>reload(true))}"
+    },
+    {
+      "id": "f12_truth_clock_in",
+      "before": "catch(e){toast('تعذر تسجيل الحضور: '+e.message)}",
+      "after": "catch(e){await ffActionFailed('تعذر تسجيل الحضور',e,()=>reload(true))}"
+    },
+    {
+      "id": "f12_truth_refusal",
+      "before": "const text=code?error.message||'خطأ في قاعدة البيانات':",
+      "after": "const text=code?/[\\u0600-\\u06ff]/.test(error.message)?error.message:(Object.hasOwn(ffCodeText,code)?ffCodeText[code]:'لم يقبل الخادم العملية')+' ('+code+')':"
+    },
+    {
+      "id": "f12_truth_comment",
+      "before": "// Database messages stay as they are. Without a database code",
+      "after": "// Arabic database messages stay as they are. Without a database code"
+    },
+    {
+      "id": "f12_truth_helper",
+      "before": "async function ffFetch(url,options){",
+      "after": "// A lost reply does not mean the action failed: say it may be done, then show the real state.\nconst ffUnsure='لم يصل تأكيد من الخادم؛ قد تكون العملية تمت. راجع حالتها بعد التحديث قبل تكرارها';\nconst ffLost=e=>e?.message===ffNoAnswer;\nasync function ffActionFailed(text,e,refresh){\n if(!ffLost(e)){toast(text+': '+(e?.message||e));return}\n toast(ffUnsure);try{await refresh()}catch{}\n}\n// Refusals the database wrote itself, in English. The code stays in the text and on the error.\nconst ffCodeText={'23505':'السجل موجود من قبل؛ حدّث القائمة','42501':'غير مصرح بهذه العملية','PT401':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST301':'انتهت الجلسة؛ سجّل الدخول مجددًا','PGRST303':'انتهت الجلسة؛ سجّل الدخول مجددًا','57014':'استغرقت العملية وقتًا أطول من المسموح ولم تُنفذ؛ حاول مجددًا','55P03':'السجل مشغول بعملية أخرى؛ حاول مجددًا','40001':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا','40P01':'تغيّر السجل من جهة أخرى؛ حدّث الشاشة وحاول مجددًا'};\nasync function ffFetch(url,options){"
+    },
+    {
       "id": "f10_grievance_safe_retry",
       "before": "toast(e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. راجع قائمة الشكاوى والتظلمات قبل إرساله مرة أخرى');",
       "after": "toast(e.code==='PT409'?e.message:e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. اضغط الإرسال مرة أخرى للتأكد دون تكراره');"

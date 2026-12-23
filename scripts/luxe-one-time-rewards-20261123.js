@@ -124,7 +124,9 @@ async function managerRefresh(){
    line.append(el('p',(x.items||[]).map(y=>y.qty+' × '+y.name).join('، ')));
    if(x.status==='issued'){
     const cancel=el('button','إلغاء الكود');cancel.type='button';cancel.className='outline';
-    cancel.onclick=async()=>{if(!confirm('هل تلغي هذا الكود غير المستخدم؟'))return;await rpc('ff_reward_void',{p_code:x.code});void managerRefresh()};
+    cancel.onclick=async()=>{if(!confirm('هل تلغي هذا الكود غير المستخدم؟'))return;cancel.disabled=true;
+     try{await rpc('ff_reward_void',{p_code:x.code});toast('تم إلغاء الكود');void managerRefresh()}
+     catch(e){await ffActionFailed('تعذر إلغاء الكود',e,managerRefresh)}finally{cancel.disabled=false}};
     line.append(cancel);
    }
    box.append(line);
