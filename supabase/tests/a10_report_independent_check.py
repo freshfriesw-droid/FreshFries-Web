@@ -9,7 +9,7 @@ It EMPTIES those tables first: never point it at a real database.
 import os,shlex
 import json,random,subprocess,sys,uuid
 from datetime import datetime,timedelta,timezone,date
-from decimal import Decimal as D,ROUND_HALF_UP
+from decimal import Decimal as D,ROUND_HALF_UP,ROUND_FLOOR
 from collections import defaultdict,Counter
 if os.environ.get('FF_QA_ISOLATED')!='yes':sys.exit('Set FF_QA_ISOLATED=yes only for an isolated copy; its tables are emptied.')
 PSQL=shlex.split(os.environ['FF_QA_PSQL']);R=random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 7)
@@ -19,11 +19,20 @@ def psql(sql):
     if r.returncode:sys.exit(r.stderr[:1500])
     return r.stdout
 U=lambda:str(uuid.UUID(int=R.getrandbits(128)))
-def rnd(x,n):return None if x is None else D(x).quantize(D(1).scaleb(-n),ROUND_HALF_UP)
+class Half(tuple):pass # An exact half may round either way: the server divides with 16 decimals, or in binary for the percentile.
+def rnd(x,n):
+    if x is None:return None
+    u=D(1).scaleb(-n);lo=D(x).quantize(u,ROUND_FLOOR)
+    return Half((lo,lo+u)) if abs(D(x)-lo-u/2)<D('1e-9') else D(x).quantize(u,ROUND_HALF_UP)
+def same(e,c):
+    if isinstance(e,Half):return c in e
+    if isinstance(e,dict):return isinstance(c,dict) and e.keys()==c.keys() and all(same(e[k],c[k]) for k in e)
+    if isinstance(e,list):return isinstance(c,list) and len(e)==len(c) and all(map(same,e,c))
+    return e==c
 avg=lambda v:(sum(v,D(0))/len(v)) if v else None
 def bday(t):t=t.astimezone(TZ);return t.date() if t.hour>=8 else t.date()-timedelta(1)
 mins=lambda a,b:D((b-a)//timedelta(microseconds=1))/D(60000000)
-T={k:[] for k in 'ff_branches ff_profiles ff_user_branches ff_drivers ff38_driver_links ff_orders ff38_delivery_tasks ff_order_items ff38_order_additions ff38_order_addition_items ff49_cashier_receipts ff38_dispatch_offers ff42_driver_settlements ff51_driver_ratings ff41_cases ff49_reservations ff76_driver_work_sessions ff51_driver_breaks'.split()};fee=[]
+T={k:[] for k in 'ff_branches ff_profiles ff_user_branches ff_drivers ff38_driver_links ff_orders ff38_delivery_tasks ff_order_items ff49_order_details ff38_order_additions ff38_order_addition_items ff49_cashier_receipts ff38_dispatch_offers ff42_driver_settlements ff51_driver_ratings ff41_cases ff49_reservations ff76_driver_work_sessions ff51_driver_breaks'.split()};fee=[]
 B=[{'id':U(),'code':'qb%d'%i,'name':'فرع %d'%i,'active':True} for i in range(3)];T['ff_branches']=B
 def prof(role,i,bs):
     p={'user_id':U(),'display_name':f'{role} {i}','role':role,'active':True};T['ff_profiles'].append(p)
@@ -42,7 +51,9 @@ for n in range(900):
     ds=[d for d in DR if d['branch_id']==b['id']];d=R.choice(ds) if st in('delivered','sent') or st=='cancelled' and R.random()<.5 else None
     o={'id':U(),'order_number':n+1,'branch_id':b['id'],'phone_snapshot':R.choice(forms)(ph) if R.random()<.93 else None,'area_snapshot':R.choice(areas),'delivery_fee':f,'items_total':tot,'total':tot+f-disc,'status':st,'order_type':'delivery' if R.random()<.95 else 'pickup','created_at':c,'created_by':R.choice(CS),'business_date':bday(c),'rating':R.choice([None,None,1,2,3,4,5]) if st=='delivered' else None,'driver_id':d and d['id'],'sent_at':c+timedelta(seconds=R.randint(5,900)) if st!='new' else None,'delivered_at':None,'cancel_reason':'سبب' if st=='cancelled' else None}
     o['_p']=ph if o['phone_snapshot'] else None;o['_items']=it;o['_t']=None
-    for nme,q,p in it:T['ff_order_items'].append({'order_id':o['id'],'item_name':nme,'quantity':q,'unit_price':p,'line_total':q*p})
+    o['_offers']=[R.choice([None,None,'عرض أ','عرض ب']) for _ in it];o['_name']=R.choice([None,' ','عميل %s '%ph[-2:]]) if ph else None
+    T['ff49_order_details'].append({'order_id':o['id'],'customer_name':o['_name']})
+    for (nme,q,p),of in zip(it,o['_offers']):T['ff_order_items'].append({'order_id':o['id'],'item_name':nme,'quantity':q,'unit_price':p,'line_total':q*p,'a10_offer_name':of})
     if d:
         a=c+timedelta(seconds=R.randint(30,1200));pk=a+timedelta(seconds=R.randint(60,1500));ar=pk+timedelta(seconds=R.randint(60,2400));dl=ar+timedelta(seconds=R.randint(10,600))
         depth=4 if st=='delivered' else R.randint(1,3)
@@ -54,9 +65,9 @@ for n in range(900):
         ad={'id':U(),'order_id':o['id'],'status':R.choice(['invoiced','invoiced','pending']),'created_at':c+timedelta(minutes=5)};ai=[(R.choice(items),R.randint(1,2),R.choice([300,500]))];ad['amount']=sum(q*p for _,q,p in ai);ad['invoiced_at']=ad['created_at']+timedelta(minutes=R.randint(1,20)) if ad['status']=='invoiced' else None
         for nme,q,p in ai:T['ff38_order_addition_items'].append({'addition_id':ad['id'],'item_name':nme,'quantity':q,'unit_price':p})
         T['ff38_order_additions'].append(ad);o['_adds'].append((ad,ai))
-    o['_rc']=None
+    o['_rc']=None;o['_ref']=R.choice(['x','x','x',None,' '])
     if st!='new' and R.random()<.9:
-        o['_rc']=CA[B.index(b)];T['ff49_cashier_receipts'].append({'order_id':o['id'],'received_by':o['_rc'],'invoice_ref':R.choice(['x',None,' '])})
+        o['_rc']=CA[B.index(b)];T['ff49_cashier_receipts'].append({'order_id':o['id'],'received_by':o['_rc'],'invoice_ref':o['_ref']})
     o['_of']=[]
     if d:
         for k in range(R.randint(1,3)):
@@ -130,6 +141,25 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
         for ls in [o['_items']]+[ai for a,ai in o['_adds'] if a['status']=='invoiced']:
             for n,k,p in ls:q[n][0]+=k;q[n][1]+=k*p
     E['items']={k:tuple(v) for k,v in q.items()}
+    w={}
+    for o in dn:
+        for (n,k,p),of in zip(o['_items'],o['_offers']):
+            if of:z=w.setdefault(of,[set(),0,0]);z[0].add(o['id']);z[1]+=k;z[2]+=k*p
+    E['offer_performance']={k:(len(v[0]),v[1],v[2]) for k,v in w.items()}
+    # Lists: the newest (or slowest) rows first, cut at the server's limit.
+    bn=lambda o:next(b['name'] for b in B if b['id']==o['branch_id']);new=lambda v:sorted(v,key=lambda o:o['created_at'],reverse=True)
+    E['free_delivery_orders']=[(o['order_number'],bn(o),val(o)) for o in new([o for o in X if o['delivery_fee']==0])[:100]]
+    E['late_orders']=[(o['order_number'],o['status'],rnd(dm(o),1) if o['status']=='delivered' else None) for o in sorted(late+op,key=lambda o:(o['delivered_at'] or datetime.now(TZ))-o['created_at'],reverse=True)[:100]]
+    E['late_orders'].sort(key=lambda x:x[0])
+    if role!='driver':E['cancellations']=[(o['order_number'],bn(o),o['cancel_reason']) for o in new(cn)[:70]]
+    if role in('manager','supervisor','customer_service'):E['low_ratings']=[(o['order_number'],o['rating']) for o in new([o for o in X if o['rating'] and o['rating']<=2])[:60]]
+    if role in('manager','supervisor'):
+        g=defaultdict(list)
+        for o in has:g[o['_p']].append(o)
+        named=lambda v:next((o['_name'].strip() for o in new(v) if (o['_name'] or '').strip()),'عميل')
+        rep=[(k,v) for k,v in g.items() if any(first[k]!=o['id'] for o in v)];rep.sort(key=lambda x:(-len(x[1]),x[0]))
+        E['customers']=[(named(v),'••••'+k[-4:],len(v)) for k,v in rep[:40]]
+        E['invoice_review']=len([o for o in dn if not o['_rc'] or not (o['_ref'] or '').strip()][:100])
     if role in('manager','supervisor','driver'):
         E['drivers']={k:(len(v),sum(o['status']=='delivered' for o in v),sum(o['delivery_fee'] for o in v if o['status']=='delivered'),sum((val(o) for o in v if o['status']=='delivered'),D(0)),rnd(avg([dm(o) for o in v if o['status']=='delivered']),1),rnd(avg([D(o['rating']) for o in v if o['rating']]),2)) for k,v in grp(drv,[o for o in X if drv(o)]).items()}
         rr=[r for r in T['ff51_driver_ratings'] if f<=bday(r['rated_at'])<=t and r['_o']['branch_id'] in bs and (br is None or r['_o']['branch_id']==br) and (role!='driver' or r['driver_id']==me['id']) and (dv is None or r['driver_id']==dv) and flt(r['_o'])]
@@ -153,6 +183,15 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
                         at[(str(k),dd['id'])]+=D(int(n.total_seconds()))
                     k+=timedelta(1)
         E['attendance']={k:rnd(v/3600,2) for k,v in at.items()}
+    if role in('manager','supervisor','driver'):
+        g=defaultdict(list)
+        for o in X:
+            for x in o['_of']:
+                if (role!='driver' or x['driver_id']==me['id']) and (dv is None or x['driver_id']==dv):g[x['driver_id']].append(x)
+        E['dispatch_by_driver']={k:(len(v),)+tuple(sum(x['status']==z for x in v) for z in('accepted','rejected','expired'))+(rnd(avg([D((x['responded_at']-x['offered_at']).total_seconds()) for x in v]),1),) for k,v in g.items()}
+        E['settlements']={}
+        for s in ss:E['settlements'].setdefault(s['driver_id'],[]).append(s)
+        E['settlements']={k:(len(v),sum(s['cash_due'] for s in v),sum(s['cash_received'] for s in v),sum(s['status']=='closed' for s in v),sum(s['status']=='draft' for s in v)) for k,v in E['settlements'].items()}
     tk=[o['_t'] for o in X if o['_t']]
     E['phase_times']=dict(assignment_minutes=rnd(avg([mins(o['created_at'],o['_t']['assigned_at']) for o in X if o['_t']]),1),pickup_minutes=rnd(avg([mins(x['assigned_at'],x['picked_up_at']) for x in tk if x['picked_up_at']]),1),travel_minutes=rnd(avg([mins(x['picked_up_at'],x['arrived_at']) for x in tk if x['arrived_at']]),1),handover_minutes=rnd(avg([mins(o['_t']['arrived_at'],o['_t']['delivered_at']) for o in dn]),1))
     E['delay_bands']=dict(green=sum(dm(o)<=30 for o in dn),yellow=sum(30<dm(o)<=60 for o in dn),red=len(late)+len(op))
@@ -173,6 +212,7 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
 def norm(x):
     if isinstance(x,bool) or x is None:return x
     if isinstance(x,(int,float,D)):return D(str(x)).normalize()+0
+    if isinstance(x,Half):return Half(norm(i) for i in x)
     if isinstance(x,(list,tuple)):return [norm(i) for i in x]
     if isinstance(x,dict):return {str(k):norm(v) for k,v in x.items()}
     return x
@@ -183,6 +223,11 @@ def actual(r,E):
     A['hourly']={x['hour_of_day']:x['orders'] for x in r['hourly']};A['areas']=g('areas','area_name','orders','delivered','new_customers');A['items']=g('items','item_name','quantity','revenue')
     A['drivers']=g('drivers','driver_id','assigned','delivered','delivery_fees_due','invoice_value','average_minutes','average_rating');A['internal_driver_ratings']=g('internal_driver_ratings','driver_id','ratings','average_stars','low_ratings')
     A['finance_evidence']={k:v for k,v in r['finance_evidence'].items() if k!='basis'};A['attendance']={(x['report_day'],x['driver_id']):x['work_hours'] for x in r['attendance']}
+    lst=lambda k,*f:[tuple(x[i] for i in f) for x in r[k]]
+    A['offer_performance']=g('offer_performance','offer_name','orders','quantity','registered_value');A['free_delivery_orders']=lst('free_delivery_orders','order_number','branch_name','total_amount')
+    A['late_orders']=[(x['order_number'],x['status'],x['delivery_minutes'] if x['status']=='delivered' else None) for x in sorted(r['late_orders'],key=lambda x:x['order_number'])]
+    A['cancellations']=lst('cancellations','order_number','branch_name','reason');A['low_ratings']=lst('low_ratings','order_number','rating');A['customers']=lst('customers','customer_name','phone_masked','orders');A['invoice_review']=len(r['invoice_review'])
+    A['dispatch_by_driver']=g('dispatch_by_driver','driver_id','offered','accepted','rejected','expired','avg_response_seconds');A['settlements']=g('settlements','driver_id','statements','cash_due','cash_received','closed_statements','draft_statements')
     for k in('phase_times','delay_bands','dispatch','additions','reservation_summary'):A[k]=r[k]
     A['complaints']=sorted(x['subject'] for x in r['complaints']);A['service_staff']=g('service_staff','staff_id','orders','cancelled','late','average_process_minutes')
     c=r['comparison'];z=lambda d:(d.get('orders',0),d.get('delivered',0),d.get('net',0));A['comparison']=dict(today=z(c['today']),yesterday=z(c['yesterday']),last_week=z(c['last_week']),avg=(c['previous_week_average']['orders'],c['previous_week_average']['net']))
@@ -196,10 +241,10 @@ for u,role,kw in cases:
         E=expect(u,role,f,t,**kw);A=actual(r,E)
         for k in E:
             n+=1;e,c=norm(E[k]),norm(A[k])
-            if e!=c:
+            if not same(e,c):
                 bad[k]+=1
                 if shown[k]<2:
                     shown[k]+=1
-                    dif={i:(e.get(i),c.get(i)) for i in set(e)|set(c) if e.get(i)!=c.get(i)} if isinstance(e,dict) else (e,c)
+                    dif={i:(e.get(i),c.get(i)) for i in set(e)|set(c) if not same(e.get(i),c.get(i))} if isinstance(e,dict) else (e,c)
                     print('DIFF',k,role,list(kw),f,t,'expected/actual',str(dif)[:400])
 print('sections compared',n,'differences',dict(bad));sys.exit(bool(bad))
