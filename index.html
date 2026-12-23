@@ -1526,7 +1526,7 @@ document.addEventListener('click',async ev=>{let b=ev.target.closest('button[dat
     ff360RequireOperationalAck(result,{addition_id:result.addition_id,status:'pending',amount:minor/100});
     if(draftCurrent()){activeAdditionForm=null;additionDraft='';window.ff75AdditionReview=null;}
     else if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');else window.ff75AdditionReview=null;}
-    toast('تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل');await reload(true);
+    toast(result.recovered?'هذه الإضافة محفوظة من المحاولة السابقة، ولم تُرسل مرة أخرى':'تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل');await reload(true);
    }catch(e){if(current()){if(window.ff75AdditionReview===review){const active=$('additionItemsInput');if(active)window.ff75InvalidateAddition(active,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');else window.ff75AdditionReview=null;}toast('تعذر تأكيد حفظ الإضافة: '+e.message);}}
    finally{release();}
    return;
@@ -3602,7 +3602,7 @@ $('ff52LateSave').onclick=async()=>{
   ff360RequireOperationalAck(result,{addition_id:result.addition_id,state:'awaiting_driver',amount:minor/100});
   if(draftCurrent()){window.ff75LateAdditionReview=null;$('ff52LateClose').click();}
   else if(window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تم تأكيد الإضافة السابقة؛ أعد المعاينة لأي إضافة جديدة.');
-  toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);
+  toast(result.recovered?'هذه الإضافة محفوظة من المحاولة السابقة، ولم تُرسل مرة أخرى':'تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة');await reload(true);
  }catch(e){if(current()){if(review&&window.ff75LateAdditionReview===review)window.ff75InvalidateAddition(ta,'تحقق من حالة الطلب وأعد المعاينة قبل إعادة الإرسال.');toast('تعذر تأكيد إرسال الإضافة: '+e.message);}}finally{release();if(current()&&draftCurrent())b.disabled=false}
 };
 function ff52RouteSelections(){
@@ -7982,6 +7982,35 @@ render();
  document.getElementById('logoutBtn').addEventListener('click',()=>{dialog.close();content.replaceChildren()});
 })();
 
+// Additions: one request identity per actor and order in this tab, kept until the server confirms.
+// After an unclear reply the next attempt asks the server first, so a saved addition is never sent twice.
+const ff52AdditionBusy=new Set();
+async function ff52AdditionSubmit(name,args,send){
+ const actor=user?.id,epoch=ff28Epoch,slot='ff52-addition-'+actor+'-'+args.p_order;
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع الطلب مجددًا')};
+ live();
+ if(ff52AdditionBusy.has(slot))throw Error('انتظر نتيجة الإضافة الجارية لهذا الطلب');
+ ff52AdditionBusy.add(slot);
+ try{
+  const prior=sessionStorage.getItem(slot);
+  if(prior!==null&&!uuid.test(prior))throw Error('تعذر التحقق من معرف المحاولة السابقة؛ راجع إضافات الطلب');
+  const request=prior||crypto.randomUUID(),body={request_id:request,items:args.p_items};
+  const clear=()=>{if(sessionStorage.getItem(slot)===request)sessionStorage.removeItem(slot)};
+  const call=async p_items=>{const x=await send(name,{...args,p_items});live();return x};
+  if(prior){
+   const check=await call({...body,action:'status'}),one=check&&Object.keys(check).length===1;
+   if(check?.state==='confirmed'&&uuid.test(check.result?.addition_id)){clear();return Object.defineProperty(check.result,'recovered',{value:true});}
+   if(one&&check.state==='conflict'){clear();throw Error('حُفظت إضافة سابقة لهذا الطلب بمحتوى مختلف؛ راجع إضافات الطلب قبل إرسال إضافة جديدة');}
+   if(!one||check.state!=='not_found')throw Error('تعذر التحقق من نتيجة المحاولة السابقة؛ لم تتم إعادة الإرسال');
+   // Not saved: reuse the same identity, even for an edited draft, so a delayed first request cannot also commit.
+  }
+  sessionStorage.setItem(slot,request);
+  const result=await call(body);
+  if(!uuid.test(result?.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');
+  clear();return result;
+ }finally{ff52AdditionBusy.delete(slot)}
+}
 const ff27Pending=new Map();
 function ff27SubmitResultValid(kind,result){
  if(!result||typeof result!=='object'||Array.isArray(result))return false;
@@ -9463,7 +9492,7 @@ function tagRows(items,checked,burger=false){
  for(const row of checked){const i=tagged.findIndex((x,n)=>!used.has(n)&&key(x)===key(row));if(i<0||!row.ff360_option_id||!row.ff360_sku)fail('لم تتطابق أسطر المنيو مع المسودة');used.add(i);for(const k of ['ff360_option_id','ff360_sku','ff360_ref','ff360_addon_id'])if(row[k]!=null)tagged[i][k]=row[k];}
  return tagged;
 }
-// Guard the existing RPCs, without changing their payload format, roles or idempotency keys.
+// Guard the existing RPCs without changing roles. Additions also get a request identity (ff52AdditionSubmit).
 // This is a UI integrity check, not a replacement for database authorization.
 function installRpcGuard(){
  if(typeof rpc!=='function'||rpc.ff360Guard)return;const original=rpc;
@@ -9478,7 +9507,8 @@ function installRpcGuard(){
   else if(name==='ff52_late_addition_create'){id='ff52LateItems';items=args.p_items;}
   else if(name==='ff_burger_send'){id='burger';items=args.p_items;}
   const d=id&&currentDraft(id);if(d){const checked=await recheck(d,id);if(id==='burger'){const sorted=x=>x?.map(v=>({id:v.id,qty:v.qty,item_notes:v.item_notes||''})).sort((a,b)=>a.id.localeCompare(b.id));if(!same(sorted(items),sorted(d.selected)))fail('تغير أمر البرجر بعد الاختيار');}else if(!Array.isArray(items)||!same(normalizedItems(items),d.items))fail('تغيرت الأصناف بعد الاعتماد؛ أعد المعاينة');const tagged=tagRows(items,checked,id==='burger');args=name==='ff27_submit'?{...args,p_input:{...args.p_input,p_items:tagged}}:{...args,p_items:tagged};}
-  const result=await original(name,args);if(d&&imported.get(id)===d)imported.delete(id);return result;
+  const addition=(name==='ff52_regular_addition_create'||name==='ff52_late_addition_create')&&Array.isArray(args.p_items);
+  const result=addition?await ff52AdditionSubmit(name,args,original):await original(name,args);if(d&&imported.get(id)===d)imported.delete(id);return result;
  };wrapped.ff360Guard=true;rpc=wrapped;
 }
 // Keep typed/manual orders available by explicit draft choice, as in the existing approved workflow.

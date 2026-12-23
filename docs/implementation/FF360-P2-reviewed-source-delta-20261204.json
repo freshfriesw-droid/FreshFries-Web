@@ -5,6 +5,31 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f6_addition_replay_submit",
+      "before": "const ff27Pending=new Map();\n",
+      "after": "// Additions: one request identity per actor and order in this tab, kept until the server confirms.\n// After an unclear reply the next attempt asks the server first, so a saved addition is never sent twice.\nconst ff52AdditionBusy=new Set();\nasync function ff52AdditionSubmit(name,args,send){\n const actor=user?.id,epoch=ff28Epoch,slot='ff52-addition-'+actor+'-'+args.p_order;\n const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع الطلب مجددًا')};\n live();\n if(ff52AdditionBusy.has(slot))throw Error('انتظر نتيجة الإضافة الجارية لهذا الطلب');\n ff52AdditionBusy.add(slot);\n try{\n  const prior=sessionStorage.getItem(slot);\n  if(prior!==null&&!uuid.test(prior))throw Error('تعذر التحقق من معرف المحاولة السابقة؛ راجع إضافات الطلب');\n  const request=prior||crypto.randomUUID(),body={request_id:request,items:args.p_items};\n  const clear=()=>{if(sessionStorage.getItem(slot)===request)sessionStorage.removeItem(slot)};\n  const call=async p_items=>{const x=await send(name,{...args,p_items});live();return x};\n  if(prior){\n   const check=await call({...body,action:'status'}),one=check&&Object.keys(check).length===1;\n   if(check?.state==='confirmed'&&uuid.test(check.result?.addition_id)){clear();return Object.defineProperty(check.result,'recovered',{value:true});}\n   if(one&&check.state==='conflict'){clear();throw Error('حُفظت إضافة سابقة لهذا الطلب بمحتوى مختلف؛ راجع إضافات الطلب قبل إرسال إضافة جديدة');}\n   if(!one||check.state!=='not_found')throw Error('تعذر التحقق من نتيجة المحاولة السابقة؛ لم تتم إعادة الإرسال');\n   // Not saved: reuse the same identity, even for an edited draft, so a delayed first request cannot also commit.\n  }\n  sessionStorage.setItem(slot,request);\n  const result=await call(body);\n  if(!uuid.test(result?.addition_id))throw Error('لم يؤكد الخادم معرف الإضافة؛ تحقق من الطلب قبل إعادة الإرسال');\n  clear();return result;\n }finally{ff52AdditionBusy.delete(slot)}\n}\nconst ff27Pending=new Map();\n"
+    },
+    {
+      "id": "f6_addition_replay_guard_note",
+      "before": "// Guard the existing RPCs, without changing their payload format, roles or idempotency keys.",
+      "after": "// Guard the existing RPCs without changing roles. Additions also get a request identity (ff52AdditionSubmit)."
+    },
+    {
+      "id": "f6_addition_replay_guard_call",
+      "before": "const result=await original(name,args);if(d&&imported",
+      "after": "const addition=(name==='ff52_regular_addition_create'||name==='ff52_late_addition_create')&&Array.isArray(args.p_items);\n  const result=addition?await ff52AdditionSubmit(name,args,original):await original(name,args);if(d&&imported"
+    },
+    {
+      "id": "f6_addition_replay_regular_notice",
+      "before": "toast('تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل')",
+      "after": "toast(result.recovered?'هذه الإضافة محفوظة من المحاولة السابقة، ولم تُرسل مرة أخرى':'تم حفظ الإضافة وملاحظات الأصناف وإرسالها للكاشير والموصل')"
+    },
+    {
+      "id": "f6_addition_replay_late_notice",
+      "before": "toast('تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة')",
+      "after": "toast(result.recovered?'هذه الإضافة محفوظة من المحاولة السابقة، ولم تُرسل مرة أخرى':'تم إرسال الإضافة وملاحظاتها إلى الموصل؛ لن تُحسب في الإجمالي حتى تصدر الفاتورة')"
+    },
+    {
       "id": "f6_change_request_items_only",
       "before": "  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}\n  const x=await rpc('ff50_change_request',",
       "after": "  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}\n  // This request carries items only. Refuse anything else instead of dropping it after a successful preview.\n  if(parsed.notes||Object.keys(parsed.meta||{}).length)throw Error('اكتب الأصناف فقط؛ اكتب الملاحظة العامة في سبب التعديل');\n  const x=await rpc('ff50_change_request',"
