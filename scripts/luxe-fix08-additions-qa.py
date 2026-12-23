@@ -19,6 +19,7 @@ driver=section('function drawDriver()', 'function drawRoster()')
 review=re.search(r'<script id="ff75-unified-parser-ux">(.*?)</script>',html,re.S).group(1)
 clicks=section("document.addEventListener('click',async ev=>{let b=ev.target.closest('button[data-auto]", 'initialize().catch')
 operational_ack=section('// D129: positive server acknowledgement', 'function ff49ReserveStages')
+action_failure=section('// Arabic database messages stay as they are.', 'function branchName(id)')
 late_save=section("$('ff52LateSave').onclick=async()=>{", 'function ff52RouteSelections()')
 menu=(root/'scripts/luxe-unified-order-inputs-20261123.js').read_text(encoding='utf-8')
 photo=(root/'scripts/luxe-shared-photo-menu-20261123.js').read_text(encoding='utf-8')
@@ -42,7 +43,7 @@ with sync_playwright() as pw:
         ctx.route('**/*',lambda route:route.abort())
         page=ctx.new_page()
         page.set_content('<div id="staffOrders"></div><div id="cashierOrders"></div><div id="offersCount"></div><div id="myPresence"></div><div id="driverOffers"></div><div id="driverTasks"></div><section id="ff52LatePanel"><textarea id="ff52LateItems"></textarea><div id="ff75LateReview"></div><button id="ff75LatePreview">معاينة</button><button id="ff52LateSave" hidden disabled>حفظ</button><button id="ff52LateClose">إغلاق</button></section>')
-        for code in (fixture,parser,item_lines,cards,staff,cashier,driver,review,clicks,operational_ack,late_save,photo):
+        for code in (fixture,action_failure,parser,item_lines,cards,staff,cashier,driver,review,clicks,operational_ack,late_save,photo):
             page.add_script_tag(content=code)
         # Issue #61 / FIX-08: exercise the actual item renderer, not an empty stub.
         # Distinguish current note, legacy fallback, no note, and order-level note.
