@@ -63,12 +63,15 @@ function clearPreview(area){
  drafts.delete(area);previewSeq.set(area,Symbol('preview revision'));
  const block=reviews.get(area);if(block){block.hidden=true;block.replaceChildren()}
 }
+// The parser accepts list bullets and invisible marks copied from chat apps before the quantity.
+// The cart must find and edit the same lines, otherwise a submitted item would be missing from it.
+const quantityStart=/^([\s\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff•·▪●*–—-]*)[0-9٠-٩۰-۹]+(?:\.[0-9٠-٩۰-۹]+)?/u;
 // Resolve quantity lines with the same parser used by submission.
 // Preserve original notes, aliases, whitespace and explicit prices.
 function itemRows(area){
  const rows=[];
  for(const [index,raw] of area.value.split(/\r?\n/).entries()){
-  if(!/^\s*[0-9٠-٩۰-۹]+(?:\.[0-9٠-٩۰-۹]+)?\s+/u.test(raw))continue;
+  if(!quantityStart.test(raw))continue;
   const parsed=ff49ParseItemsAndNotes(raw,{allowPartial:true});
   if(parsed.errors.length||parsed.items.length!==1)continue;
   const item=parsed.items[0];
@@ -103,12 +106,12 @@ function appendText(area,item,delta,lineIndex=null){
   if(last&&matches.some(row=>row.notes!==last.notes||row.price!==last.price))throw Error('للصنف أكثر من خيار. عدّل الكمية من السطر المطلوب في السلة.');
  }
  if(delta>0){
-  if(last)lines[last.index]=lines[last.index].replace(/^(\s*)[0-9٠-٩۰-۹]+(?:\.[0-9٠-٩۰-۹]+)?/u,(_,space)=>space+String(last.qty+1));
+  if(last)lines[last.index]=lines[last.index].replace(quantityStart,(_,space)=>space+String(last.qty+1));
   else if(lines.length===1&&!lines[0])lines[0]='1 '+name;
   else lines.push('1 '+name);
  }else if(last){
   if(last.qty===1)lines.splice(last.index,1);
-  else lines[last.index]=lines[last.index].replace(/^(\s*)[0-9٠-٩۰-۹]+(?:\.[0-9٠-٩۰-۹]+)?/u,(_,space)=>space+String(last.qty-1));
+  else lines[last.index]=lines[last.index].replace(quantityStart,(_,space)=>space+String(last.qty-1));
  }else return;
  const after=lines.join('\n');
  if(after===before)return;

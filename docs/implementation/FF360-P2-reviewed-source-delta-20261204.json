@@ -5,6 +5,11 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f6_change_request_items_only",
+      "before": "  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}\n  const x=await rpc('ff50_change_request',",
+      "after": "  if(!window.ffLuxeOrderText?.reviewMatches(area,parsed)){window.ffLuxeOrderText?.clearPreview(area);throw Error('تغيرت معاينة الأصناف؛ أعد التحليل قبل الحفظ')}\n  // This request carries items only. Refuse anything else instead of dropping it after a successful preview.\n  if(parsed.notes||Object.keys(parsed.meta||{}).length)throw Error('اكتب الأصناف فقط؛ اكتب الملاحظة العامة في سبب التعديل');\n  const x=await rpc('ff50_change_request',"
+    },
+    {
       "id": "f6_parser_named_helper",
       "before": " const fail=(raw,line,reason)=>{const e={line,text:raw,reason};errors.push(e);",
       "after": " const named=t=>uniqueAlias.some(a=>a.text&&(t===a.text||t.startsWith(a.text+' ')));\n const fail=(raw,line,reason)=>{const e={line,text:raw,reason};errors.push(e);"

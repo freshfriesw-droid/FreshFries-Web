@@ -525,6 +525,16 @@ a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1);
 assert.equal(a02Area.value,'1 تشكن بدون شطة | 900\n1 تشكن فرايز');
 a02Area.value+='\nملاحظة: جديدة';assert.equal(a02Picker.canUndo(a02Area),false);
 assert.throws(()=>a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1,99));
+// #409: the cart sees and edits exactly the lines the parser submits.
+for(const lead of ['• ','- ','* ','\u200f','\u202a•','  \u200b']){
+ a02Area.value=lead+'2 تشكن بدون شطة | 1000\nملاحظة: لا تتصل';
+ assert.equal(JSON.stringify(a02Picker.itemRows(a02Area)),JSON.stringify([{index:0,name:menuNames[0],qty:2,price:1000,notes:'بدون شطة'}]),lead);
+ a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1,0);
+ assert.equal(a02Area.value,lead+'3 تشكن بدون شطة | 1000\nملاحظة: لا تتصل');
+ a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},-1,0);
+ assert.equal(a02Area.value,lead+'2 تشكن بدون شطة | 1000\nملاحظة: لا تتصل');
+}
+a02Area.value='-2 تشكن';assert.equal(a02Picker.itemRows(a02Area).length,0);
 a02Area.value='1 صنف مجهول';assert.throws(()=>a02Picker.appendText(a02Area,{name:menuNames[0],price:1000},1));
 // Catalog-object tiles preserve variants; the legacy name-only A02 contract above remains intact.
 a02Area.value='98 تشكن بدون شطة | 900\n1 تشكن فرايز | 1000';
