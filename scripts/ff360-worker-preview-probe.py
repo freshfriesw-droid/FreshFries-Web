@@ -55,6 +55,21 @@ def select_preview(comments, sha):
     return next(iter(candidates), None)
 
 
+def branch_preview(comments, branch):
+    """Fixed branch alias, used only while the Cloudflare bot has not commented on this PR at all.
+
+    The bot stopped commenting on 2026-12-23 although its builds succeeded. This only finds the address:
+    verify() still requires every allowlisted asset to equal the checked-out head byte for byte, so a
+    stale, failed or foreign deployment is refused. Any bot comment, whatever it says, disables it.
+    """
+    if any(c.get('user', {}).get('login') == BOT for c in comments):
+        return None
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,99}', branch) or branch == 'main':
+        return None
+    label = re.sub(r'[^a-z0-9]+', '-', branch.lower()).strip('-') + '-freshfries-web'
+    return origin('https://' + label + '.reydan1133.workers.dev') if len(label) <= 63 else None
+
+
 class SameOrigin(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         a, b = urlsplit(req.full_url), urlsplit(newurl)
@@ -175,6 +190,7 @@ def main(pr, sha):
     # This token is supplied only by the existing same-repository preview job.
     # Remove it from the process environment before git subprocesses or HTTP checks.
     token = os.environ.pop('FF360_GITHUB_READ_TOKEN', '')
+    branch = os.environ.get('FF360_PREVIEW_BRANCH', '')
     paths = checkout_paths(sha)
     use_auth = False
     for attempt in range(10):
@@ -186,6 +202,10 @@ def main(pr, sha):
             comments = json.loads(body)
             need(isinstance(comments, list), 'unexpected comments response')
             base = select_preview(comments, sha)
+            if not base and attempt >= 4:
+                base = branch_preview(comments, branch)
+                if base:
+                    print('No Cloudflare bot comment; checking the fixed branch preview byte for byte', flush=True)
             if base:
                 verify(base, paths, lambda p: (ROOT / p).read_bytes(), read)
                 return
@@ -232,6 +252,29 @@ class Tests(unittest.TestCase):
         self.assertIsNone(select_preview([self.comment(status='Building')], self.sha))
         c = self.comment(); c['user']['login'] = 'ordinary-user'
         self.assertIsNone(select_preview([c], self.sha))
+
+    def test_branch_preview_only_without_bot(self):
+        expected = 'https://claude-some-fix-freshfries-web.reydan1133.workers.dev'
+        human = dict(user=dict(login='ordinary-user'), body='x')
+        self.assertEqual(branch_preview([], 'claude/Some_fix'), expected)
+        self.assertEqual(branch_preview([human], 'claude/some-fix'), expected)
+        for c in (self.comment(), self.comment(status='Failed'), self.comment(commit_hash='b' * 40), dict(user=dict(login=BOT), body='')):
+            self.assertIsNone(branch_preview([c], 'claude/some-fix'))
+        for bad in ('', 'main', '/x', 'a b', 'x@evil.example', 'x?y', 'x#y', 'x:1', 'a' * 60, 'x\n', 'é'):
+            self.assertIsNone(branch_preview([], bad), bad)
+
+    def test_branch_preview_is_late_and_strict(self):
+        calls = []
+        def fake(base, *a, **k):
+            calls.append(base)
+            raise ValueError('preview asset mismatch: index.html HTTP 200')
+        with patch.dict(os.environ, {'FF360_PREVIEW_BRANCH': 'claude/some-fix'}), \
+             patch(__name__ + '.checkout_paths', return_value=['index.html']), \
+             patch(__name__ + '.read_comments', return_value=(200, b'[]', False)), \
+             patch(__name__ + '.verify', side_effect=fake), patch(__name__ + '.time.sleep'):
+            with self.assertRaises(SystemExit):
+                main('123', self.sha)
+        self.assertEqual(calls, ['https://claude-some-fix-freshfries-web.reydan1133.workers.dev'] * 6)
 
     def test_origin(self):
         for bad in (self.base.replace('https:', 'http:'), self.base + '.evil.example', self.base + '/other', self.base + '?x=1', self.base.replace('https://', 'https://user@'), 'https://freshfries-web.reydan1133.workers.dev'):
