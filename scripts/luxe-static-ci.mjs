@@ -397,6 +397,38 @@ for(const [text,name,note] of [['1 جبن شيدر وذرة','جبن شيدر و
  const v=strictParser(text);assert.equal(v.items[0].name,name,text);assert.equal(v.items[0].item_notes,note,text);
 }
 console.log('PASS A02: explicit decimal prices, attached conjunction ambiguity, intact full names and notes');
+// #61/#409: an ordered item, phone, area or fee must never disappear into a note without an error.
+const lossParser=vm.runInNewContext(parserSource+'\nff49ParseItemsAndNotes',{ff49Catalog:[
+ ['تشكن فرايز',1750],['فرايز',1000],['علبة كاتشب',100],['علبة شطة',100],['سماش برجر دبل أسمر',1500]
+].map(([name,price],id)=>({id:id+1,name,price,parser_aliases:null}))});
+const lossRun=text=>lossParser(text,{allowPartial:true});
+for(const text of ['1 تشكن + فرايز','1 تشكن +فرايز','1 تشكن / فرايز','1 تشكن - فرايز','1 تشكن ، فرايز','1 تشكن & فرايز',
+ '1 تشكن واحد فرايز','1 تشكن واثنين فرايز','1 تشكن حار + برجر اسمر دبل','1 تشكن 1500','1 تشكن = 1500','1 تشكن ١٥٠٠ ريال',
+ 'واحد تشكن','ثلاثة تشكن','وواحد فرايز','حبتين فرايز','-1 تشكن','و 2 فرايز','و2 فرايز','+ 2 فرايز','*1 تشكن*','*2* تشكن']){
+ const v=lossRun('1 فرايز\n'+text);
+ assert.equal(v.items.length,1,text);assert.equal(v.notes,'',text);
+ assert.ok(v.errors.length===1&&v.errors[0].line===2,text);
+}
+for(const [text,qty,note] of [['- 2 تشكن',2,''],['• 2 تشكن حار',2,'حار'],['•2 تشكن',2,''],['\u200f2 تشكن',2,''],
+ ['\u202a2 تشكن\u202c بدون شطة',2,'بدون شطة'],['\u200b2 تشكن\u200f',2,''],['2 تشكن بدون كاتشب / شطة',2,'بدون كاتشب / شطة'],
+ ['2 تشكن حار / بدون بصل',2,'حار / بدون بصل'],['2 تشكن من غير كاتشب ، شطة',2,'من غير كاتشب ، شطة'],['2 تشكن + صوص خفيف',2,'+ صوص خفيف']]){
+ const v=lossRun(text);
+ assert.equal(v.errors.length,0,text);assert.equal(v.items.length,1,text);assert.equal(v.items[0].name,'تشكن فرايز',text);
+ assert.equal(v.items[0].qty,qty,text);assert.equal(v.items[0].price,1750,text);assert.equal(v.items[0].item_notes,note,text);
+}
+const copied=lossRun('\u200f1 تشكن\n\u202a+967 777 123 456\u202c\n\u200fشارع القاهرة\n\u200f٥٠٠\n- اتصل قبل الوصول');
+assert.deepEqual({...copied.meta},{phone:'+967777123456',area:'شارع القاهرة',fee:500});
+assert.equal(copied.errors.length,0);assert.equal(copied.notes,'اتصل قبل الوصول');
+for(const label of ['رقم الجوال: 777123456','الجوال 777123456','التليفون：٧٧٧١٢٣٤٥٦','رقم الموبايل 777123456'])
+ assert.equal(lossRun('1 تشكن\n'+label).meta.phone,'777123456',label);
+for(const label of ['توصيل 500','توصيل: ٥٠٠','اجرة توصيل 500'])assert.equal(lossRun('1 تشكن\n'+label).meta.fee,500,label);
+assert.equal(lossRun('1 تشكن\nتوصيل سريع لو سمحت').notes,'توصيل سريع لو سمحت');
+for(const line of ['فرايز','500']){
+ const v=lossRun('1 تشكن\n777123456\n'+line);
+ assert.equal(v.meta.area,undefined,line);assert.ok(v.errors.length===1&&v.errors[0].line===3,line);
+}
+for(const note of ['بدون شطة','بدون كاتشب','ثلاثة أشخاص','و شكرا','اتصل 2 مرات'])assert.equal(lossRun('1 تشكن\n'+note).notes,note);
+console.log('PASS #61: joined, bulleted, worded and copied order lines are priced or refused, never silently noted');
 
 
 
