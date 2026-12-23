@@ -43,6 +43,58 @@ async function submitChecks(){
  {const h=submitHarness(),d=defer();h.c.rpc=()=>d.promise;const old=h.c.ff27Submit('delivery',{name:'old'});await tick();switchAccount(h,'A');const stored=JSON.stringify({digest:'new',request:'new-request'});h.store.set('ff27-request-A-delivery',stored);d.resolve({order_number:999});await assert.rejects(old,/تغيرت جلسة/);assert.equal(h.store.get('ff27-request-A-delivery'),stored);n++;}
  assert.equal(n,6);console.log('PASS STEP12 order submit generation: '+n+' cases; stale drafts blocked, retry idempotency retained');
 }
+const additionSource=extract('const ff52AdditionBusy=new Set();','const ff27Pending=new Map();');
+const ackSource=extract('function ff360RequireOperationalAck(','function ff360OperationalLease(');
+// A server with the live contract: one receipt per actor and request, compared by content.
+function additionHarness(){
+ const h=harness(),store=new Map(),sent=[],saved=new Map();let serial=0,receipts=0;
+ h.c.crypto={randomUUID:()=>'00000000-0000-4000-8000-'+String(++serial).padStart(12,'0')};
+ h.c.sessionStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const server=async(name,args)=>{
+  const {request_id,items,action,...rest}=args.p_items;assert.deepEqual(Object.keys(rest),[]);assert.equal(typeof request_id,'string');assert(Array.isArray(items));
+  sent.push({name,args:structuredClone(args)});const kind=name.includes('late')?'late':'regular',hash=JSON.stringify([kind,args.p_order,items]),prior=saved.get(request_id);
+  if(prior&&prior.hash!==hash){if(action==='status')return {state:'conflict'};throw Error('conflict')}
+  if(prior)return structuredClone(action==='status'?{state:'confirmed',result:prior.result}:prior.result);
+  if(action==='status')return {state:'not_found'};
+  const amount=items.reduce((n,x)=>n+x.quantity*x.unit_price,0),result={addition_id:'10000000-0000-4000-8000-'+String(++receipts).padStart(12,'0'),amount,...(kind==='late'?{state:'awaiting_driver'}:{status:'pending'})};
+  saved.set(request_id,{hash,result});return structuredClone(result);
+ };
+ vm.runInContext(additionSource+ackSource,h.c);
+ const submit=(send=server,{name='ff52_regular_addition_create',order='o1',qty=1}={})=>h.c.ff52AdditionSubmit(name,{p_order:order,p_items:[{item_name:'x',quantity:qty,unit_price:500}]},send);
+ return {...h,store,sent,saved,server,submit};
+}
+async function additionChecks(){
+ let n=0;const lost=h=>async(...a)=>{await h.server(...a);throw Error('connection lost')},never=async()=>{throw Error('connection lost')};
+ // First save: one call, the exact envelope, nothing kept afterwards.
+ {const h=additionHarness(),r=await h.submit();assert.equal(h.sent.length,1);assert.deepEqual(Object.keys(h.sent[0].args.p_items).sort(),['items','request_id']);assert.equal(h.store.size,0);assert.equal(r.recovered,undefined);n++;}
+ // Saved but the reply was lost: the retry returns the first receipt and creates nothing.
+ for(const name of ['ff52_regular_addition_create','ff52_late_addition_create']){const h=additionHarness();await assert.rejects(h.submit(lost(h),{name}),/connection lost/);assert.equal(h.store.size,1);const r=await h.submit(h.server,{name});assert.equal(h.saved.size,1);assert.equal(r.recovered,true);assert.equal(h.store.size,0);
+  // The page checks the exact receipt keys, so the recovery mark must not be one of them.
+  h.c.ff360RequireOperationalAck(r,{addition_id:r.addition_id,amount:500,...(name.includes('late')?{state:'awaiting_driver'}:{status:'pending'})});n++;}
+ // Never reached the server: the retry reuses the identity, even with an edited draft.
+ {const h=additionHarness();await assert.rejects(h.submit(never),/connection lost/);const id=[...h.store.values()][0];await h.submit(h.server,{qty:2});assert.deepEqual(h.sent.map(x=>[x.args.p_items.request_id,x.args.p_items.action]),[[id,'status'],[id,undefined]]);assert.equal(h.saved.size,1);
+  // The delayed first request arrives late: the server refuses it, so only one addition exists.
+  await assert.rejects(h.server('ff52_regular_addition_create',{p_order:'o1',p_items:{request_id:id,items:[{item_name:'x',quantity:1,unit_price:500}]}}),/conflict/);n++;}
+ // Saved with other content: say so, send nothing, and let the next explicit attempt start fresh.
+ {const h=additionHarness();await assert.rejects(h.submit(lost(h)),/connection lost/);await assert.rejects(h.submit(h.server,{qty:2}),/بمحتوى مختلف/);assert.equal(h.saved.size,1);assert.equal(h.store.size,0);await h.submit(h.server,{qty:2});assert.equal(h.saved.size,2);n++;}
+ // The same applies when the order moved from a regular to a late addition in between.
+ {const h=additionHarness();await assert.rejects(h.submit(lost(h)),/connection lost/);await assert.rejects(h.submit(h.server,{name:'ff52_late_addition_create'}),/بمحتوى مختلف/);assert.equal(h.saved.size,1);n++;}
+ // Unknown or incomplete answers never lead to a send.
+ for(const bad of [null,{},[],{state:'confirmed'},{state:'confirmed',result:{}},{state:'not_found',x:1},{state:'other'}]){const h=additionHarness();await assert.rejects(h.submit(never));const before=h.store.size;let calls=0;await assert.rejects(h.submit(async()=>{calls++;return bad}),/لم تتم إعادة الإرسال/);assert.equal(calls,1);assert.equal(h.store.size,before);n++;}
+ {const h=additionHarness();await assert.rejects(h.submit(async()=>({status:'pending'})),/لم يؤكد الخادم/);assert.equal(h.store.size,1);n++;}
+ // One attempt per order at a time; another order is not blocked; a damaged identity stops the send.
+ {const h=additionHarness(),d=defer(),p=h.submit(()=>d.promise);await assert.rejects(h.submit(),/انتظر/);await h.submit(h.server,{order:'o2'});d.reject(Error('connection lost'));await assert.rejects(p);await h.submit();n++;}
+ {const h=additionHarness();h.store.set('ff52-addition-A-o1','{broken');await assert.rejects(h.submit(),/معرف المحاولة/);assert.equal(h.sent.length,0);n++;}
+ // Account change during the call: no success, and the first account keeps its identity for recovery.
+ {const h=additionHarness(),d=defer(),p=h.submit(()=>d.promise);await tick();switchAccount(h);d.resolve({addition_id:'10000000-0000-4000-8000-000000000001',amount:500,status:'pending'});await assert.rejects(p,/تغيرت جلسة/);assert.equal(h.store.size,1);assert([...h.store.keys()][0].includes('-A-'));n++;}
+ {const h=additionHarness();h.c.user=null;await assert.rejects(h.submit(),/تغيرت جلسة/);assert.equal(h.sent.length,0);n++;}
+ // The installed page guard routes both addition calls through it, and nothing else.
+ {const h=additionHarness(),guard=extract('function installRpcGuard(){','// Keep typed/manual orders available');const seen=[];h.c.currentDraft=()=>null;h.c.imported=new Map();h.c.rpc=async(name,args)=>{if(name.includes('addition_create'))return h.server(name,args);seen.push(args);return 'plain'};
+  vm.runInContext(guard+';installRpcGuard();',h.c);const items=[{item_name:'x',quantity:1,unit_price:500}];
+  await h.c.rpc('ff52_regular_addition_create',{p_order:'o1',p_items:items});await h.c.rpc('ff52_late_addition_create',{p_order:'o2',p_items:items});assert.equal(h.saved.size,2);
+  assert.equal(await h.c.rpc('ff50_change_request',{p_items:items}),'plain');assert(Array.isArray(seen[0].p_items));n++;}
+ assert.equal(n,19);console.log('PASS additions: '+n+' cases; lost replies recovered once, edited drafts, conflicts, bad answers, account change');
+}
 async function main(){
  let count=0;
  // Successful normal refresh, followed by a stale permissions response.
@@ -105,4 +157,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).catch(e=>{console.error(e);process.exitCode=1});
