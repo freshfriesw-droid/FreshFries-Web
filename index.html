@@ -1740,7 +1740,7 @@ function ff40ShowReport(r){
  $('ff40KPIs').innerHTML=cards.map(([name,value])=>`<div class="stat"><span class="muted">${esc(String(name))}</span><strong class="ff40-kpi" style="font-size:19px">${esc(String(value??'—'))}</strong></div>`).join('');
  $('ff40BranchTable').innerHTML=ff40Table([['الفرع',x=>x.branch_name],['الطلبات',x=>x.orders],['المسلّمة',x=>x.delivered],['الملغاة',x=>x.cancelled],['قيمة المسلّمة',x=>ff40Money(x.delivered_order_value)]],r.branches);
  $('ff40DayTable').innerHTML=ff40Table([['التاريخ',x=>x.day],['الطلبات',x=>x.orders],['المسلّمة',x=>x.delivered],['قيمة المسلّمة',x=>ff40Money(x.delivered_order_value)]],r.days);
- $('ff40DriverTable').innerHTML=ff40Table([['الموصل',x=>x.driver_name],['الفرع',x=>branchName(x.branch_id)],['المسندة',x=>x.assigned],['المسلّمة',x=>x.delivered],['متوسط مدة التسليم',x=>ff40Minutes(x.avg_delivery_minutes)]],r.drivers);
+ $('ff40DriverTable').innerHTML=ff40Table([['الموصل',x=>x.driver_name],['الفرع',x=>branchName(x.branch_id)],['المسندة',x=>x.assigned],['المسلّمة',x=>x.delivered],['متوسط من إنشاء الطلب للتسليم',x=>ff40Minutes(x.avg_delivery_minutes)]],r.drivers);
  $('ff40ExportCSV').disabled=false;
 }
 async function ff40LoadReport(){
@@ -1769,7 +1769,7 @@ async function ff40Export(){
  try{
  const r=await ff40FreshExport(binding,report);
  if(!ff40ExportCurrent(binding,report))return;
- const rows=[['النوع','التاريخ','الاسم','الطلبات/المسندة','المسلّمة','الملغاة','قيمة الطلبات المسلّمة (ريال)','متوسط مدة التسليم (دقيقة)']];
+ const rows=[['النوع','التاريخ','الاسم','الطلبات/المسندة','المسلّمة','الملغاة','قيمة الطلبات المسلّمة (ريال)','متوسط من إنشاء الطلب للتسليم (دقيقة)']];
  for(const x of r.branches||[])rows.push(['فرع','',x.branch_name,x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);
  for(const x of r.days||[])rows.push(['يوم',x.day,'',x.orders,x.delivered,x.cancelled,x.delivered_order_value,'']);
  for(const x of r.drivers||[])rows.push(['موصل','',x.driver_name,x.assigned,x.delivered,'','',x.avg_delivery_minutes??'']);

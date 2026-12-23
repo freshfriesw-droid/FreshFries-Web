@@ -5,6 +5,16 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f11_ops_csv_label",
+      "before": "'متوسط مدة التسليم (دقيقة)'",
+      "after": "'متوسط من إنشاء الطلب للتسليم (دقيقة)'"
+    },
+    {
+      "id": "f11_ops_driver_label",
+      "before": "['متوسط مدة التسليم',x=>ff40Minutes(",
+      "after": "['متوسط من إنشاء الطلب للتسليم',x=>ff40Minutes("
+    },
+    {
       "id": "f12_truth_assembly",
       "before": "     ffV12Get('ffV12AssemblyStatus').textContent='⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';\n",
       "after": "     const lost=ffLost(e);if(lost){await ffV12Refresh(true);if(generation!==ffV12Generation)return}\n     ffV12Get('ffV12AssemblyStatus').textContent=lost?'⚠️ '+ffUnsure:'⚠️ لم يُحفظ التغيير: '+(e?.message||'خطأ اتصال')+' — حدّث الشاشة ثم أعد المحاولة';\n"
