@@ -95,6 +95,21 @@ async function additionChecks(){
   assert.equal(await h.c.rpc('ff50_change_request',{p_items:items}),'plain');assert(Array.isArray(seen[0].p_items));n++;}
  assert.equal(n,19);console.log('PASS additions: '+n+' cases; lost replies recovered once, edited drafts, conflicts, bad answers, account change');
 }
+// A save that got no answer may still have happened: say so and reload the list, never "failed".
+async function unclearSaveChecks(){
+ const lost=Object.assign(Error('Failed to fetch'),{code:''}),refused=Object.assign(Error('مرفوض'),{code:'42501'});let n=0;
+ const caseSource=extract("$('ff41Create').addEventListener(","document.addEventListener('click',async e=>{");
+ const rewards=fs.readFileSync('scripts/luxe-one-time-rewards-20261123.js','utf8'),from=rewards.indexOf("issueForm.addEventListener('submit'"),to=rewards.indexOf('async function managerRefresh',from);assert(from>0&&to>from);
+ for(const [error,unclear] of [[lost,true],[refused,false]]){
+  {const toasts=[],els={},$=id=>els[id]??={value:'قيمة صالحة للاختبار',addEventListener(_,f){this.run=f}};let loads=0;
+   const c=vm.createContext({$,toast:m=>toasts.push(m),rpc:async()=>{throw error},ff41LoadCases:async()=>{loads++},ff41ShowDetail:async()=>{}});vm.runInContext(caseSource,c);await els.ff41Create.run();
+   assert.equal(loads,unclear?1:0);assert.match(toasts.at(-1),unclear?/قد يكون البلاغ محفوظًا/:/تعذر حفظ البلاغ: مرفوض/);assert.equal(els.ff41Create.disabled,false);assert.equal(els.ff41Subject.value,'قيمة صالحة للاختبار');n++;}
+  {const els={},$=id=>els[id]??={};let submit,loads=0;
+   const c=vm.createContext({$,issueForm:{addEventListener:(_,f)=>submit=f},authManager:()=>true,submitBusy:false,catalog:[{id:'i'}],issueQuantities:new Map([['i',1]]),iff:()=>({value:'x'}),rpc:async()=>{throw error},renderManagerItems(){},managerRefresh:async()=>{loads++}});vm.runInContext(rewards.slice(from,to),c);await submit({preventDefault(){}});
+   assert.equal(loads,unclear?1:0);assert.match(els.ffRewardIssueStatus.textContent,unclear?/قد يكون الكود صادرًا/:/مرفوض/);assert.equal(els.ffRewardIssue.disabled,false);assert.equal(c.issueQuantities.get('i'),1);n++;}
+ }
+ assert.equal(n,4);console.log('PASS unclear saves: '+n+' cases; complaints and compensation codes reload their list instead of reporting a failure');
+}
 async function main(){
  let count=0;
  // Successful normal refresh, followed by a stale permissions response.
@@ -157,4 +172,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(unclearSaveChecks).catch(e=>{console.error(e);process.exitCode=1});

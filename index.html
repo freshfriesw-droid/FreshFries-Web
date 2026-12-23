@@ -1930,7 +1930,11 @@ $('ff41Create').addEventListener('click',async()=>{
   if(!r?.case_id)throw Error('لم تتم إعادة رقم البلاغ');
   $('ff41Subject').value='';$('ff41Description').value='';$('ff41Order').value='';$('ff41CustomerName').value='';$('ff41CustomerPhone').value='';
   toast('تم حفظ البلاغ في قاعدة البيانات');await ff41LoadCases();await ff41ShowDetail(r.case_id);
- }catch(e){toast('تعذر حفظ البلاغ: '+e.message)}finally{btn.disabled=false;}
+ }catch(e){
+  // No error code means no answer from the server: the complaint may already be saved.
+  if(e.code)toast('تعذر حفظ البلاغ: '+e.message);
+  else{await ff41LoadCases();toast('لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. راجع قائمة البلاغات قبل الحفظ مرة أخرى');}
+ }finally{btn.disabled=false;}
 });
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-ff41-open]');if(b)await ff41ShowDetail(b.dataset.ff41Open);

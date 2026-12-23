@@ -102,7 +102,11 @@ issueForm.addEventListener('submit',async ev=>{
   $('ffRewardResult').textContent='الكود: '+res.code;
   $('ffRewardIssueStatus').textContent='✅ تم إصدار الكود. يُستهلك مرة واحدة بأي فرع. احتفظ به لإرساله للعميل.';
   issueQuantities.clear();renderManagerItems();void managerRefresh();
- }catch(e){$('ffRewardIssueStatus').textContent='⚠️ '+String(e.message||e)}
+ }catch(e){
+  // No error code means no answer from the server: a usable code may already exist.
+  if(e.code)$('ffRewardIssueStatus').textContent='⚠️ '+String(e.message||e);
+  else{$('ffRewardIssueStatus').textContent='⚠️ لم يصل تأكيد الإصدار؛ قد يكون الكود صادرًا. راجع قائمة الأكواد قبل الإصدار مرة أخرى، وألغِ أي كود زائد.';void managerRefresh()}
+ }
  finally{btn.disabled=false;submitBusy=false}
 });
 async function managerRefresh(){
