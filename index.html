@@ -1958,11 +1958,11 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-ff41-comment]');if(!b)return;
  const body=$('ff41CommentBody')?.value.trim();if(!body||body.length<2)return toast('اكتب ردًا أولًا');
  b.disabled=true;
- try{await rpc('ff41_case_comment',{p_case:b.dataset.ff41Comment,p_body:body});toast('تم حفظ الرد');await ff41ShowDetail(b.dataset.ff41Comment);await ff41LoadCases();}
+ try{const r=await ffSubmitOnce('comment',{p_case:b.dataset.ff41Comment,p_body:body},b.dataset.ff41Comment);toast(r.recovered?'الرد محفوظ من المحاولة السابقة ولم يتكرر':'تم حفظ الرد');await ff41ShowDetail(b.dataset.ff41Comment);await ff41LoadCases();}
  catch(err){
-  // No error code means no answer from the server: the reply may already be saved. Show the replies and keep the text.
-  if(err.code)toast('تعذر حفظ الرد: '+err.message);
-  else{await ff41ShowDetail(b.dataset.ff41Comment);const field=$('ff41CommentBody');if(field&&!field.value)field.value=body;toast('لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. راجع سجل المتابعة قبل إرساله مرة أخرى');}
+  // No error code means no answer from the server: the reply may already be saved. Show the replies and keep the text; the same button is a safe retry.
+  if(err.code&&err.code!=='PT409')toast('تعذر حفظ الرد: '+err.message);
+  else{await ff41ShowDetail(b.dataset.ff41Comment);const field=$('ff41CommentBody');if(field&&!field.value)field.value=body;toast(err.code?err.message:'لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. اضغط الإرسال مرة أخرى للتأكد دون تكراره');}
  }finally{b.disabled=false;}
 });
 document.addEventListener('click',async e=>{
@@ -2233,7 +2233,7 @@ async function ffA10FeeEvidence(r){
  const current=()=>user?.id===uid&&data?.role==='manager'&&ff42Rows[ff42Selected]?.settlement_id===r.settlement_id&&box.isConnected;
  const input=box.querySelector('[data-fee]');input.max=String(Math.min(Number(r.cash_received),Number(r.delivered_delivery_fees)));
  async function history(){try{const h=await rpc('ff_a10_fee_history',{p_settlement:r.settlement_id});if(!current())return;const rows=Array.isArray(h)?h:h?.history||[];box.querySelector('[data-history]').textContent=rows.length?rows.map(x=>String(x.confirmed_fee??x.amount??x.fee_amount??'—')+' ريال · '+String(x.evidence_note??'')+' · '+time(x.confirmed_at)).join('\n'):'لا يوجد إثبات مستقل حتى الآن؛ المبلغ المؤكد غير معلوم.'}catch(e){if(current())box.querySelector('[data-history]').textContent=e.message}}
- box.querySelector('[data-save]').onclick=async()=>{if(!current())return;const v=input.value,n=box.querySelector('[data-note]').value.trim(),amount=Number(v),status=box.querySelector('[data-status]');if(v===''||!Number.isFinite(amount)||amount<0||amount>Number(input.max)||!n){status.textContent='أدخل مبلغاً ضمن الحد المثبت ومرجع الإثبات.';return}if(!confirm('تأكيد تسجيل إثبات الرسوم دون تعديل التسوية؟'))return;const b=box.querySelector('[data-save]');b.disabled=true;try{await rpc('ff_a10_confirm_fee',{p_settlement:r.settlement_id,p_amount:amount,p_note:n});if(current()){status.textContent='تم حفظ الإثبات.';await history()}}catch(e){if(current()){status.textContent=e.code?e.message:'لم يصل تأكيد الحفظ؛ قد يكون الإثبات محفوظًا. راجع السجل أعلاه قبل الحفظ مرة أخرى.';if(!e.code)await history()}}finally{b.disabled=false}};await history();
+ box.querySelector('[data-save]').onclick=async()=>{if(!current())return;const v=input.value,n=box.querySelector('[data-note]').value.trim(),amount=Number(v),status=box.querySelector('[data-status]');if(v===''||!Number.isFinite(amount)||amount<0||amount>Number(input.max)||!n){status.textContent='أدخل مبلغاً ضمن الحد المثبت ومرجع الإثبات.';return}if(!confirm('تأكيد تسجيل إثبات الرسوم دون تعديل التسوية؟'))return;const b=box.querySelector('[data-save]');b.disabled=true;try{const saved=await ffSubmitOnce('fee',{p_settlement:r.settlement_id,p_amount:amount,p_note:n},r.settlement_id);if(current()){status.textContent=saved.recovered?'الإثبات محفوظ من المحاولة السابقة ولم يتكرر.':'تم حفظ الإثبات.';await history()}}catch(e){if(current()){status.textContent=e.code?e.message:'لم يصل تأكيد الحفظ؛ قد يكون الإثبات محفوظًا. اضغط الحفظ مرة أخرى للتأكد دون تكراره.';if(!e.code||e.code==='PT409')await history()}}finally{b.disabled=false}};await history();
 }
 function ff42Recalculate(){
  const d=$('ff42CashDue').value,r=$('ff42CashReceived').value;
@@ -3489,14 +3489,14 @@ $('ff51CustomerNoteSave').onclick=async()=>{
  const current=()=>ff51Viewer(['manager','customer_service'])===actor&&
    ff51SelectedPhone===phone&&sequence===ff51NotesSeq;
  const b=$('ff51CustomerNoteSave');b.disabled=true;try{
-  await rpc('ff51_customer_note_add',{p_phone:phone,p_note:note});
+  const r=await ffSubmitOnce('note',{p_phone:phone,p_note:note});
   if(!current())return;
   $('ff51CustomerNoteText').value='';await ff51CustomerNotes(phone);
-  if(ff51Viewer(['manager','customer_service'])===actor&&ff51SelectedPhone===phone)toast('تم حفظ ملاحظة العميل');
+  if(ff51Viewer(['manager','customer_service'])===actor&&ff51SelectedPhone===phone)toast(r.recovered?'الملاحظة محفوظة من المحاولة السابقة ولم تتكرر':'تم حفظ ملاحظة العميل');
  }catch(e){if(current()){
   // No error code means no answer from the server. The reload keeps the typed note.
-  if(e.code)toast(e.message);
-  else{await ff51CustomerNotes(phone);toast('لم يصل تأكيد الحفظ؛ قد تكون الملاحظة محفوظة. راجع القائمة قبل حفظها مرة أخرى');}
+  if(e.code&&e.code!=='PT409')toast(e.message);
+  else{await ff51CustomerNotes(phone);toast(e.code?e.message:'لم يصل تأكيد الحفظ؛ قد تكون الملاحظة محفوظة. اضغط الحفظ مرة أخرى للتأكد دون تكرارها');}
  }}finally{b.disabled=false}
 };
 function ff51DefaultArchiveDates(){const t=new Date();const today=new Date(t.toLocaleString('en-US',{timeZone:'Asia/Aden'}));
@@ -8009,10 +8009,10 @@ render();
  document.getElementById('logoutBtn').addEventListener('click',()=>{dialog.close();content.replaceChildren()});
 })();
 
-// Complaints and reward codes: one request identity per actor and action in this tab, kept until the server confirms.
-// The server saves an identity once, so pressing again after a lost reply returns the first result.
-async function ffSubmitOnce(action,input){
- const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor;
+// Entries that must be saved once: one request identity per actor and action (and record, when given) in this tab,
+// kept until the server confirms. The server saves an identity once, so pressing again after a lost reply returns the first result.
+async function ffSubmitOnce(action,input,record=''){
+ const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor+(record?'-'+record:'');
  const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع القائمة قبل المتابعة')};
  live();
  const prior=sessionStorage.getItem(slot),request=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(prior||'')?prior:crypto.randomUUID();
@@ -8028,6 +8028,8 @@ async function ffSubmitOnce(action,input){
   throw e;
  }
  live();
+ // A refusal given as a normal reply: nothing was saved, and the identity stays free for the corrected entry.
+ if(result?.saved===false&&result.error)throw Object.assign(Error(result.error),{code:'refused'});
  if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');
  clear();return result;
 }
@@ -9016,7 +9018,7 @@ async function multiRate(orderId){
 }
 async function grievance(orderId){
  const dlg=document.createElement('dialog');dlg.className='ff-luxe-rate-dialog';dlg.innerHTML='<h2>⚖️ تظلم موجه للإدارة</h2><label>نوع التظلم<select><option value="delivery_fee">سعر التوصيل</option><option value="cashier">الكاشير</option><option value="customer_service">خدمة العملاء</option><option value="customer">العميل</option><option value="other">أخرى</option></select></label><label>تفاصيل التظلم<textarea maxlength="1500" minlength="10" placeholder="اشرح الواقعة والمبلغ المطلوب مراجعته إن وجد"></textarea></label><div class="actions"><button class="primary" data-save>إرسال للإدارة</button><button class="outline" data-close>إغلاق</button></div>';
- dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.querySelector('[data-save]').onclick=async()=>{const btn=dlg.querySelector('[data-save]');btn.disabled=true;try{await rpc('ff_luxe_driver_grievance',{p_order:orderId,p_category:dlg.querySelector('select').value,p_details:dlg.querySelector('textarea').value.trim()});toast('تم إرسال التظلم وحفظه للإدارة');dlg.close()}catch(e){toast(e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. راجع قائمة الشكاوى والتظلمات قبل إرساله مرة أخرى');btn.disabled=false}};
+ dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.querySelector('[data-save]').onclick=async()=>{const btn=dlg.querySelector('[data-save]');btn.disabled=true;try{const r=await ffSubmitOnce('grievance',{p_order:orderId??null,p_category:dlg.querySelector('select').value,p_details:dlg.querySelector('textarea').value.trim()},orderId);toast(r.recovered?'التظلم محفوظ من المحاولة السابقة ولم يتكرر':'تم إرسال التظلم وحفظه للإدارة');dlg.close()}catch(e){toast(e.code==='PT409'?e.message:e.code?'تعذر إرسال التظلم: '+e.message:'لم يصل تأكيد الإرسال؛ قد يكون التظلم محفوظًا. اضغط الإرسال مرة أخرى للتأكد دون تكراره');btn.disabled=false}};
  dlg.addEventListener('close',()=>dlg.remove());document.body.append(dlg);dlg.showModal()
 }
 function addControls(){

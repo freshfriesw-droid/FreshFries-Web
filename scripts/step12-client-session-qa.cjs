@@ -151,22 +151,84 @@ async function unclearSaveChecks(){
  const fakes=()=>{const els={},make=()=>{const kids={};return {value:'',dataset:{},disabled:false,textContent:'',isConnected:true,addEventListener(){},after(){},append(){},remove(){},showModal(){},close(){this.closed=true},querySelector:k=>kids[k]??=make()}};return {els,make,$:id=>els[id]??=make()}};
  for(const unclear of [true,false]){
   const fail=async()=>{throw unclear?lost():refused()};
-  {const f=fakes(),toasts=[],opened=[];let click;const c=vm.createContext({$:f.$,document:{addEventListener:(_,h)=>click=h},toast:m=>toasts.push(m),rpc:fail,ff41LoadCases:async()=>{},ff41ShowDetail:async id=>{opened.push(id);f.els.ff41CommentBody=f.make()}});
+  {const f=fakes(),toasts=[],opened=[];let click;const c=vm.createContext({$:f.$,document:{addEventListener:(_,h)=>click=h},toast:m=>toasts.push(m),ffSubmitOnce:fail,ff41LoadCases:async()=>{},ff41ShowDetail:async id=>{opened.push(id);f.els.ff41CommentBody=f.make()}});
    vm.runInContext("document.addEventListener('click',async e=>{\n const b=e.target.closest('button[data-ff41-comment]')"+extract("const b=e.target.closest('button[data-ff41-comment]')","document.addEventListener('click',async e=>{\n const b=e.target.closest('button[data-ff41-transition]')").slice("const b=e.target.closest('button[data-ff41-comment]')".length),c);
    f.$('ff41CommentBody').value='نص الرد';const b={disabled:false,dataset:{ff41Comment:'case-1'}};await click({target:{closest:()=>b}});
    assert.deepEqual(opened,unclear?['case-1']:[]);assert.equal(f.els.ff41CommentBody.value,'نص الرد');assert.match(toasts.at(-1),unclear?/قد يكون الرد محفوظًا/:/تعذر حفظ الرد: مرفوض/);assert.equal(b.disabled,false);n++;}
-  {const f=fakes(),toasts=[],loads=[];const c=vm.createContext({$:f.$,toast:m=>toasts.push(m),rpc:fail,ff51Viewer:()=>'A',ff51SelectedPhone:'7',ff51NotesSeq:1,ff51CustomerNotes:async p=>loads.push(p)});
+  {const f=fakes(),toasts=[],loads=[];const c=vm.createContext({$:f.$,toast:m=>toasts.push(m),ffSubmitOnce:fail,ff51Viewer:()=>'A',ff51SelectedPhone:'7',ff51NotesSeq:1,ff51CustomerNotes:async p=>loads.push(p)});
    vm.runInContext(extract("$('ff51CustomerNoteSave').onclick=",'function ff51DefaultArchiveDates()'),c);f.$('ff51CustomerNoteText').value='ملاحظة';await f.els.ff51CustomerNoteSave.onclick();
    assert.deepEqual(loads,unclear?['7']:[]);assert.equal(f.els.ff51CustomerNoteText.value,'ملاحظة');assert.match(toasts.at(-1),unclear?/قد تكون الملاحظة محفوظة/:/مرفوض/);assert.equal(f.els.ff51CustomerNoteSave.disabled,false);n++;}
-  {const f=fakes(),box=f.make();let reads=0;const c=vm.createContext({$:f.$,document:{getElementById:()=>null,createElement:()=>box},data:{role:'manager'},user:{id:'A'},ff42Rows:[{settlement_id:'s'}],ff42Selected:0,confirm:()=>true,time:String,rpc:async name=>{if(name==='ff_a10_fee_history'){reads++;return []}return fail()}});
+  {const f=fakes(),box=f.make();let reads=0;const c=vm.createContext({$:f.$,document:{getElementById:()=>null,createElement:()=>box},data:{role:'manager'},user:{id:'A'},ff42Rows:[{settlement_id:'s'}],ff42Selected:0,confirm:()=>true,time:String,ffSubmitOnce:fail,rpc:async name=>{assert.equal(name,'ff_a10_fee_history');reads++;return []}});
    vm.runInContext(extract('async function ffA10FeeEvidence(r){','function ff42Recalculate(){'),c);await c.ffA10FeeEvidence({settlement_id:'s',settlement_status:'closed',cash_received:900,delivered_delivery_fees:900});
    box.querySelector('[data-fee]').value='500';box.querySelector('[data-note]').value='مرجع الإثبات';await box.querySelector('[data-save]').onclick();
    assert.equal(reads,unclear?2:1);assert.match(box.querySelector('[data-status]').textContent,unclear?/قد يكون الإثبات محفوظًا/:/مرفوض/);assert.equal(box.querySelector('[data-save]').disabled,false);n++;}
-  {const f=fakes(),toasts=[],dlg=f.make();const c=vm.createContext({document:{createElement:()=>dlg,body:{append(){}}},toast:m=>toasts.push(m),rpc:fail});
+  {const f=fakes(),toasts=[],dlg=f.make();const c=vm.createContext({document:{createElement:()=>dlg,body:{append(){}}},toast:m=>toasts.push(m),ffSubmitOnce:fail});
    vm.runInContext(extract('async function grievance(orderId){','function addControls(){'),c);await c.grievance('o');dlg.querySelector('textarea').value='تفاصيل كافية للتظلم';await dlg.querySelector('[data-save]').onclick();
    assert.match(toasts.at(-1),unclear?/قد يكون التظلم محفوظًا/:/تعذر إرسال التظلم: مرفوض/);assert.equal(dlg.closed,undefined);assert.equal(dlg.querySelector('[data-save]').disabled,false);n++;}
  }
  assert.equal(n,8);console.log('PASS unclear saves: '+n+' cases; replies, customer notes, fee evidence and driver grievances');
+}
+// Replies, customer notes, fee evidence, driver grievances and staff messages: the real forms and the real save-once
+// helper against a server with the live contract. Each entry is saved once per account and request.
+const messageFile=fs.readFileSync('scripts/luxe-a11-communications.js','utf8');
+const messageSource=(()=>{const a=messageFile.indexOf('send.onclick=async()=>{'),b=messageFile.indexOf('async function loadHistory(){',a);assert(a>0&&b>a);return messageFile.slice(a,b)+messageFile.match(/^function isValid\(r\)\{.*$/m)[0]})();
+const keysOf={comment:['p_body','p_case'],note:['p_note','p_phone'],fee:['p_amount','p_note','p_settlement'],grievance:['p_category','p_details','p_order'],message:['p_ack','p_body','p_expected','p_people','p_priority','p_role','p_route','p_title','p_branch'].sort()};
+function moreHarness(){
+ const h=harness(),store=new Map(),sent=[],saved=new Map(),els={},shown=[],reads=[];let serial=0,answer=x=>x,click;
+ const make=()=>{const kids={};return {value:'',dataset:{},disabled:false,textContent:'',isConnected:true,addEventListener(){},after(){},append(){},remove(){},showModal(){},close(){this.closed=true},querySelector:k=>kids[k]??=make()}};
+ const el=id=>els[id]??=make(),refuse=(code,message='مرفوض')=>{throw Object.assign(Error(message),{code})};
+ const server=async(name,args)=>{
+  if(name==='ff_a10_fee_history'){reads.push('fee');return []}
+  assert.equal(name,'ff_submit_once');sent.push(structuredClone(args));const {p_request:request,p_action:action,p_input:input}=JSON.parse(JSON.stringify(args));
+  // Same shape check as the server: every key present, nothing extra.
+  assert.deepEqual(Object.keys(input).sort(),keysOf[action]);if(action==='fee')assert.equal(typeof input.p_amount,'number');
+  const key=h.c.user.id+request,hash=JSON.stringify([action,input]),prior=saved.get(key);
+  if(prior){if(prior.hash!==hash)refuse('PT409');return {...prior.result,recovered:true};}
+  const result={saved:true,id:saved.size+1,...(action==='message'?{ok:true,recipients:input.p_expected.length}:{})};saved.set(key,{hash,result});return result;
+ };
+ const feeBox=make(),dialog=make(),send=make();
+ Object.assign(h.c,{$:el,toast:m=>shown.push(m),status:m=>shown.push(m),document:{addEventListener:(_,f)=>click=f,getElementById:()=>null,createElement:t=>t==='dialog'?dialog:feeBox,body:{append(){}}},
+  crypto:{randomUUID:()=>'00000000-0000-4000-8000-'+String(++serial).padStart(12,'0')},
+  sessionStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+  ff41LoadCases:async()=>{},ff41ShowDetail:async()=>{reads.push('comment');els.ff41CommentBody=make()},ff51Viewer:()=>h.c.user.id,ff51SelectedPhone:'7',ff51NotesSeq:1,ff51CustomerNotes:async()=>{reads.push('note')},
+  data:{role:'manager'},ff42Rows:[{settlement_id:'s'}],ff42Selected:0,confirm:()=>true,time:String,
+  send,actor:()=>h.c.user.id,epoch:1,live:(t,id)=>h.c.user.id===id,payload:()=>({p_role:'cashier',p_branch:null,p_priority:'information'}),composition:()=>({p_title:'عنوان',p_body:h.c.messageText,p_route:null,p_ack:false}),messageText:'نص',
+  selected:()=>['u1'],sending:false,preview:null,invalidate(){h.c.preview=null},renderPreview(){},updateSelection(){},loadHistory:async()=>{reads.push('message')},
+  rpc:async(...a)=>answer(await server(...a))});
+ vm.runInContext(onceSource+"document.addEventListener('click',async e=>{\n "+extract("const b=e.target.closest('button[data-ff41-comment]')","document.addEventListener('click',async e=>{\n const b=e.target.closest('button[data-ff41-transition]')")
+  +extract("$('ff51CustomerNoteSave').onclick=",'function ff51DefaultArchiveDates()')+extract('async function ffA10FeeEvidence(r){','function ff42Recalculate(){')+extract('async function grievance(orderId){','function addControls(){')+messageSource,h.c);
+ const text=()=>shown.at(-1),b={disabled:false,dataset:{ff41Comment:'case-1'}};
+ const forms={
+  comment:{open(){el('ff41CommentBody').value='نص الرد'},press:(id='case-1')=>{b.dataset.ff41Comment=id;return click({target:{closest:()=>b}})},edit(){els.ff41CommentBody.value='نص معدل'},text,typed:()=>els.ff41CommentBody.value==='نص الرد'},
+  note:{open(){el('ff51CustomerNoteText').value='ملاحظة'},press:()=>els.ff51CustomerNoteSave.onclick(),edit(){els.ff51CustomerNoteText.value='معدلة'},text,typed:()=>els.ff51CustomerNoteText.value==='ملاحظة'},
+  fee:{async open(){await h.c.ffA10FeeEvidence({settlement_id:'s',settlement_status:'closed',cash_received:900,delivered_delivery_fees:900});feeBox.querySelector('[data-fee]').value='500';feeBox.querySelector('[data-note]').value='مرجع'},press:()=>feeBox.querySelector('[data-save]').onclick(),edit(){feeBox.querySelector('[data-fee]').value='400'},text:()=>feeBox.querySelector('[data-status]').textContent,typed:()=>feeBox.querySelector('[data-fee]').value==='500'},
+  grievance:{async open(){await h.c.grievance();dialog.querySelector('select').value='other';dialog.querySelector('textarea').value='تفاصيل كافية للتظلم'},press:()=>dialog.querySelector('[data-save]').onclick(),edit(){dialog.querySelector('textarea').value='تفاصيل معدلة للتظلم'},text,typed:()=>!dialog.closed},
+  message:{open(){},press:()=>{h.c.preview={key:JSON.stringify(h.c.payload()),people:[1,2]};return send.onclick()},edit(){h.c.messageText='نص معدل'},text,typed:()=>true}};
+ return {...h,store,sent,saved,reads,forms,refuse,answer:f=>{answer=f}};
+}
+async function onceMoreChecks(){
+ let n=0;const lose=()=>{throw Error('Failed to fetch')};
+ for(const kind of ['comment','note','fee','grievance','message']){
+  const start=async()=>{const h=moreHarness(),f=h.forms[kind];await f.open();h.reads.length=0;return {h,f}};
+  // Saved at once: one call, nothing kept.
+  {const {h,f}=await start();await f.press();assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_action,kind);assert.equal(h.store.size,0);assert.match(f.text(),/تم (حفظ|إرسال)|حُفظت على الخادم/);n++;}
+  // Saved but the reply was lost: not called a failure, the text stays, and pressing again finds the first record.
+  {const {h,f}=await start();h.answer(lose);await f.press();assert.match(f.text(),/لم يصل تأكيد/);assert(f.typed());assert.equal(h.store.size,1);assert.doesNotMatch([...h.store].join(),/نص|ملاحظة|500|تفاصيل/);if(kind!=='grievance')assert(h.reads.includes(kind));
+   h.answer(x=>x);await f.press();assert.equal(h.saved.size,1);assert.equal(h.sent[0].p_request,h.sent[1].p_request);assert.match(f.text(),/من المحاولة السابقة ولم (ي|ت)تكرر/);assert.equal(h.store.size,0);n++;}
+  // Saved, reply lost, then edited: explained; only the next explicit press is a new record.
+  {const {h,f}=await start();h.answer(lose);await f.press();h.answer(x=>x);f.edit();await f.press();assert.equal(h.saved.size,1);assert.match(f.text(),/بمحتوى مختلف/);if(kind==='comment')f.edit();await f.press();assert.equal(h.saved.size,2);assert.notEqual(h.sent[1].p_request,h.sent[2].p_request);n++;}
+  // A refusal shows its reason; the corrected entry is saved once under the same identity.
+  {const {h,f}=await start(),real=h.c.rpc;h.c.rpc=async(name,...a)=>name==='ff_submit_once'?h.refuse('42501'):real(name,...a);await f.press();assert.match(f.text(),/مرفوض/);assert.doesNotMatch(f.text(),/لم يصل تأكيد/);h.c.rpc=real;await f.press();assert.equal(h.saved.size,1);assert.equal(h.store.size,0);n++;}
+  // The account changed while waiting: no success message, and the new account never uses the old identity.
+  {const {h,f}=await start();h.answer(x=>{switchAccount(h);return x});await f.press();assert.doesNotMatch(f.text()||'',/تم (حفظ|إرسال)|حُفظت على/);assert([...h.store.keys()][0].startsWith('ff-once-'+kind+'-A'));n++;}
+ }
+ // A lost reply on one case does not block or change a reply on another case.
+ {const h=moreHarness(),f=h.forms.comment;f.open();h.answer(lose);await f.press();h.answer(x=>x);await f.press('case-2');assert.equal(h.saved.size,2);assert.equal(h.store.size,1);assert.notEqual(h.sent[0].p_request,h.sent[1].p_request);n++;}
+ // A message refused as a normal reply shows the server's reason and can be corrected.
+ {const h=moreHarness(),f=h.forms.message;const real=h.c.rpc;h.c.rpc=async()=>({ok:false,saved:false,error:'تغير الجمهور؛ أعد المعاينة'});await f.press();assert.match(f.text(),/لم تُرسل الرسالة: تغير الجمهور/);h.c.rpc=real;await f.press();assert.equal(h.saved.size,1);n++;}
+ // No form calls the old functions directly.
+ for(const name of ['ff41_case_comment','ff51_customer_note_add','ff_a10_confirm_fee','ff_luxe_driver_grievance','ff_a11_message_send'])assert(!source.includes("rpc('"+name+"'")&&!messageFile.includes("rpc('"+name+"'"),name);n++;
+ assert.equal(n,28);console.log('PASS five more save-once forms: '+n+' cases; a lost reply never creates a second record');
 }
 // Every kind of server answer, as the pinned client library reports it (checked against supabase-js 2.48.1).
 async function answerChecks(){
@@ -249,4 +311,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(answerChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(onceMoreChecks).then(answerChecks).catch(e=>{console.error(e);process.exitCode=1});
