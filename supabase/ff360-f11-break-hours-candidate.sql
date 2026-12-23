@@ -5,6 +5,8 @@
 --    current shift, so a leftover break made every new one fail. Starting a break now ends the leftover first,
 --    at the start of the current shift. That time no longer affects any hours, because of point 1.
 --    A manager stopping an account or changing its access during a break leaves such a break behind.
+-- 3. The average time from arrival to handover included cancelled orders, because cancelling closes the
+--    delivery task. Only delivered orders count now.
 -- No existing row is changed by applying this. Exact baselines only; owner, ACL and attributes are preserved.
 -- Rollback: *-rollback-candidate.sql.
 BEGIN;
@@ -21,6 +23,9 @@ $old$        WHERE br.driver_id=p.driver_id AND br.started_at<p.end_at
 $old$,
 $new$        WHERE br.driver_id=p.driver_id AND br.started_at>=p.actual_in AND br.started_at<p.end_at
 $new$),
+  (report,'c069ef79134306dc1779f341ef4ef55c','ea0987e0f60cdc4ecde0d41888d3cce3',
+$old$'handover_minutes',round(avg(extract(epoch from(delivery_at-arrived_at))/60) FILTER(WHERE delivery_at>=arrived_at),1)$old$,
+$new$'handover_minutes',round(avg(extract(epoch from(delivery_at-arrived_at))/60) FILTER(WHERE status='delivered' AND delivery_at>=arrived_at),1)$new$),
   (breaks,'b7a7d7c19bde90b301a4c0184498ee8c','c49e76e1abd4c89b5026f1737ba5b1be',
 $old$  INSERT INTO public.ff51_driver_breaks(driver_id,started_at) VALUES(v_driver,v_now);
 $old$,

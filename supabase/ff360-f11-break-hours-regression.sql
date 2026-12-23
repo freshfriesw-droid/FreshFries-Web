@@ -4,7 +4,7 @@ BEGIN;
 CREATE OR REPLACE FUNCTION public.ff_step12_session_valid() RETURNS boolean LANGUAGE sql STABLE SET search_path TO '' AS 'SELECT true';
 DO $qa$
 DECLARE
- m uuid:=gen_random_uuid();u uuid:=gen_random_uuid();dr uuid:=gen_random_uuid();d2 uuid:=gen_random_uuid();b uuid;r jsonb;got text;n int;
+ m uuid:=gen_random_uuid();u uuid:=gen_random_uuid();dr uuid:=gen_random_uuid();d2 uuid:=gen_random_uuid();b uuid;r jsonb;got text;n int;o uuid;
 BEGIN
  SELECT id INTO STRICT b FROM public.ff_branches WHERE code='cairo';
  INSERT INTO auth.users(id,email) SELECT x,'ff360-qa-'||x||'@example.invalid' FROM unnest(ARRAY[m,u]) x;
@@ -27,6 +27,17 @@ BEGIN
  -- 1: 3h less 1h. 2: full 8h. 3: 8h less 1h. 4: 22:00-02:00 less 01:00-02:00. 5: 08:00-11:00 less 08:00-09:00 (same shift, next day).
  -- 6: 3h less 30 minutes, then 3h.
  ASSERT got='2020-03-01=2.00 2020-03-02=8.00 2020-03-03=7.00 2020-03-04=3.00 2020-03-05=2.00 2020-03-06=5.50','hours: '||got;
+
+ -- Arrival to handover: one order delivered after 5 minutes, one cancelled an hour after arrival.
+ FOR n IN 1..2 LOOP
+  INSERT INTO public.ff_orders(id,order_number,branch_id,created_by,created_at,business_date,status,items_total,delivery_fee,total,order_type)
+   VALUES(gen_random_uuid(),9100000000+n,b,m,'2020-03-02 10:00+03','2020-03-02',CASE n WHEN 1 THEN 'delivered' ELSE 'cancelled' END,100,0,100,'delivery') RETURNING id INTO o;
+  INSERT INTO public.ff38_delivery_tasks(order_id,driver_id,phase,cashier_stage,assigned_at,picked_up_at,arrived_at,delivered_at)
+   VALUES(o,dr,CASE n WHEN 1 THEN 'delivered' ELSE 'arrived' END,'handed_over','2020-03-02 10:05+03','2020-03-02 10:10+03','2020-03-02 10:20+03',CASE n WHEN 1 THEN timestamptz '2020-03-02 10:25+03' ELSE '2020-03-02 11:20+03' END);
+ END LOOP;
+ r:=ff_private.a10_report_core('2020-03-02','2020-03-02',NULL,NULL,NULL,NULL,NULL,NULL);
+ ASSERT (r#>>'{phase_times,handover_minutes}')::numeric=5,'handover: '||(r#>>'{phase_times,handover_minutes}');
+ ASSERT (r#>>'{phase_times,travel_minutes}')::numeric=10 AND r#>>'{totals,cancelled}'='1','other times keep both orders';
 
  -- The driver starts a new shift and takes a break although the old one was never ended.
  INSERT INTO public.ff38_driver_presence(driver_id,state,checked_in_at,updated_at) VALUES(dr,'ready',clock_timestamp()-interval '1 hour',now())
