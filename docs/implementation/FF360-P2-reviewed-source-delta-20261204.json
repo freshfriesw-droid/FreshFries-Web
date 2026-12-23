@@ -65,6 +65,26 @@
       "after": "// Entries that must be saved once: one request identity per actor and action (and record, when given) in this tab,\n// kept until the server confirms. The server saves an identity once, so pressing again after a lost reply returns the first result.\nasync function ffSubmitOnce(action,input,record=''){\n const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor+(record?'-'+record:'');\n"
     },
     {
+      "id": "f12_no_answer_employee",
+      "before": "const res=await fetch(window.FF_CONFIG.url.replace(/\\/$/,'')+'/functions/v1/ff61-employees'",
+      "after": "const res=await ffFetch(window.FF_CONFIG.url.replace(/\\/$/,'')+'/functions/v1/ff61-employees'"
+    },
+    {
+      "id": "f12_no_answer_join",
+      "before": "const res=await fetch(ENDPOINT,",
+      "after": "const res=await ffFetch(ENDPOINT,"
+    },
+    {
+      "id": "f12_no_answer_login",
+      "before": "catch(e){$('loginStatus').textContent='فشل الدخول: '+(e.message||e)}",
+      "after": "catch(e){$('loginStatus').textContent='فشل الدخول: '+ffLoginError(e)}"
+    },
+    {
+      "id": "f12_no_answer_rpc",
+      "before": "const {data:result,error}=await client.rpc(name,args);if(error){const e=new Error(error.message||'خطأ في قاعدة البيانات');e.code=String(error.code||'').slice(0,32);throw e;}return result}\n",
+      "after": "const {data:result,error,status}=await client.rpc(name,args);if(error)throw ffServerError(error,status);return result}\n// Database messages stay as they are. Without a database code the text is raw browser or gateway text, never shown to staff.\n// A 4xx answer means the request was refused before it ran; anything else is an unknown result, so it gets no code.\nconst ffNoAnswer='لم يصل رد من الخادم. تحقق من الاتصال، وراجع السجل قبل تكرار أي حفظ';\nfunction ffServerError(error,status){\n const code=String(error?.code||'').slice(0,32),refused=status>=400&&status<500&&status!==408;\n const text=code?error.message||'خطأ في قاعدة البيانات':status===429?'الطلبات كثيرة الآن؛ انتظر قليلًا ثم حاول مجددًا':refused?'رفض الخادم الطلب قبل تنفيذه ('+status+')؛ حدّث الصفحة أو سجّل الدخول مجددًا':ffNoAnswer;\n return Object.assign(new Error(text,{cause:error}),{code:code||(refused?'HTTP'+status:'')});\n}\nasync function ffFetch(url,options){try{return await fetch(url,options)}catch(cause){throw new Error(ffNoAnswer,{cause})}}\nfunction ffLoginError(e){\n if(e?.code==='invalid_credentials'||e?.message==='Invalid login credentials')return 'بيانات الدخول غير صحيحة';\n if(e?.status===429)return 'محاولات كثيرة؛ انتظر قليلًا ثم حاول مجددًا';\n if(e?.name==='AuthRetryableFetchError')return 'لم يصل رد من الخادم؛ تحقق من الاتصال وحاول مجددًا';\n return String(e?.message||e);\n}\n"
+    },
+    {
       "id": "f10_case_comment_unclear",
       "before": " catch(err){toast('تعذر حفظ الرد: '+err.message)}finally{b.disabled=false;}",
       "after": " catch(err){\n  // No error code means no answer from the server: the reply may already be saved. Show the replies and keep the text.\n  if(err.code)toast('تعذر حفظ الرد: '+err.message);\n  else{await ff41ShowDetail(b.dataset.ff41Comment);const field=$('ff41CommentBody');if(field&&!field.value)field.value=body;toast('لم يصل تأكيد الحفظ؛ قد يكون الرد محفوظًا. راجع سجل المتابعة قبل إرساله مرة أخرى');}\n }finally{b.disabled=false;}"

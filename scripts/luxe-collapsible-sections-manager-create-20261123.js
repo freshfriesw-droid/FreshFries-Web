@@ -110,7 +110,7 @@
   const session=await client.auth.getSession();
   const token=session?.data?.session?.access_token;
   if(!token)throw Error('انتهت جلسة المدير؛ سجّل الدخول مجددًا');
-  const response=await fetch(CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff61-employees',{
+  const response=await ffFetch(CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff61-employees',{
    method:'POST',headers:{'Content-Type':'application/json','apikey':CONFIG.key,'Authorization':'Bearer '+token},
    body:JSON.stringify({
     action:'approve',application_id:applicationId,role:employee.role,

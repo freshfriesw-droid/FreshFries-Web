@@ -230,6 +230,25 @@ async function onceMoreChecks(){
  for(const name of ['ff41_case_comment','ff51_customer_note_add','ff_a10_confirm_fee','ff_luxe_driver_grievance','ff_a11_message_send'])assert(!source.includes("rpc('"+name+"'")&&!messageFile.includes("rpc('"+name+"'"),name);n++;
  assert.equal(n,28);console.log('PASS five more save-once forms: '+n+' cases; a lost reply never creates a second record');
 }
+// Every kind of server answer, as the pinned client library reports it (checked against supabase-js 2.48.1).
+async function answerChecks(){
+ let n=0;const code=extract('async function rpc(name,args={}){','function branchName(id)'),login=extract("$('loginBtn').onclick=",'\n');
+ const call=async reply=>{const c=vm.createContext({client:{rpc:async()=>reply}});vm.runInContext(code,c);try{return {value:await c.rpc('x')}}catch(e){return e}};
+ assert.deepEqual(await call({data:7,error:null,status:200}),{value:7});n++;
+ // Database messages and codes are unchanged.
+ for(const [c,m] of [['P0001','قاعدة عمل'],['PT401','session invalid'],['PGRST301','JWT expired'],['42501','غير مصرح']]){const e=await call({error:{code:c,message:m},status:400});assert.equal(e.message,m);assert.equal(e.code,c);n++;}
+ // No answer, or an unreadable one: unknown result, no code, no raw text.
+ for(const [message,status] of [['TypeError: Failed to fetch',0],['<html><body>Bad gateway</body></html>',502],['',504],['Request timeout',408],['TypeError: Load failed',undefined]]){const e=await call({error:{message},status});assert.equal(e.code,'');assert.match(e.message,/لم يصل رد من الخادم.*راجع السجل/);assert.doesNotMatch(e.message,/[A-Za-z<]/);assert.equal(e.cause.message,message);n++;}
+ // Refused before it ran: has a code, so no form says it may be saved.
+ for(const [message,status,want] of [['Invalid API key',401,/قبل تنفيذه \(401\)/],['API rate limit exceeded',429,/انتظر قليلًا/]]){const e=await call({error:{message},status});assert.equal(e.code,'HTTP'+status);assert.match(e.message,want);n++;}
+ // Staff account calls: a lost connection or a timeout.
+ for(const name of ['TypeError','AbortError']){const c=vm.createContext({fetch:async()=>{throw Object.assign(Error('raw'),{name})}});vm.runInContext(code,c);await assert.rejects(c.ffFetch('u',{}),/^Error: لم يصل رد من الخادم/);n++;}
+ {const c=vm.createContext({fetch:async(...a)=>a});vm.runInContext(code,c);assert.deepEqual([...await c.ffFetch('u',{method:'POST'})],['u',{method:'POST'}]);n++;}
+ // Login.
+ for(const [error,want] of [[{code:'invalid_credentials',message:'Invalid login credentials',status:400},/^فشل الدخول: بيانات الدخول غير صحيحة$/],[{name:'AuthRetryableFetchError',message:'Failed to fetch',status:0},/لم يصل رد/],[{message:'Request rate limit reached',status:429},/محاولات كثيرة/],[{message:'أدخل رقمًا صحيحًا'},/: أدخل رقمًا صحيحًا$/]]){
+  const els={},$=id=>els[id]??={value:'x',textContent:''},c=vm.createContext({$,ff28Credentials:()=>({}),setSession:async()=>{throw Error('must not open')},client:{auth:{signInWithPassword:async()=>({data:{},error})}}});vm.runInContext(code+login,c);await els.loginBtn.onclick();assert.match(els.loginStatus.textContent,want);assert.equal(els.loginBtn.disabled,false);n++;}
+ assert.equal(n,19);console.log('PASS server answers: '+n+' cases; lost, unreadable, refused, database rules, staff accounts, login');
+}
 async function main(){
  let count=0;
  // Successful normal refresh, followed by a stale permissions response.
@@ -292,4 +311,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(onceMoreChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).then(unclearSaveChecks).then(onceMoreChecks).then(answerChecks).catch(e=>{console.error(e);process.exitCode=1});
