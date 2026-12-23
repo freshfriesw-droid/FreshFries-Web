@@ -95,20 +95,55 @@ async function additionChecks(){
   assert.equal(await h.c.rpc('ff50_change_request',{p_items:items}),'plain');assert(Array.isArray(seen[0].p_items));n++;}
  assert.equal(n,19);console.log('PASS additions: '+n+' cases; lost replies recovered once, edited drafts, conflicts, bad answers, account change');
 }
-// A save that got no answer may still have happened: say so and reload the list, never "failed".
-async function unclearSaveChecks(){
- const lost=Object.assign(Error('Failed to fetch'),{code:''}),refused=Object.assign(Error('مرفوض'),{code:'42501'});let n=0;
- const caseSource=extract("$('ff41Create').addEventListener(","document.addEventListener('click',async e=>{");
- const rewards=fs.readFileSync('scripts/luxe-one-time-rewards-20261123.js','utf8'),from=rewards.indexOf("issueForm.addEventListener('submit'"),to=rewards.indexOf('async function managerRefresh',from);assert(from>0&&to>from);
- for(const [error,unclear] of [[lost,true],[refused,false]]){
-  {const toasts=[],els={},$=id=>els[id]??={value:'قيمة صالحة للاختبار',addEventListener(_,f){this.run=f}};let loads=0;
-   const c=vm.createContext({$,toast:m=>toasts.push(m),rpc:async()=>{throw error},ff41LoadCases:async()=>{loads++},ff41ShowDetail:async()=>{}});vm.runInContext(caseSource,c);await els.ff41Create.run();
-   assert.equal(loads,unclear?1:0);assert.match(toasts.at(-1),unclear?/قد يكون البلاغ محفوظًا/:/تعذر حفظ البلاغ: مرفوض/);assert.equal(els.ff41Create.disabled,false);assert.equal(els.ff41Subject.value,'قيمة صالحة للاختبار');n++;}
-  {const els={},$=id=>els[id]??={};let submit,loads=0;
-   const c=vm.createContext({$,issueForm:{addEventListener:(_,f)=>submit=f},authManager:()=>true,submitBusy:false,catalog:[{id:'i'}],issueQuantities:new Map([['i',1]]),iff:()=>({value:'x'}),rpc:async()=>{throw error},renderManagerItems(){},managerRefresh:async()=>{loads++}});vm.runInContext(rewards.slice(from,to),c);await submit({preventDefault(){}});
-   assert.equal(loads,unclear?1:0);assert.match(els.ffRewardIssueStatus.textContent,unclear?/قد يكون الكود صادرًا/:/مرفوض/);assert.equal(els.ffRewardIssue.disabled,false);assert.equal(c.issueQuantities.get('i'),1);n++;}
+const onceSource=extract('async function ffSubmitOnce(','// Additions: one request identity');
+const caseSource=extract("$('ff41Create').addEventListener(","document.addEventListener('click',async e=>{");
+const rewardsFile=fs.readFileSync('scripts/luxe-one-time-rewards-20261123.js','utf8');
+const rewardSource=(()=>{const a=rewardsFile.indexOf("issueForm.addEventListener('submit'"),b=rewardsFile.indexOf('async function managerRefresh',a);assert(a>0&&b>a);return rewardsFile.slice(a,b)})();
+// The real complaint and reward forms against a server with the live contract: one record per actor and request.
+function onceHarness(){
+ const h=harness(),store=new Map(),sent=[],saved=new Map(),els={},toasts=[],loads=[];let serial=0,submit,answer=x=>x;
+ const el=id=>els[id]??={value:'قيمة صالحة للاختبار',addEventListener(_,f){this.run=f}};
+ const refuse=(code,message='مرفوض')=>{throw Object.assign(Error(message),{code})};
+ const server=async(name,args)=>{
+  assert.equal(name,'ff_submit_once');assert.deepEqual(Object.keys(args).sort(),['p_action','p_input','p_request']);sent.push(structuredClone(args));
+  const key=h.c.user.id+args.p_request,hash=JSON.stringify([args.p_action,args.p_input]),prior=saved.get(key);
+  if(prior){if(prior.hash!==hash)refuse('PT409');return {...prior.result,recovered:true};}
+  const id='c'+(saved.size+1),result=args.p_action==='case'?{saved:true,case_id:id,status:'open'}:{saved:true,id,code:'FF-'+id,status:undefined};saved.set(key,{hash,result});return result;
+ };
+ Object.assign(h.c,{$:el,toast:m=>toasts.push(m),ff41LoadCases:async()=>loads.push('cases'),ff41ShowDetail:async id=>loads.push(id),
+  crypto:{randomUUID:()=>'00000000-0000-4000-8000-'+String(++serial).padStart(12,'0')},
+  sessionStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+  issueForm:{addEventListener:(_,f)=>submit=f},authManager:()=>true,submitBusy:false,catalog:[{id:'i'}],issueQuantities:new Map([['i',1]]),iff:()=>({value:'x'}),renderManagerItems(){},managerRefresh:async()=>{loads.push('codes')},
+  rpc:async(...a)=>answer(await server(...a))});
+ vm.runInContext(onceSource+caseSource+rewardSource,h.c);
+ const actions={case:{press:()=>els.ff41Create.run(),text:()=>toasts.at(-1),edit:()=>{el('ff41Subject').value='عنوان معدل'},button:()=>els.ff41Create,list:'cases'},
+  reward:{press:()=>submit({preventDefault(){}}),text:()=>els.ffRewardIssueStatus.textContent,edit:()=>h.c.issueQuantities.set('i',2),button:()=>els.ffRewardIssue,list:'codes'}};
+ return {...h,store,sent,saved,els,loads,actions,refuse,server,answer:f=>{answer=f}};
+}
+async function onceChecks(){
+ let n=0;const lose=()=>{throw Error('Failed to fetch')};
+ for(const kind of ['case','reward']){
+  // Saved at once: one call, nothing kept.
+  {const h=onceHarness(),a=h.actions[kind];await a.press();assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_action,kind);assert.equal(h.store.size,0);assert.match(a.text(),/تم (حفظ|إصدار)/);assert.equal(a.button().disabled,false);n++;}
+  // Saved but the reply was lost: never "failed"; the same button returns the first record.
+  {const h=onceHarness(),a=h.actions[kind];h.answer(lose);await a.press();assert.match(a.text(),/لم يصل تأكيد/);assert(h.loads.includes(a.list));assert.equal(h.store.size,1);assert(![...h.store.values()].join().includes('قيمة'));assert.equal(a.button().disabled,false);
+   h.answer(x=>x.code?{...x,status:'issued'}:x);await a.press();assert.equal(h.saved.size,1);assert.equal(h.sent[0].p_request,h.sent[1].p_request);assert.match(a.text(),/لم يتكرر|ولم يتكرر/);assert.equal(h.store.size,0);n++;}
+  // Never reached the server, then edited: still one record, under the same identity.
+  {const h=onceHarness(),a=h.actions[kind],real=h.c.rpc;h.c.rpc=lose;await a.press();h.c.rpc=real;a.edit();await a.press();assert.equal(h.saved.size,1);assert.equal(h.sent[0].p_request,'00000000-0000-4000-8000-000000000001');assert.equal(h.store.size,0);n++;}
+  // Saved, reply lost, then edited: refused with an explanation; only the next explicit press is a new record.
+  {const h=onceHarness(),a=h.actions[kind];h.answer(lose);await a.press();h.answer(x=>x);a.edit();await a.press();assert.equal(h.saved.size,1);assert.match(a.text(),/بمحتوى مختلف/);assert.equal(h.store.size,0);await a.press();assert.equal(h.saved.size,2);assert.notEqual(h.sent[1].p_request,h.sent[2].p_request);n++;}
+  // A refusal shows its reason and does not reload; the corrected draft is saved once.
+  {const h=onceHarness(),a=h.actions[kind],real=h.c.rpc;h.c.rpc=async()=>h.refuse('42501');await a.press();assert.match(a.text(),/مرفوض/);assert.equal(h.loads.length,0);h.c.rpc=real;await a.press();assert.equal(h.saved.size,1);assert.equal(h.store.size,0);n++;}
+  // An answer without a confirmed save is not success.
+  {const h=onceHarness(),a=h.actions[kind];h.answer(()=>({}));await a.press();assert.match(a.text(),/لم يصل تأكيد/);assert.equal(h.store.size,1);n++;}
+  // The account changed while waiting: the old answer is not shown as success and the old identity is not used by the new account.
+  {const h=onceHarness(),a=h.actions[kind];h.answer(x=>{switchAccount(h);return x});await a.press();assert.doesNotMatch(a.text(),/✅|تم حفظ/);assert.equal([...h.store.keys()][0],'ff-once-'+kind+'-A');h.answer(x=>x);await a.press();assert.notEqual(h.sent[0].p_request,h.sent[1].p_request);n++;}
  }
- assert.equal(n,4);console.log('PASS unclear saves: '+n+' cases; complaints and compensation codes reload their list instead of reporting a failure');
+ // A code from the earlier attempt that is no longer usable is not presented as a good code.
+ {const h=onceHarness(),a=h.actions.reward;h.answer(lose);await a.press();h.answer(x=>({...x,status:'void'}));await a.press();assert.match(a.text(),/مستخدم أو ملغى/);assert.doesNotMatch(a.text(),/✅/);n++;}
+ // The record of the earlier attempt is gone: its identity is dropped, so the form is not stuck.
+ {const h=onceHarness();h.c.rpc=async()=>h.refuse('55000');await h.actions.case.press();assert.equal(h.store.size,0);n++;}
+ assert.equal(n,16);console.log('PASS complaints and reward codes: '+n+' cases; a lost reply never creates a second record');
 }
 async function main(){
  let count=0;
@@ -172,4 +207,4 @@ async function outcomeChecks(){
  {const h=submitHarness();const key='ff27-request-A-reservation';h.store.set(key,JSON.stringify({digest:'010203',request:'request-res'}));h.c.rpc=async(n,args)=>{h.sent.push(args);return {state:'confirmed',result:{reservation_id:'00000000-0000-4000-8000-000000000001'}}};await h.c.ff27Submit('reservation',{name:'same'});assert.equal(h.sent.length,1);assert.equal(h.sent[0].p_kind,'reservation_status');assert(!h.store.has(key));n++;}
  assert.equal(n,10);console.log('PASS D129 atomic outcome before retry: '+n+' cases; read before resend, same identity, no false success');
 }
-main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(unclearSaveChecks).catch(e=>{console.error(e);process.exitCode=1});
+main().then(submitChecks).then(connectionChecks).then(outcomeChecks).then(additionChecks).then(onceChecks).catch(e=>{console.error(e);process.exitCode=1});

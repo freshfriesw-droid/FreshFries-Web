@@ -5,6 +5,26 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f6_submit_once_helper",
+      "before": "// Additions: one request identity per actor and order in this tab, kept until the server confirms.\n",
+      "after": "// Complaints and reward codes: one request identity per actor and action in this tab, kept until the server confirms.\n// The server saves an identity once, so pressing again after a lost reply returns the first result.\nasync function ffSubmitOnce(action,input){\n const actor=user?.id,epoch=ff28Epoch,slot='ff-once-'+action+'-'+actor;\n const live=()=>{if(!actor||user?.id!==actor||ff28Epoch!==epoch)throw Error('تغيرت جلسة الحساب؛ راجع القائمة قبل المتابعة')};\n live();\n const prior=sessionStorage.getItem(slot),request=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(prior||'')?prior:crypto.randomUUID();\n const clear=()=>{if(sessionStorage.getItem(slot)===request)sessionStorage.removeItem(slot)};\n sessionStorage.setItem(slot,request);\n let result;\n try{result=await rpc('ff_submit_once',{p_request:request,p_action:action,p_input:input});}\n catch(e){\n  live();\n  // The identity is already used up: the next explicit press is a new operation.\n  if(['PT409','55000'].includes(e.code))clear();\n  if(e.code==='PT409')throw Object.assign(Error('حُفظت المحاولة السابقة بمحتوى مختلف. راجع القائمة، ثم اضغط مرة أخرى إذا أردت تسجيل عملية جديدة'),{code:e.code});\n  throw e;\n }\n live();\n if(result?.saved!==true)throw Error('لم يؤكد الخادم الحفظ');\n clear();return result;\n}\n// Additions: one request identity per actor and order in this tab, kept until the server confirms.\n"
+    },
+    {
+      "id": "f6_case_submit_once",
+      "before": "const r=await rpc('ff41_case_create',{p_kind:kind,",
+      "after": "const r=await ffSubmitOnce('case',{p_kind:kind,"
+    },
+    {
+      "id": "f6_case_recovered_notice",
+      "before": "toast('تم حفظ البلاغ في قاعدة البيانات');",
+      "after": "toast(r.recovered?'البلاغ محفوظ من المحاولة السابقة ولم يتكرر':'تم حفظ البلاغ في قاعدة البيانات');"
+    },
+    {
+      "id": "f6_case_unclear_safe_retry",
+      "before": "  // No error code means no answer from the server: the complaint may already be saved.\n  if(e.code)toast('تعذر حفظ البلاغ: '+e.message);\n  else{await ff41LoadCases();toast('لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. راجع قائمة البلاغات قبل الحفظ مرة أخرى');}",
+      "after": "  // No error code means no answer from the server: the complaint may already be saved. The same button is a safe retry.\n  if(e.code&&e.code!=='PT409')toast('تعذر حفظ البلاغ: '+e.message);\n  else{await ff41LoadCases();toast(e.code?e.message:'لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. اضغط الحفظ مرة أخرى للتأكد دون تكراره');}"
+    },
+    {
       "id": "f10_case_unclear_save_notice",
       "before": " }catch(e){toast('تعذر حفظ البلاغ: '+e.message)}finally{btn.disabled=false;}",
       "after": " }catch(e){\n  // No error code means no answer from the server: the complaint may already be saved.\n  if(e.code)toast('تعذر حفظ البلاغ: '+e.message);\n  else{await ff41LoadCases();toast('لم يصل تأكيد الحفظ؛ قد يكون البلاغ محفوظًا. راجع قائمة البلاغات قبل الحفظ مرة أخرى');}\n }finally{btn.disabled=false;}"

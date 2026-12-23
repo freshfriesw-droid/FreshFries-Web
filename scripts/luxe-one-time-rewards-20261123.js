@@ -94,18 +94,19 @@ issueForm.addEventListener('submit',async ev=>{
  if(!selected.length){$('ffRewardIssueStatus').textContent='اختر الأصناف والكميات من المنيو';return}
  const btn=$('ffRewardIssue');btn.disabled=true;submitBusy=true;
  try{
-  const res=await rpc('ff_reward_issue',{
+  const res=await ffSubmitOnce('reward',{
    p_kind:iff('kind').value,p_name:iff('name').value.trim(),p_phone:iff('phone').value.trim(),
    p_items:selected,p_expiry_date:iff('expiry').value||null
   });
   if(!res?.saved)throw Error('لم يؤكد الخادم إصدار الكود');
   $('ffRewardResult').textContent='الكود: '+res.code;
-  $('ffRewardIssueStatus').textContent='✅ تم إصدار الكود. يُستهلك مرة واحدة بأي فرع. احتفظ به لإرساله للعميل.';
+  $('ffRewardIssueStatus').textContent=res.recovered&&res.status!=='issued'?'⚠️ هذا الكود صدر في المحاولة السابقة، وهو الآن مستخدم أو ملغى. لم يصدر كود جديد.'
+   :(res.recovered?'✅ هذا هو الكود الصادر في المحاولة السابقة؛ لم يتكرر.':'✅ تم إصدار الكود.')+' يُستهلك مرة واحدة بأي فرع. احتفظ به لإرساله للعميل.';
   issueQuantities.clear();renderManagerItems();void managerRefresh();
  }catch(e){
-  // No error code means no answer from the server: a usable code may already exist.
-  if(e.code)$('ffRewardIssueStatus').textContent='⚠️ '+String(e.message||e);
-  else{$('ffRewardIssueStatus').textContent='⚠️ لم يصل تأكيد الإصدار؛ قد يكون الكود صادرًا. راجع قائمة الأكواد قبل الإصدار مرة أخرى، وألغِ أي كود زائد.';void managerRefresh()}
+  // No error code means no answer from the server: a usable code may already exist. The same button is a safe retry.
+  $('ffRewardIssueStatus').textContent='⚠️ '+(e.code?String(e.message||e):'لم يصل تأكيد الإصدار؛ قد يكون الكود صادرًا. اضغط الإصدار مرة أخرى دون تغيير البيانات لاستلام الكود نفسه.');
+  if(!e.code||e.code==='PT409')void managerRefresh();
  }
  finally{btn.disabled=false;submitBusy=false}
 });
