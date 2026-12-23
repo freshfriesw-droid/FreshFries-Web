@@ -5,6 +5,56 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f7_settlement_day_note",
+      "before": "بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>. أما",
+      "after": "بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>، من منتصف الليل إلى منتصف الليل: ما سُلّم بعد الثانية عشرة ليلًا يظهر في تاريخ اليوم التالي حتى لو كان من الوردية نفسها. أما"
+    },
+    {
+      "id": "a05_edit_unknown",
+      "before": "}catch(err){if(epoch===editEpoch)status.textContent='تعذر الحفظ: '+err.message}\n finally{if(epoch===editEpoch)saveBtn.disabled=false}",
+      "after": "}catch(err){if(epoch===editEpoch)status.textContent=ffLost(err)?'⚠️ لم يصل تأكيد من الخادم؛ قد يكون التعديل حُفظ، بما فيه كلمة المرور. أغلق النافذة وافتحها من جديد للتحقق من البيانات، وأعد تعيين كلمة المرور إن كنت غيّرتها.':'تعذر الحفظ: '+err.message}\n finally{if(epoch===editEpoch)saveBtn.disabled=false}"
+    },
+    {
+      "id": "a05_edit_reply",
+      "before": " const result=await res.json().catch(()=>({}));\n if(!res.ok||!result.ok)throw Error(result.error||'تعذر تنفيذ العملية');\n return result;\n}\nlet editEpoch=0;",
+      "after": " return ffFunctionReply(res,'رفض الخادم العملية');\n}\nlet editEpoch=0;"
+    },
+    {
+      "id": "a05_delegation_unknown",
+      "before": "   catch(err){info.textContent=err.message||String(err)}finally{save.disabled=false}\n  });card.append(save);content.append(card)",
+      "after": "   catch(err){await decisionFailed(err)}finally{save.disabled=false}\n  });card.append(save);content.append(card)"
+    },
+    {
+      "id": "a05_decision_failed",
+      "before": "async function refreshAfterDecision(){",
+      "after": "async function decisionFailed(err,hint=''){\n if(!ffLost(err)){info.textContent=err.message||String(err);return}\n const viewer=ff61Viewer(),epoch=ff61SessionEpoch;\n try{await refreshAfterDecision()}catch{}\n if(dialog.open&&ff61Viewer()===viewer&&ff61SessionEpoch===epoch)info.textContent='⚠️ '+ffUnsure+'.'+hint;\n}\nasync function refreshAfterDecision(){"
+    },
+    {
+      "id": "a05_reject_unknown",
+      "before": "     catch(err){info.textContent=err.message||String(err)}finally{reject.disabled=false}\n",
+      "after": "     catch(err){await decisionFailed(err)}finally{reject.disabled=false}\n"
+    },
+    {
+      "id": "a05_approve_unknown",
+      "before": "     }catch(err){info.textContent=err.message||String(err)}finally{accept.disabled=false}\n",
+      "after": "     }catch(err){await decisionFailed(err,' إذا ظهر الطلب مقبولًا في «سجل القرارات» فالحساب أُنشئ، ويمكنك تعيين كلمة مرور جديدة من تعديل الموظف.')}finally{accept.disabled=false}\n"
+    },
+    {
+      "id": "a05_submit_unknown",
+      "before": "}catch(err){info.textContent='تعذر تقديم الطلب: '+(err.message||err)}finally{button.disabled=false}",
+      "after": "}catch(err){\n  info.textContent=ffLost(err)?'لم يصل تأكيد من الخادم، وقد يكون طلبك حُفظ. أعد الإرسال مرة واحدة بعد عودة الاتصال؛ إذا ظهر أن لديك طلبًا معلقًا فطلبك محفوظ، وتواصل مع إدارة المطعم لمعرفة نتيجته لأن رمز المتابعة لم يصلك.':'تعذر تقديم الطلب: '+(err.message||err);\n }finally{button.disabled=false}"
+    },
+    {
+      "id": "a05_request_reply",
+      "before": "  const body=await res.json().catch(()=>({}));\n  if(!res.ok||!body.ok)throw Error(body.error||'تعذر الاتصال بخدمة طلبات الانضمام ('+res.status+')');\n  return body;\n",
+      "after": "  return await ffFunctionReply(res,'رفضت خدمة طلبات الانضمام الطلب');\n"
+    },
+    {
+      "id": "a05_function_reply",
+      "before": "async function ffFetch(url,options){try{return await fetch(url,options)}catch(cause){throw new Error(ffNoAnswer,{cause})}}\n",
+      "after": "async function ffFetch(url,options){try{return await fetch(url,options)}catch(cause){throw new Error(ffNoAnswer,{cause})}}\n// An employee-service answer that is cut off, or comes from a gateway instead of the service, has an unknown result.\nasync function ffFunctionReply(res,text){\n const body=await res.json().catch(()=>null);\n if(res.ok&&body?.ok)return body;\n throw Error(body?.error||(res.status>=400&&res.status<500&&res.status!==408?text+' ('+res.status+')':ffNoAnswer));\n}\n"
+    },
+    {
       "id": "f11_ops_csv_label",
       "before": "'متوسط مدة التسليم (دقيقة)'",
       "after": "'متوسط من إنشاء الطلب للتسليم (دقيقة)'"
