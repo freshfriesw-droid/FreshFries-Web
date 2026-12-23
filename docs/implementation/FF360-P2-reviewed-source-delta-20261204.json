@@ -5,6 +5,71 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f8_consumption_file",
+      "before": "link.download=(isStock(v)?",
+      "after": "link.download=(isConsumption(v)?'FF360-consumption-review-':isStock(v)?"
+    },
+    {
+      "id": "f8_consumption_pdf_title",
+      "before": "(isStock(v)?'حركات المخزون — أدلة حركة فقط':",
+      "after": "(isConsumption(v)?'الاستهلاك النظري مقابل المسجل':isStock(v)?'حركات المخزون — أدلة حركة فقط':"
+    },
+    {
+      "id": "f8_consumption_export",
+      "before": "let rows,pdfRows;if(isStock(v)){rows=stockRows(v);pdfRows=()=>stockPdfRows(v)}",
+      "after": "let rows,pdfRows;if(isConsumption(v)){rows=consumptionRows(v);pdfRows=()=>rows;if(format==='pdf'&&rows.length>250){say('التقرير يتجاوز حد PDF؛ ضيق الفترة أو استخدم CSV/XLSX.','truncated_pdf');return}}else if(isStock(v)){rows=stockRows(v);pdfRows=()=>stockPdfRows(v)}"
+    },
+    {
+      "id": "f8_consumption_view",
+      "before": " function drawStock(v){",
+      "after": " const consumptionLimits='النظري = كمية المبيعات × وصفة الصنف السارية يوم البيع. المسجل = الصرف + عجز الجرد − زيادة الجرد في مخازن الفرع. الهدر مستقل، والمرتجع المالي لا ينقص الكمية المباعة. قراءة فقط؛ لا خصم من المخزون.';\n const consumptionState=x=>x.difference==='0'?'مطابق':x.difference[0]==='-'?'المسجل أقل من النظري بمقدار '+x.difference.slice(1)+' '+x.unit:'المسجل أكثر من النظري بمقدار '+x.difference+' '+x.unit;\n const consumptionCount=x=>x.last_count?'آخر جرد في الفترة: '+x.last_count:'لا جرد في الفترة؛ المسجل هو الصرف اليدوي فقط';\n const consumptionCoverage=v=>'الوحدات المباعة: '+v.sales.units+' · لها وصفة: '+v.sales.units_with_recipe+' · بلا وصفة: '+v.sales.units_without_recipe+' · بلا رمز صنف: '+v.sales.units_without_sku+' · مرتجعات مالية: '+v.sales.refunds;\n function drawConsumption(v){result.replaceChildren();if(!v.gate_enabled){say('بوابة المخزون مغلقة؛ لا توجد قراءة مخولة.','closed');return}\n  const partial=v.sales.units_without_recipe!=='0'||v.sales.units_without_sku!=='0';\n  say(v.has_more?'النتيجة غير مكتملة؛ ضيّق الفترة قبل التصدير.':partial?'تمت القراءة، لكن النظري ناقص: توجد مبيعات بلا وصفة أو بلا رمز صنف.':v.rows.length?'تمت قراءة المقارنة.':'لا توجد مبيعات أو حركات استهلاك في الفترة.',v.has_more?'truncated':'verified');\n  result.append(create('p','ff360-muted',consumptionLimits));const cover=create('p','',consumptionCoverage(v));cover.id='ff360ConsumptionCoverage';result.append(cover);\n  if(v.missing_recipes.length){const gap=create('p','','أصناف مباعة بلا وصفة: '+v.missing_recipes.map(x=>x.sku+' ('+x.units+')').join('، '));gap.id='ff360ConsumptionMissing';result.append(gap)}\n  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360Consumption=x.material_id;card.append(create('h3','',x.code+' · '+x.name),create('p','','النظري '+x.theoretical+' · المسجل '+x.actual+' · الهدر '+x.waste+' '+x.unit),create('p','',consumptionState(x)),create('p','ff360-muted',consumptionCount(x)));result.append(card)}\n }\n function consumptionRows(v){const scope=[v.branch_id,v.start,v.end],rows=[['معرف الفرع','من','إلى','نوع السطر','الرمز','الاسم','الوحدة','النظري','المسجل','الهدر','الفرق (المسجل − النظري)','آخر جرد','حدود القراءة'],[...scope,'تغطية المبيعات','','','','','','','','',consumptionCoverage(v)]];for(const x of v.missing_recipes)rows.push([...scope,'صنف مباع بلا وصفة',x.sku,'','','','','','','','الوحدات المباعة: '+x.units]);for(const x of v.rows)rows.push([...scope,'مادة',x.code,x.name,x.unit,x.theoretical,x.actual,x.waste,x.difference,x.last_count||'لا جرد',consumptionLimits]);return rows}\n function drawStock(v){"
+    },
+    {
+      "id": "f8_consumption_draw",
+      "before": " function draw(v){if(isStock(v)){drawStock(v);return}",
+      "after": " function draw(v){if(isConsumption(v)){drawConsumption(v);return}if(isStock(v)){drawStock(v);return}"
+    },
+    {
+      "id": "f8_consumption_validate",
+      "before": "!(q.action==='f11_stock_movement_evidence'?",
+      "after": "!(q.action==='f8_consumption_review'?consumptionContract.validConsumptionResult(v.result,q):q.action==='f11_stock_movement_evidence'?"
+    },
+    {
+      "id": "f8_consumption_change",
+      "before": "changed(['f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value))",
+      "after": "changed(['f8_cost_evidence','f11_stock_movement_evidence','f8_consumption_review'].includes(reportType.value))"
+    },
+    {
+      "id": "f8_consumption_method",
+      "before": "['product_sales_evidence','f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value)",
+      "after": "['product_sales_evidence','f8_cost_evidence','f11_stock_movement_evidence','f8_consumption_review'].includes(reportType.value)"
+    },
+    {
+      "id": "f8_consumption_shift",
+      "before": "shift.disabled=busy||!c||['f8_cost_evidence','f11_stock_movement_evidence'].includes(reportType.value)",
+      "after": "shift.disabled=busy||!c||['f8_cost_evidence','f11_stock_movement_evidence','f8_consumption_review'].includes(reportType.value)"
+    },
+    {
+      "id": "f8_consumption_complete",
+      "before": ":isStock(v)?v.gate_enabled&&!v.has_more:isCost(v)?",
+      "after": ":isStock(v)||isConsumption(v)?v.gate_enabled&&!v.has_more:isCost(v)?"
+    },
+    {
+      "id": "f8_consumption_request",
+      "before": "if(reportType.value==='f8_cost_evidence'){const q=",
+      "after": "if(reportType.value==='f8_consumption_review'){const q={action:reportType.value,branch_id:c.branch_id,start:start.value,end:end.value};return consumptionContract.validConsumptionRequest(q)&&q.end<=c.business_date?q:null}if(reportType.value==='f8_cost_evidence'){const q="
+    },
+    {
+      "id": "f8_consumption_option",
+      "before": "new Option('حركات المخزون — المخازن التابعة للفرع','f11_stock_movement_evidence'),",
+      "after": "new Option('حركات المخزون — المخازن التابعة للفرع','f11_stock_movement_evidence'),new Option('الاستهلاك النظري مقابل المسجل','f8_consumption_review'),"
+    },
+    {
+      "id": "f8_consumption_contract",
+      "before": "return {validStockMovementRequest,validStockMovementResult};})();\n",
+      "after": "return {validStockMovementRequest,validStockMovementResult};})();\n const consumptionContract=(()=>{\nconst exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));\nconst uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);\nconst text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=300&&!/[\\x00-\\x1f\\x7f]/.test(v);\nconst day=v=>typeof v==='string'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;\nconst quantity=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{0,5}[1-9])?$/.test(v);\nconst signed=v=>typeof v==='string'&&v!=='-0'&&quantity(v.replace(/^-/,''));\nconst micro=v=>{const n=v[0]==='-',[a,b='']=v.replace('-','').split('.'),x=BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'));return n?-x:x};\nfunction validConsumptionRequest(b){return exact(b,['action','branch_id','start','end'])&&b.action==='f8_consumption_review'&&uuid(b.branch_id)&&day(b.start)&&day(b.end)&&b.start<=b.end&&Date.parse(b.end+'T00:00:00Z')-Date.parse(b.start+'T00:00:00Z')<=30*86400000}\nfunction validConsumptionResult(r,b){\n if(!validConsumptionRequest(b)||!exact(r,['mode','branch_id','start','end','timezone','gate_enabled','commercial_activation','stock_moved','limit','has_more','sales','missing_recipes','rows'])||r.mode!=='theoretical_consumption_review_only'||r.branch_id!==b.branch_id||r.start!==b.start||r.end!==b.end||r.timezone!=='Asia/Aden'||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.stock_moved!==false||r.limit!==300||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||!Array.isArray(r.missing_recipes)||r.rows.length>300||r.missing_recipes.length>300||r.has_more&&r.rows.length!==300&&r.missing_recipes.length!==300)return false;\n const s=r.sales,parts=['units_with_recipe','units_without_recipe','units_without_sku'];\n if(!exact(s,['units',...parts,'refunds'])||!['units',...parts].every(k=>quantity(s[k]))||!Number.isSafeInteger(s.refunds)||s.refunds<0||parts.reduce((t,k)=>t+micro(s[k]),0n)!==micro(s.units))return false;\n if(!r.gate_enabled&&(r.rows.length||r.missing_recipes.length||r.has_more||s.units!=='0'||s.refunds))return false;\n if(new Set(r.rows.map(x=>x?.material_id)).size!==r.rows.length||new Set(r.missing_recipes.map(x=>x?.sku)).size!==r.missing_recipes.length)return false;\n if(!r.missing_recipes.every(x=>exact(x,['sku','units'])&&text(x.sku)&&quantity(x.units)&&x.units!=='0'))return false;\n // Every unit without a recipe is named, unless the list itself was cut.\n const named=r.missing_recipes.reduce((t,x)=>t+micro(x.units),0n),want=micro(s.units_without_recipe);\n if(r.missing_recipes.length===300&&r.has_more?named>want:named!==want)return false;\n return r.rows.every(x=>exact(x,['material_id','code','name','unit','theoretical','actual','waste','difference','last_count'])&&uuid(x.material_id)&&text(x.code)&&text(x.name)&&text(x.unit)&&quantity(x.theoretical)&&signed(x.actual)&&quantity(x.waste)&&signed(x.difference)&&micro(x.actual)-micro(x.theoretical)===micro(x.difference)&&(x.last_count===null||day(x.last_count)&&x.last_count>=r.start&&x.last_count<=r.end));\n}\nreturn {validConsumptionRequest,validConsumptionResult};})();\n const isConsumption=v=>v?.mode==='theoretical_consumption_review_only';\n"
+    },
+    {
       "id": "f8_sale_build",
       "before": " if(a==='purchase_match')p.receipt_ids=",
       "after": " if(a==='sale_post'){const x=saleRow();if(!x)return null;p.source_kind=x.source_kind}\n if(a==='purchase_match')p.receipt_ids="
