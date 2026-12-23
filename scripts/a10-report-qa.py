@@ -120,7 +120,8 @@ with sync_playwright() as pw:
  offer_performance:[{offer_name:'عرض مثبت',orders:1,quantity:window.a10SourceDrift==='offer_performance'?3:2,registered_value:money?1000:undefined}],
  internal_low_ratings:money?[{rating_id:'r1',order_number:123,rater_role:'cashier',stars:2,note:window.a10DetailsChanged?'REPLACED-QA':'PRIVATE-QA'}]:[],
  cashier_coordination:[],late_orders:[{order_number:123,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='closed_duration'?80:70,status:'delivered',created_at:'2026-11-25T01:00:00Z'},{order_number:124,branch_name:'فرع اختبار',delivery_minutes:window.a10SourceDrift==='open_duration'?90:75,status:'assigned',created_at:'2026-11-25T01:00:00Z'}],attendance:[{report_day:args.p_from,driver_name:'موصل اختبار',sessions:1,actual_first_checkin:'2026-11-24T04:00:00Z',actual_last_checkout:null,open_session:true,first_checkin:'2026-11-24T05:00:00Z',last_checkout:'2026-11-24T23:00:00Z',work_hours:18}],days:window.a10MetricEvidence?[{work_day:'2026-11-23',orders:2,net:null},{work_day:'2026-11-24',orders:0,net:0},{work_day:'2026-11-25',orders:null,net:50}]:[{work_day:args.p_from,orders:window.a10SourceDrift==='days'?4:3,net:money?4000:undefined}],hourly:window.a10MetricEvidence?[{hour_of_day:8,orders:null},{hour_of_day:9,orders:0},{hour_of_day:10,orders:3}]:[],comparison:window.a10MetricEvidence?{today:{orders:null,net:null},yesterday:{orders:4,net:100}}:{today:{orders:3,delivered:2,net:money?4000:undefined}},
- approval:money&&!args.p_driver&&!args.p_staff&&!args.p_area&&!args.p_item&&!args.p_status&&args.p_from===args.p_to?(window.a10Approval||{}):{},reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined};
+ approval:money&&!args.p_driver&&!args.p_staff&&!args.p_area&&!args.p_item&&!args.p_status&&args.p_from===args.p_to?(window.a10Approval||{}):{},reservation_summary:{total:1,collected:1},dispatch:{offered:2,accepted:1},assignment_review:{manual_requests:2,assigned_without_manual_record:1,automatic_confirmed:1,manual_confirmed:1,special_direct_confirmed:1,evidence_events:3},additions:{count:1,invoiced_count:1},settlements:money?[]:undefined,
+ ...Object.fromEntries(Object.entries(window.a10Limited||{}).map(([key,n])=>[key,Array.from({length:n},(_,k)=>key==='complaints'?{subject:'شكوى '+(k+1),status:'open',branch_name:'القاهرة'}:key==='areas'?{area_name:'منطقة '+(k+1),orders:1,delivered:1,new_customers:0}:{order_number:k+1,branch_name:'القاهرة',reason:'سبب',created_at:'2026-11-25T01:00:00Z'})]))};
  }
  if(name==='ff_report_preset_list')return window.a10Presets;
  if(name==='ff_report_preset_save'){if(window.a10MutationCase!=='preset_missing')window.a10Presets=[{id:'preset-1',title:args.p_title,sections:args.p_sections,trend:args.p_trend}];return null}
@@ -208,6 +209,24 @@ with sync_playwright() as pw:
  assert ['—','2026-11-25'] in metric_rows and ['—','2026-11-23'] in metric_rows
  assert not any('NaN' in cell for row in metric_rows for cell in row)
  print('PASS F11 daily/weekly/monthly/hourly null vs zero, missing comparisons and CSV evidence',flush=True)
+ # F11 #431: a table that reached the server's row limit says so on screen and in CSV and Excel.
+ limit_note='يعرض هذا الجدول '
+ assert page.locator('#ff76Body',has_text=limit_note).count()==0,'short tables carry no note'
+ page.evaluate("window.a10Limited={complaints:80,cancellations:70,areas:39}")
+ page.locator('#ff76Run').click()
+ page.wait_for_function("document.querySelector('#ff76Body [data-report-section=cases]')?.textContent.includes('شكوى 80')")
+ notes=page.locator('#ff76Body p',has_text=limit_note)
+ assert notes.count()==2,notes.all_inner_texts()
+ assert notes.evaluate_all("ps=>ps.map(p=>p.closest('[data-report-section]').dataset.reportSection+':'+p.previousElementSibling.querySelectorAll('tbody tr').length)")==['orders:70','cases:80']
+ with page.expect_download(timeout=30000) as limited_csv:page.locator('#ff76CSV').click()
+ limited_csv.value.save_as(out/'limited.csv')
+ assert (out/'limited.csv').read_text(encoding='utf-8-sig').count(limit_note)==2
+ with page.expect_download(timeout=30000) as limited_xlsx:page.locator('#ff76Excel').click()
+ limited_xlsx.value.save_as(out/'limited.xlsx')
+ from openpyxl import load_workbook as limited_reader
+ limited_book=limited_reader(out/'limited.xlsx');assert sum(limit_note in str(c.value) for row in limited_book.active.iter_rows() for c in row)==2;limited_book.close()
+ page.evaluate("delete window.a10Limited")
+ print('PASS F11 #431 limited report tables are marked on screen, in CSV and in Excel',flush=True)
  page.evaluate("window.a10MetricEvidence=false")
  page.locator('#ff76Run').click()
  page.locator('#ff76Body [data-report-section=finance]').wait_for()
