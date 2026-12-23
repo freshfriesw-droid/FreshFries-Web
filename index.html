@@ -5435,13 +5435,25 @@ const rules={
     "quantity": "qty",
     "evidence_ref": "approval",
     "approval_ref": "approval"
+  },
+  "stock_limit": {
+    "request_id": "uuid",
+    "warehouse_id": "uuid",
+    "material_id": "uuid",
+    "unit": "unit",
+    "minimum": "quantity",
+    "maximum": "quantity",
+    "source_ref": "approval",
+    "approval_ref": "approval",
+    "supersedes": "nullableuuid"
   }
 };
+const micro=v=>{const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'));};
 const ledger=new Set(["journal_manual","journal_reverse","purchase_post","supplier_payment","voucher_post"]);
 function validF8Request(b){
  if(!exact(b,['action','branch_id','command','payload'])||b.action!=='f8_dev'||!uuid(b.branch_id)||!Object.hasOwn(rules,b.command))return false;
  const r=rules[b.command],p=b.payload;
- return exact(p,Object.keys(r))&&Object.entries(r).every(([k,t])=>types[t](p[k]));
+ return exact(p,Object.keys(r))&&Object.entries(r).every(([k,t])=>types[t](p[k]))&&(b.command!=='stock_limit'||micro(p.minimum)<=micro(p.maximum));
 }
 function validF8Result(r,b){
  if(!validF8Request(b)||!exact(r,['mode','branch_id','command','financial_gate','ledger_gate','inventory_gate','commercial_activation','id','request_id'])||r.mode!=='f8_development_only'||r.branch_id!==b.branch_id||r.command!==b.command||r.commercial_activation!==false||['financial_gate','ledger_gate','inventory_gate'].some(k=>typeof r[k]!=='boolean')||(r.ledger_gate&&!r.financial_gate))return false;
@@ -5461,7 +5473,7 @@ const decimal=v=>signed(v)&&!v.startsWith('-');
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v));
 const types={uuid,text,decimal,signed,day,stamp,bool:v=>typeof v==='boolean',nullableuuid:v=>v===null||uuid(v),nullabledecimal:v=>v===null||decimal(v),mode:v=>['fixed','measured_count','measured_quantity'].includes(v)};
-const targets=["journal_manual","journal_reverse","purchase_post","supplier_payment","voucher_post","stock_issue","stock_waste","stock_count_adjust","stock_count","purchase_order","purchase_receive","purchase_lots","purchase_match","stock_dispatch","stock_receive"];
+const targets=["journal_manual","journal_reverse","purchase_post","supplier_payment","voucher_post","stock_issue","stock_waste","stock_count_adjust","stock_count","purchase_order","purchase_receive","purchase_lots","purchase_match","stock_dispatch","stock_receive","stock_limit"];
 const ledger=new Set(["journal_manual","journal_reverse","purchase_post","supplier_payment","voucher_post"]);
 const ledgerLists=new Set(["accounts","matches","purchase_maps","funding_maps","journals","vouchers","voucher_maps"]);
 const shapes={
@@ -5602,12 +5614,39 @@ const f8WorkspaceLists=Object.freeze(Object.keys(shapes));
 
 return {validF8ReviewRequest,validF8ReviewResult};
 })();
+const lim=(()=>{
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=500&&!/[\x00-\x1f\x7f]/.test(v);
+const quantity=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,6})?$/.test(v);
+const signed=v=>typeof v==='string'&&quantity(v.replace(/^-/,''));
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v));
+const micro=v=>{const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))};
+const limitKeys=['limit_id','limit_unit','minimum','maximum','source_ref','approval_ref','recorded_at'];
+const states=new Set(['not_configured','unit_review','limit_review','opening_required','ledger_review','below_minimum','above_maximum','within_limits']);
+const measured=new Set(['below_minimum','above_maximum','within_limits']);
+function validLimitReviewRequest(b){return exact(b,['action','branch_id','warehouse_id'])&&b.action==='f8_limit_review'&&uuid(b.branch_id)&&uuid(b.warehouse_id)}
+function validLimitReviewResult(r,b){
+ if(!validLimitReviewRequest(b)||!exact(r,['mode','branch_id','warehouse_id','gate_enabled','commercial_activation','order_created','limit','has_more','rows'])||r.mode!=='stock_limit_review_only'||r.branch_id!==b.branch_id||r.warehouse_id!==b.warehouse_id||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.order_created!==false||r.limit!==500||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>500||r.has_more&&r.rows.length!==500||!r.gate_enabled&&(r.rows.length!==0||r.has_more))return false;
+ return new Set(r.rows.map(x=>x?.material_id)).size===r.rows.length&&r.rows.every(x=>{
+  if(!exact(x,['material_id','code','name','base_unit',...limitKeys,'quantity','state'])||!uuid(x.material_id)||!text(x.code)||!text(x.name)||!text(x.base_unit)||!states.has(x.state)||x.quantity!==null&&!signed(x.quantity))return false;
+  // A material has either no limit at all or one complete limit; a missing limit is never read as zero.
+  if(x.limit_id===null)return x.state==='not_configured'&&limitKeys.every(k=>x[k]===null);
+  if(x.state==='not_configured'||!uuid(x.limit_id)||!text(x.limit_unit)||!quantity(x.minimum)||!quantity(x.maximum)||micro(x.minimum)>micro(x.maximum)||!text(x.source_ref)||!text(x.approval_ref)||!stamp(x.recorded_at))return false;
+  if((x.limit_unit!==x.base_unit)!==(x.state==='unit_review'))return false;
+  if(!measured.has(x.state))return x.state!=='opening_required'||x.quantity===null;
+  if(!quantity(x.quantity))return false;
+  const q=micro(x.quantity);return x.state===(q<micro(x.minimum)?'below_minimum':q>micro(x.maximum)?'above_maximum':'within_limits');
+ });
+}
+return {validLimitReviewRequest,validLimitReviewResult};
+})();
 const ledger=new Set(['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post']);
-const allTargets=['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post','stock_issue','stock_waste','stock_count','stock_count_adjust','purchase_order','purchase_receive','purchase_lots','purchase_match','stock_dispatch','stock_receive'];
+const allTargets=['journal_manual','journal_reverse','purchase_post','supplier_payment','voucher_post','stock_issue','stock_waste','stock_count','stock_count_adjust','purchase_order','purchase_receive','purchase_lots','purchase_match','stock_dispatch','stock_receive','stock_limit'];
 const targets=allTargets.filter(k=>ledger.has(k)===(currentModule==='accounting'));
 const costContract=ff360PurchaseEvidenceContract();
 function validFinancialRequest(b){return cmd.validF8Request(b)}
-function validFinancialResult(r,b){return b.action==='f8_cost_evidence'?costContract.validF8CostResult(r,b):b.action==='f8_review'?rev.validF8ReviewResult(r,b):cmd.validF8Result(r,b)}
+function validFinancialResult(r,b){return b.action==='f8_limit_review'?lim.validLimitReviewResult(r,b):b.action==='f8_cost_evidence'?costContract.validF8CostResult(r,b):b.action==='f8_review'?rev.validF8ReviewResult(r,b):cmd.validF8Result(r,b)}
 
  const panel=create('section','ff360-module');panel.id='ff360F8Workspace';panel.dir='rtl';
  const owner=actor,epoch=navEpoch,module=currentModule;
@@ -5615,7 +5654,9 @@ function validFinancialResult(r,b){return b.action==='f8_cost_evidence'?costCont
  const input=(id,label,type='text')=>{const x=create('input');x.id=id;x.type=type;x.autocomplete='off';x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
  const select=(id,label)=>{const x=create('select');x.id=id;x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
  const labeled=(name,x)=>{const z=create('label','ff360-muted',name);z.style.cssText='display:block;min-width:0;overflow-wrap:anywhere';z.append(x);return z;};
- const labels={journal_manual:'قيد يومية متوازن',journal_reverse:'قيد عكسي',purchase_post:'ترحيل مطابقة فاتورة شراء',supplier_payment:'تسوية دفعة مورد',voucher_post:'ترحيل سند صندوق',stock_issue:'صرف مخزني',stock_waste:'إثبات هالك',stock_count:'رصد جرد فعلي',stock_count_adjust:'تسوية فرق الجرد',purchase_order:'أمر شراء',purchase_receive:'استلام شراء',purchase_lots:'إثبات دفعات وصلاحية',purchase_match:'مطابقة فاتورة المورد',stock_dispatch:'إرسال تحويل مخزني',stock_receive:'استلام تحويل مخزني'};
+ const labels={journal_manual:'قيد يومية متوازن',journal_reverse:'قيد عكسي',purchase_post:'ترحيل مطابقة فاتورة شراء',supplier_payment:'تسوية دفعة مورد',voucher_post:'ترحيل سند صندوق',stock_issue:'صرف مخزني',stock_waste:'إثبات هالك',stock_count:'رصد جرد فعلي',stock_count_adjust:'تسوية فرق الجرد',purchase_order:'أمر شراء',purchase_receive:'استلام شراء',purchase_lots:'إثبات دفعات وصلاحية',purchase_match:'مطابقة فاتورة المورد',stock_dispatch:'إرسال تحويل مخزني',stock_receive:'استلام تحويل مخزني',stock_limit:'تسجيل حدود المخزون المعتمدة'};
+ const limitStates={not_configured:'لا حد مسجل',unit_review:'وحدة الحد تختلف عن وحدة المادة',limit_review:'الحد يحتاج مراجعة',opening_required:'لا رصيد افتتاحي بعد',ledger_review:'الرصيد يحتاج مراجعة',below_minimum:'أقل من الحد الأدنى',above_maximum:'أعلى من الحد الأقصى',within_limits:'ضمن الحدود'};
+ let limits=null;
  
  
  const branch=select('ff360F8Branch','فرع المعاملات التطويرية'),action=select('ff360F8Action','نوع العملية المالية');
@@ -5802,7 +5843,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  }
  async function digest(b){if(!crypto.subtle)throw Error('digest');const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)));return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');}
  function requestId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
- function resetWorkspace(){costClear();workspace=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
+ function resetWorkspace(){costClear();workspace=null;limits=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
  function loadScope(){
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
@@ -5817,8 +5858,8 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  const changed=()=>{confirm.checked=false;controls()};
  const val=k=>fields[k]?.value?.trim()||'';
  function choice(k,label,items,format=x=>x.name||short(x.id),value=x=>x.id,parent=form){const x=select('ff360F8_'+k,label);x.append(new Option('اختر',''),...items.map(z=>new Option(format(z),String(value(z)))));fields[k]=x;x.onchange=changed;parent.append(labeled(label,x));return x}
- function field(k,label,max=300,type='text',parent=form){const x=input('ff360F8_'+k,label,type);x.maxLength=max;fields[k]=x;x.oninput=x.onchange=changed;if(/(?:quantity|actual|amount|total|debit|credit|qty|unit_price)$/.test(k))x.inputMode='decimal';parent.append(labeled(label,x));return x}
- function common(ks){const names={reference:'مرجع العملية',reason:'سبب العملية',description:'بيان القيد',approval_ref:'مرجع الاعتماد',evidence_ref:'مرجع الدليل',authorization_ref:'مرجع تفويض الجرد'};for(const k of ks){if(k==='business_date'){const x=field(k,'اليوم التشغيلي',10,'date');x.value=workspace.business_date;x.readOnly=true}else field(k,names[k],k==='reference'?160:['reason','description'].includes(k)?500:300)}}
+ function field(k,label,max=300,type='text',parent=form){const x=input('ff360F8_'+k,label,type);x.maxLength=max;fields[k]=x;x.oninput=x.onchange=changed;if(/(?:quantity|minimum|maximum|actual|amount|total|debit|credit|qty|unit_price)$/.test(k))x.inputMode='decimal';parent.append(labeled(label,x));return x}
+ function common(ks){const names={reference:'مرجع العملية',reason:'سبب العملية',description:'بيان القيد',approval_ref:'مرجع الاعتماد',evidence_ref:'مرجع الدليل',source_ref:'بطاقة المادة أو مصدر الحد',authorization_ref:'مرجع تفويض الجرد'};for(const k of ks){if(k==='business_date'){const x=field(k,'اليوم التشغيلي',10,'date');x.value=workspace.business_date;x.readOnly=true}else field(k,names[k],k==='reference'?160:['reason','description'].includes(k)?500:300)}}
  const wchoose=(k='warehouse_id',items=workspace.warehouses)=>choice(k,'المستودع',items,x=>x.code+' · '+x.name);
  const mat=(k='material_id',parent=form)=>choice(k,'المادة',workspace.materials,x=>x.code+' · '+x.name+' · '+x.base_unit,x=>x.id,parent);
  const sup=()=>choice('supplier_id','المورد المعتمد',workspace.suppliers);
@@ -5841,14 +5882,30 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  else if(a==='voucher_post'){const z=choice('voucher_id','سند الصندوق غير المرحل',w.vouchers,x=>x.reference+' · '+x.amount+' ر.ي'),m=choice('map_id','الخريطة المحاسبية المعتمدة',[]);z.onchange=()=>{const a=selected(w.vouchers,'voucher_id');m.replaceChildren(new Option('اختر',''),...w.voucher_maps.filter(x=>a&&x.direction===a.direction&&x.purpose===a.purpose).map(x=>new Option(named(w.accounts,x.cash_account_id)+' / '+named(w.accounts,x.counter_account_id),x.id)));changed()};common(['approval_ref'])}
  else if(a==='stock_dispatch'){wchoose('from_warehouse_id');choice('to_warehouse_id','المستودع المستلم في فرع آخر',w.destinations,x=>branchName(x.branch_id)+' · '+x.code+' · '+x.name);mat();field('quantity','الكمية الأساسية',20);common(['reference','evidence_ref','approval_ref'])}
  else if(a==='stock_receive'){const d=choice('dispatch_id','تحويل وارد غير مستلم',w.incoming,x=>x.reference+' · '+named(w.materials,x.material_id)+' · '+x.quantity+' '+x.unit),q=field('quantity','الكمية المستلمة',20);d.onchange=()=>{q.value=selected(w.incoming,'dispatch_id')?.quantity||'';changed()};common(['evidence_ref','approval_ref'])}
+ else if(a==='stock_limit'){
+  const wh=wchoose(),m=choice('material_id','المادة',[]),now=create('p','ff360-muted'),list=create('div');now.id='ff360F8LimitNow';now.setAttribute('role','status');now.style.overflowWrap='anywhere';list.id='ff360F8LimitList';list.style.overflowWrap='anywhere';
+  const line=x=>x.limit_id?'الحد الحالي: من '+x.minimum+' إلى '+x.maximum+' '+x.limit_unit+' · المصدر: '+x.source_ref+' · الرصيد: '+(x.quantity??'غير مسجل')+' · '+limitStates[x.state]:'لا يوجد حد مسجل لهذه المادة في هذا المستودع.';
+  const show=()=>{const x=limitRow();now.textContent=x?line(x)+' وحدة الإدخال: '+x.base_unit+'.':limits&&limits.warehouse_id===wh.value?'اختر المادة لعرض حدها الحالي.':'اختر المستودع لقراءة حدوده.'};
+  m.onchange=()=>{show();changed()};
+  wh.onchange=()=>{limits=null;m.replaceChildren(new Option('اختر',''));list.replaceChildren();show();changed();if(wh.value)void readLimits(wh.value,m,list,now,show,line)};
+  form.append(now);field('minimum','الحد الأدنى',20);field('maximum','الحد الأقصى',20);common(['source_ref','approval_ref']);form.append(create('p','ff360-muted','سجّل الحد كما هو معتمد في بطاقة المادة. التسجيل لا ينشئ أمر شراء ولا حركة مخزون، والحد السابق يبقى في السجل.'),list);show()}
  controls()
  }
- function build(rid){const c=ctx(),a=action.value,w=workspace;if(!c||!w?.gate_enabled||!targets.includes(a))return null;const keys={journal_manual:['business_date','reference','description','approval_ref'],journal_reverse:['entry_id','business_date','reason','approval_ref'],stock_issue:['material_id','warehouse_id','quantity','reference','reason','approval_ref'],stock_waste:['material_id','warehouse_id','quantity','reference','reason','approval_ref'],stock_count:['warehouse_id','material_id','kind','reference','actual','evidence_ref','authorization_ref'],stock_count_adjust:['count_id','reason','approval_ref'],purchase_order:['supplier_id','warehouse_id','reference','approval_ref'],purchase_receive:['line_id','quantity','reference','evidence_ref','approval_ref'],purchase_lots:['receipt_id','evidence_ref','approval_ref'],purchase_match:['supplier_id','reference','business_date','total','evidence_ref','approval_ref'],purchase_post:['match_id','map_id','approval_ref'],supplier_payment:['journal_id','map_id','business_date','amount','reference','evidence_ref','approval_ref'],voucher_post:['voucher_id','map_id','approval_ref'],stock_dispatch:['material_id','from_warehouse_id','to_warehouse_id','quantity','reference','evidence_ref','approval_ref'],stock_receive:['dispatch_id','quantity','evidence_ref','approval_ref']}[a];const p={request_id:rid};for(const k of keys)p[k]=val(k);
+ const limitRow=()=>limits&&limits.warehouse_id===val('warehouse_id')?limits.rows.find(x=>x.material_id===val('material_id')):undefined;
+ async function readLimits(warehouse,m,list,now,show,line){
+  const c=ctx();if(!c||busy)return;const run=begin(c),here=()=>run.current()&&fields.material_id===m&&val('warehouse_id')===warehouse;now.textContent='جاري قراءة حدود المستودع…';
+  try{const r=await transport({action:'f8_limit_review',branch_id:c.branch_id,warehouse_id:warehouse},run.current,run.connection);if(!here())return;if(!r.gate_enabled)throw Error('closed');
+   limits=r;m.replaceChildren(new Option('اختر',''),...r.rows.map(x=>new Option(x.code+' · '+x.name+' · '+x.base_unit+(x.limit_id?' · من '+x.minimum+' إلى '+x.maximum:''),x.material_id)));show();
+   const set=r.rows.filter(x=>x.limit_id);list.replaceChildren(create('p','ff360-muted','مواد لها حدود: '+set.length+' من '+r.rows.length+(r.has_more?' — القائمة أطول من 500 مادة، وبقيتها غير معروضة.':'')),...set.map(x=>{const card=create('div','ff360-module');card.dataset.f8Limit=x.material_id;card.dataset.state=x.state;card.append(create('strong','',x.code+' · '+x.name),create('p','ff360-muted',line(x)));return card}));
+  }catch{if(here()){limits=null;fields.warehouse_id.value='';now.textContent='تعذرت قراءة حدود المستودع؛ أعد اختيار المستودع للمحاولة. لم يُحفظ شيء.'}}finally{run.finish()}
+ }
+ function build(rid){const c=ctx(),a=action.value,w=workspace;if(!c||!w?.gate_enabled||!targets.includes(a))return null;const keys={journal_manual:['business_date','reference','description','approval_ref'],journal_reverse:['entry_id','business_date','reason','approval_ref'],stock_issue:['material_id','warehouse_id','quantity','reference','reason','approval_ref'],stock_waste:['material_id','warehouse_id','quantity','reference','reason','approval_ref'],stock_count:['warehouse_id','material_id','kind','reference','actual','evidence_ref','authorization_ref'],stock_count_adjust:['count_id','reason','approval_ref'],purchase_order:['supplier_id','warehouse_id','reference','approval_ref'],purchase_receive:['line_id','quantity','reference','evidence_ref','approval_ref'],purchase_lots:['receipt_id','evidence_ref','approval_ref'],purchase_match:['supplier_id','reference','business_date','total','evidence_ref','approval_ref'],purchase_post:['match_id','map_id','approval_ref'],supplier_payment:['journal_id','map_id','business_date','amount','reference','evidence_ref','approval_ref'],voucher_post:['voucher_id','map_id','approval_ref'],stock_dispatch:['material_id','from_warehouse_id','to_warehouse_id','quantity','reference','evidence_ref','approval_ref'],stock_receive:['dispatch_id','quantity','evidence_ref','approval_ref'],stock_limit:['warehouse_id','material_id','minimum','maximum','source_ref','approval_ref']}[a];const p={request_id:rid};for(const k of keys)p[k]=val(k);
  if(a==='journal_manual'){p.lines=rowReaders.map(x=>x());const cents=x=>/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(x)?BigInt(x.split('.')[0])*100n+BigInt((x.split('.')[1]||'').padEnd(2,'0')):null;let dr=0n,cr=0n;for(const x of p.lines){const d=cents(x.debit),e=cents(x.credit);if(d===null||e===null)return null;dr+=d;cr+=e}if(dr!==cr||dr===0n)return null}
  if(a==='stock_count'){const x=w.balances.find(x=>x.warehouse_id===p.warehouse_id&&x.material_id===p.material_id);if(!x)return null;p.expected_book=x.quantity;p.book_updated_at=x.updated_at}
  if(a==='purchase_order')p.lines=rowReaders.map(x=>x());
  if(a==='purchase_receive'){const x=selected(w.purchase_lines,'line_id');if(!x)return null;p.measurements=x.mode==='fixed'?null:val('measurements').split(/[,،]/).map(x=>x.trim())}
  if(a==='purchase_lots'){const x=selected(w.receipts,'receipt_id');if(!x)return null;p.lots=rowReaders.map(x=>x());p.supersedes=x.latest_lot_id}
+ if(a==='stock_limit'){const x=limitRow();if(!x)return null;p.unit=x.base_unit;p.supersedes=x.limit_id}
  if(a==='purchase_match')p.receipt_ids=[...fields.receipt_ids.selectedOptions].map(x=>x.value);
  const req={action:'f8_dev',branch_id:c.branch_id,command:a,payload:p};return validFinancialRequest(req)?req:null
  }

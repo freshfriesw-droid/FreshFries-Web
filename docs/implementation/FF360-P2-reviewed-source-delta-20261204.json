@@ -5,6 +5,71 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f8_limit_build",
+      "before": " if(a==='purchase_match')p.receipt_ids=",
+      "after": " if(a==='stock_limit'){const x=limitRow();if(!x)return null;p.unit=x.base_unit;p.supersedes=x.limit_id}\n if(a==='purchase_match')p.receipt_ids="
+    },
+    {
+      "id": "f8_limit_keys",
+      "before": "stock_receive:['dispatch_id','quantity','evidence_ref','approval_ref']}[a]",
+      "after": "stock_receive:['dispatch_id','quantity','evidence_ref','approval_ref'],stock_limit:['warehouse_id','material_id','minimum','maximum','source_ref','approval_ref']}[a]"
+    },
+    {
+      "id": "f8_limit_form",
+      "before": " controls()\n }\n function build(rid)",
+      "after": " else if(a==='stock_limit'){\n  const wh=wchoose(),m=choice('material_id','المادة',[]),now=create('p','ff360-muted'),list=create('div');now.id='ff360F8LimitNow';now.setAttribute('role','status');now.style.overflowWrap='anywhere';list.id='ff360F8LimitList';list.style.overflowWrap='anywhere';\n  const line=x=>x.limit_id?'الحد الحالي: من '+x.minimum+' إلى '+x.maximum+' '+x.limit_unit+' · المصدر: '+x.source_ref+' · الرصيد: '+(x.quantity??'غير مسجل')+' · '+limitStates[x.state]:'لا يوجد حد مسجل لهذه المادة في هذا المستودع.';\n  const show=()=>{const x=limitRow();now.textContent=x?line(x)+' وحدة الإدخال: '+x.base_unit+'.':limits&&limits.warehouse_id===wh.value?'اختر المادة لعرض حدها الحالي.':'اختر المستودع لقراءة حدوده.'};\n  m.onchange=()=>{show();changed()};\n  wh.onchange=()=>{limits=null;m.replaceChildren(new Option('اختر',''));list.replaceChildren();show();changed();if(wh.value)void readLimits(wh.value,m,list,now,show,line)};\n  form.append(now);field('minimum','الحد الأدنى',20);field('maximum','الحد الأقصى',20);common(['source_ref','approval_ref']);form.append(create('p','ff360-muted','سجّل الحد كما هو معتمد في بطاقة المادة. التسجيل لا ينشئ أمر شراء ولا حركة مخزون، والحد السابق يبقى في السجل.'),list);show()}\n controls()\n }\n const limitRow=()=>limits&&limits.warehouse_id===val('warehouse_id')?limits.rows.find(x=>x.material_id===val('material_id')):undefined;\n async function readLimits(warehouse,m,list,now,show,line){\n  const c=ctx();if(!c||busy)return;const run=begin(c),here=()=>run.current()&&fields.material_id===m&&val('warehouse_id')===warehouse;now.textContent='جاري قراءة حدود المستودع…';\n  try{const r=await transport({action:'f8_limit_review',branch_id:c.branch_id,warehouse_id:warehouse},run.current,run.connection);if(!here())return;if(!r.gate_enabled)throw Error('closed');\n   limits=r;m.replaceChildren(new Option('اختر',''),...r.rows.map(x=>new Option(x.code+' · '+x.name+' · '+x.base_unit+(x.limit_id?' · من '+x.minimum+' إلى '+x.maximum:''),x.material_id)));show();\n   const set=r.rows.filter(x=>x.limit_id);list.replaceChildren(create('p','ff360-muted','مواد لها حدود: '+set.length+' من '+r.rows.length+(r.has_more?' — القائمة أطول من 500 مادة، وبقيتها غير معروضة.':'')),...set.map(x=>{const card=create('div','ff360-module');card.dataset.f8Limit=x.material_id;card.dataset.state=x.state;card.append(create('strong','',x.code+' · '+x.name),create('p','ff360-muted',line(x)));return card}));\n  }catch{if(here()){limits=null;fields.warehouse_id.value='';now.textContent='تعذرت قراءة حدود المستودع؛ أعد اختيار المستودع للمحاولة. لم يُحفظ شيء.'}}finally{run.finish()}\n }\n function build(rid)"
+    },
+    {
+      "id": "f8_limit_names",
+      "before": "evidence_ref:'مرجع الدليل',authorization_ref:'مرجع تفويض الجرد'}",
+      "after": "evidence_ref:'مرجع الدليل',source_ref:'بطاقة المادة أو مصدر الحد',authorization_ref:'مرجع تفويض الجرد'}"
+    },
+    {
+      "id": "f8_limit_decimal",
+      "before": "if(/(?:quantity|actual|",
+      "after": "if(/(?:quantity|minimum|maximum|actual|"
+    },
+    {
+      "id": "f8_limit_reset",
+      "before": " function resetWorkspace(){costClear();workspace=null;",
+      "after": " function resetWorkspace(){costClear();workspace=null;limits=null;"
+    },
+    {
+      "id": "f8_limit_label",
+      "before": "stock_receive:'استلام تحويل مخزني'};\n",
+      "after": "stock_receive:'استلام تحويل مخزني',stock_limit:'تسجيل حدود المخزون المعتمدة'};\n const limitStates={not_configured:'لا حد مسجل',unit_review:'وحدة الحد تختلف عن وحدة المادة',limit_review:'الحد يحتاج مراجعة',opening_required:'لا رصيد افتتاحي بعد',ledger_review:'الرصيد يحتاج مراجعة',below_minimum:'أقل من الحد الأدنى',above_maximum:'أعلى من الحد الأقصى',within_limits:'ضمن الحدود'};\n let limits=null;\n"
+    },
+    {
+      "id": "f8_limit_result",
+      "before": "function validFinancialResult(r,b){return b.action==='f8_cost_evidence'",
+      "after": "function validFinancialResult(r,b){return b.action==='f8_limit_review'?lim.validLimitReviewResult(r,b):b.action==='f8_cost_evidence'"
+    },
+    {
+      "id": "f8_limit_all_targets",
+      "before": "'purchase_match','stock_dispatch','stock_receive'];\nconst targets=allTargets",
+      "after": "'purchase_match','stock_dispatch','stock_receive','stock_limit'];\nconst targets=allTargets"
+    },
+    {
+      "id": "f8_limit_contract",
+      "before": "return {validF8ReviewRequest,validF8ReviewResult};\n})();\n",
+      "after": "return {validF8ReviewRequest,validF8ReviewResult};\n})();\nconst lim=(()=>{\nconst exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));\nconst uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);\nconst text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=500&&!/[\\x00-\\x1f\\x7f]/.test(v);\nconst quantity=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$/.test(v);\nconst signed=v=>typeof v==='string'&&quantity(v.replace(/^-/,''));\nconst stamp=v=>typeof v==='string'&&/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v));\nconst micro=v=>{const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))};\nconst limitKeys=['limit_id','limit_unit','minimum','maximum','source_ref','approval_ref','recorded_at'];\nconst states=new Set(['not_configured','unit_review','limit_review','opening_required','ledger_review','below_minimum','above_maximum','within_limits']);\nconst measured=new Set(['below_minimum','above_maximum','within_limits']);\nfunction validLimitReviewRequest(b){return exact(b,['action','branch_id','warehouse_id'])&&b.action==='f8_limit_review'&&uuid(b.branch_id)&&uuid(b.warehouse_id)}\nfunction validLimitReviewResult(r,b){\n if(!validLimitReviewRequest(b)||!exact(r,['mode','branch_id','warehouse_id','gate_enabled','commercial_activation','order_created','limit','has_more','rows'])||r.mode!=='stock_limit_review_only'||r.branch_id!==b.branch_id||r.warehouse_id!==b.warehouse_id||typeof r.gate_enabled!=='boolean'||r.commercial_activation!==false||r.order_created!==false||r.limit!==500||typeof r.has_more!=='boolean'||!Array.isArray(r.rows)||r.rows.length>500||r.has_more&&r.rows.length!==500||!r.gate_enabled&&(r.rows.length!==0||r.has_more))return false;\n return new Set(r.rows.map(x=>x?.material_id)).size===r.rows.length&&r.rows.every(x=>{\n  if(!exact(x,['material_id','code','name','base_unit',...limitKeys,'quantity','state'])||!uuid(x.material_id)||!text(x.code)||!text(x.name)||!text(x.base_unit)||!states.has(x.state)||x.quantity!==null&&!signed(x.quantity))return false;\n  // A material has either no limit at all or one complete limit; a missing limit is never read as zero.\n  if(x.limit_id===null)return x.state==='not_configured'&&limitKeys.every(k=>x[k]===null);\n  if(x.state==='not_configured'||!uuid(x.limit_id)||!text(x.limit_unit)||!quantity(x.minimum)||!quantity(x.maximum)||micro(x.minimum)>micro(x.maximum)||!text(x.source_ref)||!text(x.approval_ref)||!stamp(x.recorded_at))return false;\n  if((x.limit_unit!==x.base_unit)!==(x.state==='unit_review'))return false;\n  if(!measured.has(x.state))return x.state!=='opening_required'||x.quantity===null;\n  if(!quantity(x.quantity))return false;\n  const q=micro(x.quantity);return x.state===(q<micro(x.minimum)?'below_minimum':q>micro(x.maximum)?'above_maximum':'within_limits');\n });\n}\nreturn {validLimitReviewRequest,validLimitReviewResult};\n})();\n"
+    },
+    {
+      "id": "f8_limit_target",
+      "before": "\"purchase_match\",\"stock_dispatch\",\"stock_receive\"];\nconst ledger=new Set([\"journal_manual\"",
+      "after": "\"purchase_match\",\"stock_dispatch\",\"stock_receive\",\"stock_limit\"];\nconst ledger=new Set([\"journal_manual\""
+    },
+    {
+      "id": "f8_limit_order",
+      "before": " return exact(p,Object.keys(r))&&Object.entries(r).every(([k,t])=>types[t](p[k]));\n}\nfunction validF8Result(",
+      "after": " return exact(p,Object.keys(r))&&Object.entries(r).every(([k,t])=>types[t](p[k]))&&(b.command!=='stock_limit'||micro(p.minimum)<=micro(p.maximum));\n}\nfunction validF8Result("
+    },
+    {
+      "id": "f8_limit_rule",
+      "before": "    \"dispatch_id\": \"uuid\",\n    \"quantity\": \"qty\",\n    \"evidence_ref\": \"approval\",\n    \"approval_ref\": \"approval\"\n  }\n};\n",
+      "after": "    \"dispatch_id\": \"uuid\",\n    \"quantity\": \"qty\",\n    \"evidence_ref\": \"approval\",\n    \"approval_ref\": \"approval\"\n  },\n  \"stock_limit\": {\n    \"request_id\": \"uuid\",\n    \"warehouse_id\": \"uuid\",\n    \"material_id\": \"uuid\",\n    \"unit\": \"unit\",\n    \"minimum\": \"quantity\",\n    \"maximum\": \"quantity\",\n    \"source_ref\": \"approval\",\n    \"approval_ref\": \"approval\",\n    \"supersedes\": \"nullableuuid\"\n  }\n};\nconst micro=v=>{const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'));};\n"
+    },
+    {
       "id": "f7_settlement_day_note",
       "before": "بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>. أما",
       "after": "بحسب <b>تاريخ التسليم بتوقيت صنعاء</b>، من منتصف الليل إلى منتصف الليل: ما سُلّم بعد الثانية عشرة ليلًا يظهر في تاريخ اليوم التالي حتى لو كان من الوردية نفسها. أما"
