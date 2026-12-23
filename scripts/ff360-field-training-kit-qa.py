@@ -14,10 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "implementation"
 PREFIX = "FF360-field-training-"
 KEYS = {"key", "sort_order", "category", "title", "expected", "priority"}
-# D163/D166: the live catalog still contains a conflicting legacy acceptance case.
-# Retain its exact definition and history; the local current-release worksheet must
-# not count it as executed until the reviewed replacement scope is synchronized.
-PENDING_SCOPE_RECONCILIATION = {"ff360_progress_manager_scope"}
+# D163/D166: the replacement scope is active in the live catalog since 2026-12-23.
+# Historical worksheets stay with their original release and are not migrated.
+PENDING_SCOPE_RECONCILIATION = set()
+RETIRED_SCOPE_KEY = "ff360_progress_manager_scope"
+CURRENT_SCOPE_KEY = "ff360_governance_evidence_scope"
+CURRENT_CATALOG_DIGEST = "f1a5ff7baa9f8a57134698fd442e3189"
 HEADER = ["رمز السيناريو", "ترتيب المصدر", "القسم", "السيناريو", "الأولوية",
           "النتيجة المطلوبة (من الكتالوج)", "حالة محلية", "الإصدار المختبر",
           "الفرع", "الدور", "نوع الجهاز", "النظام والمتصفح",
@@ -51,6 +53,9 @@ def verify(j, rows, md):
     assert cases == sorted(cases, key=lambda r: (r["sort_order"], r["key"]))
     assert j["active"] == len(cases)
     assert Counter(r["priority"] for r in cases) == Counter({k:j[k] for k in ("critical","high","medium")})
+    assert j["catalog_digest"] == CURRENT_CATALOG_DIGEST, "catalog revision mismatch"
+    assert not any(r["key"] == RETIRED_SCOPE_KEY for r in cases)
+    assert sum(r["key"] == CURRENT_SCOPE_KEY and r["sort_order"] == 376 and r["priority"] == "critical" for r in cases) == 1
     assert hashlib.md5(canonical(cases)).hexdigest() == j["catalog_digest"], "catalog fingerprint changed"
     assert rows[0] == HEADER and len(rows) == len(cases) + 1
     for row, item in zip(rows[1:], cases):
@@ -248,22 +253,27 @@ def test_evidence_validator(j, rows):
                           (8,""), (12,"2026-12-11T07:00:00Z"), (13,""), (14,"")]:
         x = copy.deepcopy(base); x[1][column] = value
         deny("invalid column "+str(column), x)
-    # The legacy catalog case is retained, but cannot certify execution under
-    # the retired scope. Other catalog cases retain their ordinary behavior.
-    legacy_index = next(i for i, row in enumerate(rows) if row[0] == "ff360_progress_manager_scope")
-    assert initial["pending_scope_reconciliation_keys"] == ["ff360_progress_manager_scope"]
-    for state in ("passed", "failed"):
+    # The new active scope follows ordinary evidence rules; the retired key cannot
+    # be accepted as an observation in this current-release worksheet.
+    current_index = next(i for i, row in enumerate(rows) if row[0] == CURRENT_SCOPE_KEY)
+    assert initial["pending_scope_reconciliation_keys"] == []
+    for state in ("passed", "failed", "blocked"):
         x = copy.deepcopy(rows)
-        x[legacy_index][6:] = base[1][6:]
-        x[legacy_index][6] = state
+        x[current_index][6:] = base[1][6:]
+        x[current_index][6] = state
         if state == "failed":
-            x[legacy_index][15] = "synthetic failure"
-        deny("legacy scope recorded as " + state, x)
+            x[current_index][15] = "synthetic failure"
+        if state == "blocked":
+            x[current_index][13:16] = ["", "", "synthetic missing prerequisite"]
+        result = check(x)
+        assert result[state] == 1
+        assert result["executed_catalog_keys"] == (0 if state == "blocked" else 1)
+        assert result["missing_catalog_keys"] == 0 and result["field_acceptance"] is False
+        x[current_index][0] = RETIRED_SCOPE_KEY
+        deny("retired scope recorded as " + state, x)
     x = copy.deepcopy(rows)
-    x[legacy_index][6:] = blocked[1][6:]
-    result = check(x)
-    assert result["blocked"] == 1 and result["executed_catalog_keys"] == 0
-    assert result["missing_catalog_keys"] == 0 and result["field_acceptance"] is False
+    x[current_index][0] = RETIRED_SCOPE_KEY
+    deny("retired untested row", x)
     x = copy.deepcopy(failed); x[1][15] = ""; deny("missing failure reason", x)
     x = copy.deepcopy(blocked); x[1][15] = ""; deny("missing blocker reason", x)
     x = copy.deepcopy(rows); x[1][14] = "synthetic reference"; deny("untested evidence", x)
