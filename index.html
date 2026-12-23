@@ -2904,10 +2904,12 @@ const ff49CleanLine=x=>String(x||'').replace(/[\u200b\u200e\u200f\u202a-\u202e\u
 const ff49QuantityWord='(?:واحد|واحده|حبه|حبتين|اثنين|اثنان|اتنين|اثنتين|ثنتين|ثلاث|ثلاثه|تلاته|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه|ثمان|ثماني|ثمانيه|تسع|تسعه|عشر|عشره)';
 // Match only the normalized label. Slice the original string so addresses, names and notes keep their spelling.
 const ff49FieldLabels=[
- [/^(?:رقم\s*(?:العميل|الهاتف|التلفون|التليفون|الجوال|الموبايل)?|(?:ال)?هاتف(?:\s*العميل)?|(?:ال)?(?:جوال|تلفون|تليفون|موبايل))(?=$|[\s:：+\d-])/u,'phone'],
+ // Spelling variants count as a phone or fee only when a number follows, so "الجوال مغلق" stays a note.
+ [/^(?:رقم\s*)?(?:ال)?(?:هاتف|جوال|تلفون|تليفون|موبايل)(?=\s*[:：]?\s*\+?\d)/u,'phone'],
+ [/^(?:(?:اجره|رسوم)\s*)?توصيل(?=\s*[:：]?\s*\d+(?:\.\d+)?\s*(?:ريال)?$)/u,'fee'],
+ [/^(?:رقم\s*(?:العميل|الهاتف|التلفون)?|هاتف(?:\s*العميل)?|جوال|تلفون|موبايل)(?=$|[\s:：+\d-])/u,'phone'],
  [/^(?:المنطقه|منطقه|العنوان|عنوان)(?=$|[\s:：-])/u,'area'],
  [/^(?:اجره\s*التوصيل|رسوم\s*التوصيل|التوصيل)(?=$|[\s:：\d-])/u,'fee'],
- [/^(?:(?:اجره|رسوم)\s*)?توصيل(?=\s*[:：]?\s*\d)/u,'fee'],
  [/^(?:اسم\s*الموصل|الموصل|موصل)(?=$|[\s:：-])/u,'driver'],
  [/^(?:اسم\s*العميل|العميل)(?=$|[\s:：-])/u,'customer'],
  [/^(?:ملاحظات|ملاحظه)(?=$|[\s:：-])/u,'note'],
@@ -2959,7 +2961,7 @@ function ff49ParseItemsAndNotes(value, options={}){
    }else{
     if(!value){fail(raw,line,'أدخل قيمة الحقل بعد اسمه');continue}
     if(key==='fee'){
-     const amount=norm(value).replace(/[,،\s]/g,'');
+     const amount=norm(value).replace(/\s*ريال$/u,'').replace(/[,،\s]/g,'');
      if(!/^\d+(?:\.\d+)?$/.test(amount)||!Number.isFinite(Number(amount))){fail(raw,line,'أجرة التوصيل غير صحيحة');continue}
      value=Number(amount);
     }else if(key==='phone'){

@@ -30,14 +30,14 @@
       "after": "  const source=ff49CleanLine(lines[k]),line=k+1;\n  // A list bullet is layout, not text. A bare minus touching a digit stays ambiguous and is refused below.\n  const raw=source.replace(/^(?:[-–—*]\\s+|[•·▪●]\\s*)/u,''),text=norm(raw);if(!raw)continue;\n  const field=ff49ReadField(raw,text);\n"
     },
     {
-      "id": "f6_parser_fee_label",
-      "before": " [/^(?:اجره\\s*التوصيل|رسوم\\s*التوصيل|التوصيل)(?=$|[\\s:：\\d-])/u,'fee'],",
-      "after": " [/^(?:اجره\\s*التوصيل|رسوم\\s*التوصيل|التوصيل)(?=$|[\\s:：\\d-])/u,'fee'],\n [/^(?:(?:اجره|رسوم)\\s*)?توصيل(?=\\s*[:：]?\\s*\\d)/u,'fee'],"
+      "id": "f6_parser_fee_currency",
+      "before": "     const amount=norm(value).replace(/[,،\\s]/g,'');",
+      "after": "     const amount=norm(value).replace(/\\s*ريال$/u,'').replace(/[,،\\s]/g,'');"
     },
     {
       "id": "f6_parser_contact_labels",
-      "before": " [/^(?:رقم\\s*(?:العميل|الهاتف|التلفون)?|هاتف(?:\\s*العميل)?|جوال|تلفون|موبايل)(?=$|[\\s:：+\\d-])/u,'phone'],",
-      "after": " [/^(?:رقم\\s*(?:العميل|الهاتف|التلفون|التليفون|الجوال|الموبايل)?|(?:ال)?هاتف(?:\\s*العميل)?|(?:ال)?(?:جوال|تلفون|تليفون|موبايل))(?=$|[\\s:：+\\d-])/u,'phone'],"
+      "before": "const ff49FieldLabels=[\n",
+      "after": "const ff49FieldLabels=[\n // Spelling variants count as a phone or fee only when a number follows, so \"الجوال مغلق\" stays a note.\n [/^(?:رقم\\s*)?(?:ال)?(?:هاتف|جوال|تلفون|تليفون|موبايل)(?=\\s*[:：]?\\s*\\+?\\d)/u,'phone'],\n [/^(?:(?:اجره|رسوم)\\s*)?توصيل(?=\\s*[:：]?\\s*\\d+(?:\\.\\d+)?\\s*(?:ريال)?$)/u,'fee'],\n"
     },
     {
       "id": "f6_parser_item_loss_helpers",

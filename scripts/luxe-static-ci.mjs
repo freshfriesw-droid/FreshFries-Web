@@ -419,15 +419,15 @@ for(const [text,qty,note] of [['- 2 تشكن',2,''],['• 2 تشكن حار',2,'
 const copied=lossRun('\u200f1 تشكن\n\u202a+967 777 123 456\u202c\n\u200fشارع القاهرة\n\u200f٥٠٠\n- اتصل قبل الوصول');
 assert.deepEqual({...copied.meta},{phone:'+967777123456',area:'شارع القاهرة',fee:500});
 assert.equal(copied.errors.length,0);assert.equal(copied.notes,'اتصل قبل الوصول');
-for(const label of ['رقم الجوال: 777123456','الجوال 777123456','التليفون：٧٧٧١٢٣٤٥٦','رقم الموبايل 777123456'])
+for(const label of ['رقم الجوال: 777123456','الجوال 777123456','التليفون：٧٧٧١٢٣٤٥٦','رقم الموبايل 777123456','رقم الهاتف 777123456'])
  assert.equal(lossRun('1 تشكن\n'+label).meta.phone,'777123456',label);
-for(const label of ['توصيل 500','توصيل: ٥٠٠','اجرة توصيل 500'])assert.equal(lossRun('1 تشكن\n'+label).meta.fee,500,label);
+for(const label of ['توصيل 500','توصيل: ٥٠٠','اجرة توصيل 500','توصيل 500 ريال','التوصيل 500 ريال'])assert.equal(lossRun('1 تشكن\n'+label).meta.fee,500,label);
 assert.equal(lossRun('1 تشكن\nتوصيل سريع لو سمحت').notes,'توصيل سريع لو سمحت');
 for(const line of ['فرايز','500']){
  const v=lossRun('1 تشكن\n777123456\n'+line);
  assert.equal(v.meta.area,undefined,line);assert.ok(v.errors.length===1&&v.errors[0].line===3,line);
 }
-for(const note of ['بدون شطة','بدون كاتشب','ثلاثة أشخاص','و شكرا','اتصل 2 مرات'])assert.equal(lossRun('1 تشكن\n'+note).notes,note);
+for(const note of ['بدون شطة','بدون كاتشب','ثلاثة أشخاص','و شكرا','اتصل 2 مرات','توصيل 7 مساءً','توصيل 2 طابق','الجوال مغلق','الهاتف لا يعمل'])assert.equal(lossRun('1 تشكن\n'+note).notes,note);
 console.log('PASS #61: joined, bulleted, worded and copied order lines are priced or refused, never silently noted');
 
 
