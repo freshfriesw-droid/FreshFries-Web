@@ -230,7 +230,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  qa_before=(base/qa_asset).read_bytes()
  qa_after=(root/qa_asset).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(qa_before)).encode()+b'\x00'+qa_before).hexdigest()=='4c9fc3b597be3cd2e8ebaba8b408ade352230e12'
- assert hashlib.sha1(b'blob '+str(len(qa_after)).encode()+b'\x00'+qa_after).hexdigest()=='fa414feb52b67b59b46bad735000440c3832dab4'
+ assert hashlib.sha1(b'blob '+str(len(qa_after)).encode()+b'\x00'+qa_after).hexdigest()=='04c5d1449b87e3f94aabe5ee0df84513f64ea28f'
  assert b'a05-edge-qa' not in (root/'index.html').read_bytes()
  current_assets[qa_asset]=hashlib.sha256(qa_before).hexdigest()
  # F10 #368: the exact reviewed Worker boundary QA module is test-only.
