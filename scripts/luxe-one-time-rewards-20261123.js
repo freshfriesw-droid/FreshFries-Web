@@ -28,7 +28,12 @@ manager.innerHTML='<h2>🎟️ أكواد التعويض والجوائز وال
 '<div id="ffRewardManagerItems"></div><button class="primary" type="submit" id="ffRewardIssue">إصدار كود جديد</button></form>'+
 '<p id="ffRewardIssueStatus" role="status"></p><div id="ffRewardResult"></div>'+
 '<div class="actions"><button id="ffRewardCodesRefresh" class="outline" type="button">📋 الأكواد الصادرة</button></div>'+
-'<div id="ffRewardCodesList"></div>';
+'<div id="ffRewardCodesList"></div>'+
+'<h3>📊 تقرير التعويضات والجوائز والضيافة</h3><p class="muted">حسب اليوم التشغيلي لإصدار الكود. الأصناف بالعدد فقط؛ لا يحسب التقرير تكلفتها.</p>'+
+'<form id="ffRewardReportForm"><div class="ff-reward-form"><label>من يوم<input name="from" type="date" required></label><label>إلى يوم<input name="to" type="date" required></label>'+
+'<label>النوع<select name="kind"><option value="">الكل</option><option value="compensation">تعويض</option><option value="prize">جائزة</option><option value="hospitality">ضيافة</option></select></label>'+
+'<button class="primary" type="submit" id="ffRewardReportRun">عرض التقرير</button><button class="outline" type="button" id="ffRewardReportCsv" disabled>تنزيل CSV</button></div></form>'+
+'<p id="ffRewardReportStatus" role="status"></p><div id="ffRewardReportResult"></div>';
 $('staffView')?.prepend(manager);
 const service=el('div');service.id='ffRewardService';service.hidden=true;
 service.innerHTML='<div class="ff-reward-form"><label>🎟️ كود خصم<input id="ffRewardServiceCode" placeholder="FF-XXXX-XXXX-XXXX-XXXX" autocomplete="off"></label><button type="button" id="ffRewardServiceApply" class="primary">🔎 عرض أصناف التعويض</button></div>';
@@ -58,7 +63,7 @@ function syncRole(){
  cashier.hidden=!(authed()&&role()==='cashier');
 }
 window.addEventListener('ff-assembly-snapshot-success',syncRole);
-window.addEventListener('ff-luxe-session-reset',()=>{catalog=[];issueQuantities.clear();chosen=null;token=null;submitBusy=false;manager.hidden=true;service.hidden=true;cashier.hidden=true;if(dialog.open)dialog.close()});
+window.addEventListener('ff-luxe-session-reset',()=>{clearRewardReport();$('ffRewardReportForm').reset();$('ffRewardCodesList').replaceChildren();$('ffRewardResult').textContent='';catalog=[];issueQuantities.clear();chosen=null;token=null;submitBusy=false;manager.hidden=true;service.hidden=true;cashier.hidden=true;if(dialog.open)dialog.close()});
 setInterval(syncRole,8000);syncRole();
 async function loadCatalog(){
  if(catalog.length)return catalog;
@@ -110,6 +115,60 @@ issueForm.addEventListener('submit',async ev=>{
  }
  finally{btn.disabled=false;submitBusy=false}
 });
+const rewardKinds={compensation:'تعويض',prize:'جائزة',hospitality:'ضيافة'},rewardStates={redeemed:'مستخدم',available:'متاح',expired:'منتهٍ دون استخدام',void:'ملغى'},rewardChannels={delivery:'توصيل',reservation:'حجز',cashier_pickup:'استلام من الكاشير'};
+// An unused code past its expiry is refused by the server, so it is never shown as available.
+const rewardState=(x,now)=>x.status==='issued'?(x.expires_at&&Date.parse(x.expires_at)<=now?'expired':'available'):x.status;
+// The operating day starts at 08:00 in Sana'a (UTC+3), as in every other report.
+const rewardDay=t=>new Date(Date.parse(t)-5*3600000).toISOString().slice(0,10);
+const REWARD_READ=150;
+// Totals of the codes issued in the period. It refuses a period older than what one reading holds instead of showing part of it.
+function rewardReport(rows,{from,to,kind},now){
+ const text=v=>typeof v==='string'&&v.trim().length>0,time=v=>text(v)&&Number.isFinite(Date.parse(v)),seen=new Set();
+ if(!Array.isArray(rows)||rows.length>REWARD_READ||!rows.every(x=>x&&text(x.id)&&!seen.has(x.id)&&seen.add(x.id)&&text(x.code)&&rewardKinds[x.kind]&&['issued','redeemed','void'].includes(x.status)&&time(x.issued_at)&&(x.expires_at==null||time(x.expires_at))&&(x.status==='redeemed')===Boolean(x.redeemed_channel)&&(!x.redeemed_channel||rewardChannels[x.redeemed_channel])&&Array.isArray(x.items)&&x.items.length>0&&x.items.every(y=>text(y?.name)&&Number.isInteger(Number(y.qty))&&Number(y.qty)>0)))throw Error('shape');
+ const oldest=rows.length===REWARD_READ?rows.map(x=>rewardDay(x.issued_at)).sort()[0]:null;
+ if(oldest&&from<=oldest)return {incomplete:oldest};
+ const list=rows.filter(x=>{const d=rewardDay(x.issued_at);return d>=from&&d<=to&&(!kind||x.kind===kind)}).map(x=>({day:rewardDay(x.issued_at),kind:x.kind,state:rewardState(x,now),channel:x.redeemed_channel||null,used:x.redeemed_at?rewardDay(x.redeemed_at):null,items:x.items.map(y=>({name:y.name,qty:Number(y.qty)})),customer:String(x.recipient_phone||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g,'').slice(-9),name:x.recipient_name}));
+ const kinds={},items=new Map(),channels={},customers=new Map();
+ for(const x of list){
+  const k=kinds[x.kind]??={total:0,redeemed:0,available:0,expired:0,void:0};k.total++;k[x.state]++;
+  if(x.channel)channels[x.channel]=(channels[x.channel]||0)+1;
+  if(x.state==='redeemed'||x.state==='available')for(const y of x.items){const n=items.get(y.name)||{redeemed:0,available:0};n[x.state]+=y.qty;items.set(y.name,n);}
+  if(x.customer&&x.state!=='void'){const c=customers.get(x.customer)||{name:x.name,count:0};c.count++;customers.set(x.customer,c);}
+ }
+ return {list,kinds,channels,items:[...items].map(([name,n])=>({name,...n})).sort((a,b)=>b.redeemed-a.redeemed||b.available-a.available||a.name.localeCompare(b.name,'ar')),repeated:[...customers.values()].filter(c=>c.count>1).sort((a,b)=>b.count-a.count)};
+}
+let rewardReportData=null,rewardReportTicket=0;
+function clearRewardReport(message=''){rewardReportTicket++;rewardReportData=null;$('ffRewardReportResult').replaceChildren();$('ffRewardReportCsv').disabled=true;$('ffRewardReportRun').disabled=false;$('ffRewardReportStatus').textContent=message;}
+function drawRewardReport(r){
+ const out=$('ffRewardReportResult'),table=(heads,rows)=>{const box=el('div'),t=el('table'),h=t.createTHead().insertRow(),b=t.createTBody();box.style.overflowX='auto';t.style.cssText='width:100%;border-collapse:collapse;margin:8px 0';for(const x of heads){const c=el('th',x);c.scope='col';c.style.cssText='text-align:start;padding:6px;border-bottom:2px solid #c62239';h.append(c);}for(const row of rows){const l=b.insertRow();for(const x of row){const c=l.insertCell();c.textContent=String(x);c.style.cssText='padding:6px;border-bottom:1px solid #ccc';}}box.append(t);return box;};
+ const states=Object.keys(rewardStates),kinds=Object.entries(r.kinds);out.replaceChildren();if(!r.list.length)return;
+ out.append(table(['النوع','صدر',...states.map(x=>rewardStates[x])],[...kinds.map(([k,n])=>[rewardKinds[k],n.total,...states.map(x=>n[x])]),...(kinds.length>1?[['المجموع',r.list.length,...states.map(x=>kinds.reduce((s,[,n])=>s+n[x],0))]]:[])]));
+ if(r.items.length)out.append(el('h4','الأصناف المجانية'),table(['الصنف','صُرف','متاح لم يُصرف'],r.items.map(x=>[x.name,x.redeemed,x.available])));
+ const channels=Object.entries(r.channels);if(channels.length)out.append(el('p','طريقة الاستلام: '+channels.map(([k,n])=>rewardChannels[k]+' '+n).join(' · ')));
+ if(r.repeated.length)out.append(el('h4','عملاء لهم أكثر من كود في الفترة'),table(['العميل','عدد الأكواد'],r.repeated.map(x=>[x.name,x.count])));
+}
+$('ffRewardReportForm').addEventListener('input',()=>clearRewardReport());
+$('ffRewardReportForm').addEventListener('submit',async ev=>{
+ ev.preventDefault();if(!authManager())return;
+ const f=ev.target.elements,q={from:f.namedItem('from').value,to:f.namedItem('to').value,kind:f.namedItem('kind').value},actor=user.id;
+ if(!q.from||!q.to||q.from>q.to){clearRewardReport('تحقق من الفترة: يوم البداية قبل يوم النهاية أو يساويه.');return;}
+ clearRewardReport('جارٍ قراءة الأكواد…');const ticket=rewardReportTicket,current=()=>ticket===rewardReportTicket&&authManager()&&user.id===actor;$('ffRewardReportRun').disabled=true;
+ try{
+  const rows=await rpc('ff_reward_list',{p_limit:REWARD_READ});if(!current())return;const r=rewardReport(rows,q,Date.now());
+  if(r.incomplete){clearRewardReport('يقرأ التقرير آخر '+REWARD_READ+' كودًا فقط، وأقدمها من يوم '+r.incomplete+'. اختر بداية بعد هذا اليوم ليكون التقرير كاملًا.');return;}
+  drawRewardReport(r);rewardReportData={...r,...q};$('ffRewardReportCsv').disabled=!r.list.length;$('ffRewardReportStatus').textContent=r.list.length?'الأكواد الصادرة في الفترة: '+r.list.length+'.':'لا أكواد صادرة في هذه الفترة.';
+ }catch{if(current())clearRewardReport('تعذر عرض التقرير؛ لا يعني ذلك عدم وجود أكواد.');}
+ finally{if(ticket===rewardReportTicket)$('ffRewardReportRun').disabled=false;}
+});
+// The file carries no name, phone or code: an unused code is as good as free items.
+function rewardReportCsv(r){
+ const cell=v=>{let x=String(v??'').replace(/[\r\n\u0000-\u001f]/g,' ');if(/^[=+\-@\t]/.test(x.trimStart()))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
+ return '\uFEFF'+[['يوم الإصدار','النوع','الحالة','يوم الاستخدام','طريقة الاستلام','الأصناف'],...r.list.map(x=>[x.day,rewardKinds[x.kind],rewardStates[x.state],x.used,rewardChannels[x.channel]||'',x.items.map(y=>y.qty+' × '+y.name).join('، ')])].map(x=>x.map(cell).join(',')).join('\r\n');
+}
+$('ffRewardReportCsv').onclick=()=>{
+ const r=rewardReportData;if(!authManager()||!r?.list.length)return;
+ const url=URL.createObjectURL(new Blob([rewardReportCsv(r)],{type:'text/csv;charset=utf-8'})),a=el('a');a.href=url;a.download='FreshFries_Rewards_'+r.from+'_'+r.to+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 async function managerRefresh(){
  if(!authManager())return;
  const box=$('ffRewardCodesList');box.textContent='جارٍ تحميل الأكواد...';
@@ -119,8 +178,8 @@ async function managerRefresh(){
   if(!rows?.length)box.textContent='لا توجد أكواد صادرة.';
   for(const x of rows){
    const line=el('article');line.style.cssText='border:1px solid #ccc;border-radius:10px;padding:10px;margin:8px 0';
-   line.append(el('strong',x.code+' · '+({compensation:'تعويض',prize:'جائزة',hospitality:'ضيافة'}[x.kind]||x.kind)));
-   line.append(el('p',x.recipient_name+' · '+x.recipient_phone+' · '+(x.status==='issued'?'متاح':'مستخدم/ملغى')));
+   line.append(el('strong',x.code+' · '+(rewardKinds[x.kind]||x.kind)));
+   line.append(el('p',x.recipient_name+' · '+x.recipient_phone+' · '+(rewardStates[rewardState(x,Date.now())]||x.status)));
    line.append(el('p',(x.items||[]).map(y=>y.qty+' × '+y.name).join('، ')));
    if(x.status==='issued'){
     const cancel=el('button','إلغاء الكود');cancel.type='button';cancel.className='outline';

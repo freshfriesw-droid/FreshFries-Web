@@ -216,7 +216,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  fixture_before=(base/fixture).read_bytes()
  fixture_after=(root/fixture).read_bytes()
  assert preview_blob(fixture_before)=='e1be785f9b0d4ebedee4402eb6fd6300b0ad9b2c'
- assert preview_blob(fixture_after)=='af880331fb5a78561426c905e5df4201a41d8915'
+ assert preview_blob(fixture_after)=='717c9a8315a295d89ab5c13597be08281314f721'
  current_assets[fixture]=hashlib.sha256(fixture_before).hexdigest()
  # F7/D3: allow only the exact separately tested offline queue module (not loaded by index.html).
  queue_asset='scripts/ff360-offline-queue.mjs'
@@ -268,7 +268,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  rewards_asset='scripts/luxe-one-time-rewards-20261123.js'
  rewards_before=(base/rewards_asset).read_bytes()
  assert preview_blob(rewards_before)=='d7861d34f90370b674890a171231ea2c5702c898'
- assert preview_blob((root/rewards_asset).read_bytes())=='efb9be214676d5355f27beac551742a4848ce7b5'
+ assert preview_blob((root/rewards_asset).read_bytes())=='75e338b047740f4f005bc91b800ebe507e832d65'
  current_assets[rewards_asset]=hashlib.sha256(rewards_before).hexdigest()
  # F10: staff messages use the reviewed save-once helper; pin both full blobs.
  messages_asset='scripts/luxe-a11-communications.js'
