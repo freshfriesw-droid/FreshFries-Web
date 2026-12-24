@@ -144,13 +144,13 @@ public class RasterJobTest {
             org.junit.Assert.assertArrayEquals(before, b);
         }
         byte[] good = job(72, 30, 24, false);
-        // Mostly white page: every tenth row has ink. The picture is the same and far fewer bytes are sent.
+        // Mostly white page: every fiftieth row has ink, so white gaps are longer than one band. The picture is the same and far fewer bytes are sent.
         byte[] page = job(72, 1000, 128, true);
         for (int o = 2, row = 0; (page[o] & 0xff) == 0x1d && page[o + 1] == 0x76; ) {
             int rows = page[o + 6] & 0xff;
             for (int k = 0; k < rows; k++, row++) {
                 java.util.Arrays.fill(page, o + 8 + 72 * k, o + 8 + 72 * (k + 1), (byte) 0);
-                if (row % 10 == 0) page[o + 8 + 72 * k + 71] = 1;
+                if (row % 50 == 0) page[o + 8 + 72 * k + 71] = 1;
             }
             o += 8 + 72 * rows;
         }
