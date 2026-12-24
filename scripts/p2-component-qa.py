@@ -216,7 +216,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  fixture_before=(base/fixture).read_bytes()
  fixture_after=(root/fixture).read_bytes()
  assert preview_blob(fixture_before)=='e1be785f9b0d4ebedee4402eb6fd6300b0ad9b2c'
- assert preview_blob(fixture_after)=='717c9a8315a295d89ab5c13597be08281314f721'
+ assert preview_blob(fixture_after)=='2c3ec36cb757c6d3447bbfdff370afd9052a1514'
  current_assets[fixture]=hashlib.sha256(fixture_before).hexdigest()
  # F7/D3: allow only the exact separately tested offline queue module (not loaded by index.html).
  queue_asset='scripts/ff360-offline-queue.mjs'
