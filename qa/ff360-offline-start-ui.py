@@ -44,6 +44,12 @@ def up(port=0):
     s = Server(('127.0.0.1', port), Host); threading.Thread(target=s.serve_forever, daemon=True).start(); return s
 def down(s): s.shutdown(); s.server_close()
 
+PIN = '482915'
+def new_pin(page, pin=PIN):
+    page.locator('#ff360OfflinePin').fill(pin); page.locator('#ff360OfflinePin2').fill(pin); page.locator('#ff360OfflinePinSave').click()
+def unlock(page, pin=PIN):
+    page.locator('#ff360OfflinePin').fill(pin); page.locator('#ff360OfflineUnlock').click()
+
 with sync_playwright() as pw:
     path = os.environ.get('FF_QA_CHROME')
     # Nothing outside this machine is reachable, so the page never meets a real service.
@@ -68,7 +74,7 @@ with sync_playwright() as pw:
             errors, asked = [], []
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.on('dialog', lambda d: (asked.append(d.message), d.accept()))
-            page.goto(home, wait_until='domcontentloaded'); page.evaluate("async()=>{await navigator.serviceWorker.ready}"); page.evaluate(SIGN_IN)
+            page.goto(home, wait_until='domcontentloaded'); page.evaluate("async()=>{await navigator.serviceWorker.ready}"); page.evaluate(SIGN_IN); new_pin(page)
             page.wait_for_function(kept)
             saved = page.evaluate(kept)
             ck(f'{width} the prepared record holds no token, customer or amount', page.evaluate("t=>{const r=JSON.parse(t);return Object.keys(r).sort().join()==='branch,branch_id,desk,employee,prepared,session,shift_id,v'&&Object.keys(r.prepared).sort().join()==='at,business_day,catalog_hash,items'}", saved) and 'x.' not in saved)
@@ -77,6 +83,9 @@ with sync_playwright() as pw:
             panel, status = page.locator('#ff360OfflineSale'), page.locator('#ff360OfflineStatus')
             says = lambda t: page.wait_for_function("t=>document.getElementById('ff360OfflineStatus')?.textContent.includes(t)", arg=t)
             says('يعمل دون إنترنت')
+            ck(f'{width} without a network the sale screen asks for the PIN and offers no new one', page.locator('[data-ff360-offline-item]').count() == 0 and page.locator('#ff360OfflineUnlock').is_visible() and page.locator('#ff360OfflinePinNew').is_hidden() and page.locator('#ff360OfflinePinSave').is_hidden())
+            unlock(page, '000001'); page.wait_for_function("()=>document.getElementById('ff360OfflinePinStatus').textContent.includes('غير صحيح')"); ck(f'{width} a wrong PIN opens nothing', page.locator('[data-ff360-offline-item]').count() == 0)
+            unlock(page); page.wait_for_selector('[data-ff360-offline-item]')
             ck(f'{width} the sale opens again with the server gone', panel.is_visible() and page.locator('[data-ff360-offline-item]').count() >= 28 and page.locator('#ff360OfflineSync').is_hidden())
             page.locator('[data-ff360-offline-item="m1"]').first.click(); page.locator('[data-ff360-offline-item="m1"]').first.click()
             page.locator('#ff360OfflineSave').click(); says('حُفظ البيع بالرقم المؤقت')
@@ -94,6 +103,11 @@ with sync_playwright() as pw:
             ck(f'{width} an old preparation sells nothing but keeps the saved sale in sight', page.locator('[data-ff360-offline-item]').count() == 0 and page.locator('[data-ff360-offline-record]').count() == 1)
             page.evaluate("()=>localStorage.setItem('ff360-offline-ready','{\"v\":1,\"employee\":\"x\"}')"); page.reload(); page.wait_for_timeout(400)
             ck(f'{width} a damaged record shows the plain page', page.locator('#ff360OfflineSale').count() == 0 and page.locator('#ff360OfflineStart').count() == 0)
+
+            page.evaluate("s=>localStorage.setItem('ff360-offline-ready',s)", saved); page.reload(); says('يعمل دون إنترنت')
+            for i in range(5): unlock(page, '00000%d' % i); page.wait_for_function("()=>!document.getElementById('ff360OfflineUnlock').disabled")
+            unlock(page); page.wait_for_function("()=>document.getElementById('ff360OfflinePinStatus').textContent.includes('15 دقيقة')&&!document.getElementById('ff360OfflineUnlock').disabled")
+            ck(f'{width} five wrong tries close the screen for everyone', page.locator('[data-ff360-offline-item]').count() == 0 and 'بانتظار الإرسال: 1' in page.locator('#ff360OfflineCounts').inner_text())
 
             srv = up(port); page.goto(home, wait_until='domcontentloaded'); page.evaluate(SIGN_IN)
             page.wait_for_function("()=>document.getElementById('ff360OfflineCounts')?.textContent.includes('مؤكد: 1')")
