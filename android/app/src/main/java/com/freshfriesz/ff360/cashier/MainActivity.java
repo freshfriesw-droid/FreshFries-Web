@@ -11,15 +11,23 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -31,17 +39,24 @@ import org.json.JSONObject;
 
 /**
  * Thin cashier shell: one WebView showing the existing FF360 web app, plus a receipt printer
- * bridge that only the app's own origin can reach. No other native capability is exposed.
+ * bridge and a report saver that only the app's own origin can reach. Files are saved and picked in
+ * Android's own screens, so the app needs no storage permission.
  */
 public class MainActivity extends Activity {
     static final String ORIGIN = "https://freshfriesz.com";
     static final String BRIDGE = "FF360NativePrinter";
+    static final String FILES = "FF360NativeFiles";
     private static final int REQUEST_BLUETOOTH = 360;
+    private static final int REQUEST_SAVE = 361;
+    private static final int REQUEST_PICK = 362;
 
     private final ExecutorService printThread = Executors.newSingleThreadExecutor();
+    private final ExecutorService fileThread = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
+    private PageFile saving;
+    private ValueCallback<Uri[]> picking;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -64,11 +79,20 @@ public class MainActivity extends Activity {
         });
         // Without a chrome client Android cancels every alert() and confirm() silently, so each
         // confirmation in the web app would read as "no". The default client shows the standard
-        // dialogs and still denies camera, microphone, location, file and new-window requests.
-        web.setWebChromeClient(new WebChromeClient());
+        // dialogs and still denies camera, microphone, location and new-window requests.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                return pickFile(callback, params.getAcceptTypes());
+            }
+        });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             // The object is injected only into main-frame documents of exactly this origin.
             WebViewCompat.addWebMessageListener(web, BRIDGE, Collections.singleton(ORIGIN), this::onBridgeMessage);
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addWebMessageListener(web, FILES, Collections.singleton(ORIGIN), this::onFileMessage);
+                WebViewCompat.addDocumentStartJavaScript(web, pageFilesScript(), Collections.singleton(ORIGIN));
+            }
         }
         setContentView(web);
         if (state == null) web.loadUrl(ORIGIN + "/");
@@ -89,10 +113,93 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private static boolean fromApp(Uri sourceOrigin, boolean isMainFrame) {
+        return isMainFrame && sourceOrigin != null && ORIGIN.equals(sourceOrigin.toString().replaceAll("/$", ""));
+    }
+
+    private String pageFilesScript() {
+        try (InputStream in = getResources().openRawResource(R.raw.page_files)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = in.read(part)) > 0; ) out.write(part, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void say(int text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    }
+
+    /** A finished report from the page: Android's save screen opens and the user chooses the place. */
+    private void onFileMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy reply) {
+        if (!fromApp(sourceOrigin, isMainFrame)) return;
+        if (saving != null) {
+            say(R.string.save_busy);
+            return;
+        }
+        try {
+            PageFile file = PageFile.parse(message.getType() == WebMessageCompat.TYPE_STRING ? message.getData() : null);
+            saving = file;
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(file.type).putExtra(Intent.EXTRA_TITLE, file.name), REQUEST_SAVE);
+        } catch (IllegalArgumentException | ActivityNotFoundException e) {
+            saving = null;
+            say(R.string.save_failed);
+        }
+    }
+
+    private boolean pickFile(ValueCallback<Uri[]> callback, String[] accept) {
+        if (picking != null) picking.onReceiveValue(null);
+        picking = callback;
+        List<String> types = new ArrayList<>();
+        for (String t : accept) if (t.indexOf('/') > 0) types.add(t);
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        if (!types.isEmpty()) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+        try {
+            startActivityForResult(pick, REQUEST_PICK);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            picking = null;
+            say(R.string.pick_failed);
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (request == REQUEST_PICK && picking != null) {
+            picking.onReceiveValue(uri == null ? null : new Uri[] {uri});
+            picking = null;
+        }
+        if (request != REQUEST_SAVE) return;
+        PageFile file = saving;
+        saving = null;
+        if (uri == null) return; // the user closed the save screen
+        if (file == null) {
+            say(R.string.save_failed); // Android restarted the app while the save screen was open
+            return;
+        }
+        fileThread.execute(() -> {
+            boolean saved;
+            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                saved = out != null;
+                if (saved) out.write(file.data);
+            } catch (IOException | RuntimeException e) {
+                saved = false;
+            }
+            int text = saved ? R.string.save_done : R.string.save_failed;
+            main.post(() -> say(text));
+        });
+    }
+
     private void onBridgeMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy reply) {
         String data = message.getType() == WebMessageCompat.TYPE_STRING ? message.getData() : null;
         String id = BridgeRequest.idOf(data);
-        if (!isMainFrame || sourceOrigin == null || !ORIGIN.equals(sourceOrigin.toString().replaceAll("/$", ""))) {
+        if (!fromApp(sourceOrigin, isMainFrame)) {
             send(reply, error(id, "bad_origin"));
             return;
         }
@@ -185,6 +292,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         printThread.shutdownNow();
+        fileThread.shutdown(); // a report already being written is finished
         web.destroy();
         super.onDestroy();
     }

@@ -29,6 +29,12 @@ MUTANTS = {
     'split without a check': ('RasterJob.java', '        check(job);\n', ''),
     'full speed': ('BluetoothPrinter.java', 'BYTES_PER_SECOND = 9000', 'BYTES_PER_SECOND = 60000'),
     'no pause between chunks': ('BluetoothPrinter.java', 'Thread.sleep(pauseMillis(n));', ''),
+    'any file type saved': ('PageFile.java', 'if (type == null) throw new IllegalArgumentException("bad_name");', ''),
+    'folder parts kept in the name': ('PageFile.java', '\\\\\\\\/:*', ':*'),
+    'empty file saved': ('PageFile.java', 'data.length == 0 || ', ''),
+    'file size limit off': ('PageFile.java', 'data.length > MAX_BYTES', 'data.length > MAX_BYTES + 1'),
+    'extra file fields allowed': ('PageFile.java', ' && !"data".equals(k)) throw', ' && !"data".equals(k) && k.isEmpty()) throw'),
+    'file version as text': ('PageFile.java', '!Integer.valueOf(1).equals(o.opt("v"))', 'o.optInt("v") != 1'),
 }
 extra = shlex.split(os.environ.get('FF360_GRADLE_ARGS', ''))
 survived = 0
