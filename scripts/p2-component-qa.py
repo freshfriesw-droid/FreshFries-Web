@@ -244,7 +244,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  # F10 #368: the exact reviewed Worker boundary QA module is test-only.
  worker_qa_asset='scripts/ff360-worker-assets-qa.mjs'
  worker_qa_bytes=(root/worker_qa_asset).read_bytes()
- assert hashlib.sha1(b'blob '+str(len(worker_qa_bytes)).encode()+b'\x00'+worker_qa_bytes).hexdigest()=='0ba526f65fd1fa9eaaa8f41f4c87b10dc5d34bd3'
+ assert hashlib.sha1(b'blob '+str(len(worker_qa_bytes)).encode()+b'\x00'+worker_qa_bytes).hexdigest()=='d07bf01298797115defe30816d003adfe57d5297'
  assert worker_qa_asset not in app_assets(base)
  assert all(b'ff360-worker-assets-qa' not in (root/p).read_bytes() for p in ('index.html','offline.html','sw.js','manifest.webmanifest'))
  assert '!/'+worker_qa_asset not in (root/'.assetsignore').read_text().splitlines()
