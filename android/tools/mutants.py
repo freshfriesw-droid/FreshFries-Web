@@ -28,7 +28,7 @@ MUTANTS = {
     'feed and cut dropped': ('RasterJob.java', 'out.write(job, o, job.length - o);', ''),
     'split without a check': ('RasterJob.java', '        check(job);\n', ''),
     'full speed': ('BluetoothPrinter.java', 'BYTES_PER_SECOND = 9000', 'BYTES_PER_SECOND = 60000'),
-    'no pause between chunks': ('BluetoothPrinter.java', 'if (wait > 0) Thread.sleep(wait);', ''),
+    'no pause between chunks': ('BluetoothPrinter.java', 'Thread.sleep(pauseMillis(n));', ''),
 }
 extra = shlex.split(os.environ.get('FF360_GRADLE_ARGS', ''))
 survived = 0

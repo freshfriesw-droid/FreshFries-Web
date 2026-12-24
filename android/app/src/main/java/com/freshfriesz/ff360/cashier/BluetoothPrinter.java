@@ -72,9 +72,9 @@ final class BluetoothPrinter {
         return out;
     }
 
-    /** Milliseconds after the first byte before which byte number `sent` + 1 may not leave. */
-    static long dueMillis(int sent) {
-        return sent * 1000L / BYTES_PER_SECOND;
+    /** The pause after `bytes` bytes, rounded up. It follows every chunk, so a stalled link is never followed by a burst. */
+    static long pauseMillis(int bytes) {
+        return (bytes * 1000L + BYTES_PER_SECOND - 1) / BYTES_PER_SECOND;
     }
 
     /** Blocking; run on a background thread. Returns the length of the job it was given. */
@@ -98,13 +98,11 @@ final class BluetoothPrinter {
             try {
                 OutputStream out = socket.getOutputStream();
                 byte[] data = RasterJob.withBands(job, BAND_ROWS);
-                long start = System.nanoTime();
                 for (int o = 0; o < data.length; o += CHUNK) {
                     int n = Math.min(CHUNK, data.length - o);
                     out.write(data, o, n);
                     out.flush();
-                    long wait = dueMillis(o + n) - (System.nanoTime() - start) / 1000000L;
-                    if (wait > 0) Thread.sleep(wait);
+                    Thread.sleep(pauseMillis(n));
                 }
                 // Give the printer time to drain its buffer before the link closes.
                 Thread.sleep(DRAIN_MS);
