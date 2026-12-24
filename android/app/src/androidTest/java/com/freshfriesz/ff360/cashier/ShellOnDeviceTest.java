@@ -153,7 +153,7 @@ public class ShellOnDeviceTest {
             scenario = ActivityScenario.launch(MainActivity.class);
             until("location.origin==='https://freshfriesz.com'&&document.readyState==='complete'&&document.title.includes('غير متصل')");
             assertEquals("true", js("typeof FF360NativePrinter.postMessage==='function'"));
-// Loaded by an inline script of the page, as offline.html does on a prepared device.
+            // Loaded by an inline script of the page, as offline.html does on a prepared device.
             js("(()=>{window.__qaCode='waiting';const s=document.createElement('script');s.textContent=\"import('/scripts/ff360-offline-start.mjs').then(m=>{window.__qaCode=typeof m.startOfflineSale},e=>{window.__qaCode='failed '+e.message})\";document.body.append(s);return true})()");
             until("window.__qaCode!=='waiting'");
             assertEquals("\"function\"", js("window.__qaCode"));
@@ -163,6 +163,125 @@ public class ShellOnDeviceTest {
         scenario.close();
         open();
         js("(caches.delete('ff360-qa-offline'),true)");
+    }
+
+    private String asset(String name) throws Exception {
+        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void press(String button) {
+        UiObject2 b = device.wait(Until.findObject(By.res("android", button)), WAIT_MS);
+        assertNotNull("no dialog", b);
+        b.click();
+    }
+
+    private WebView page() {
+        AtomicReference<WebView> out = new AtomicReference<>();
+        scenario.onActivity(a -> out.set((WebView) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)));
+        return out.get();
+    }
+
+    /** Stops the page's process as Android does when memory runs out, and waits for the app to put a new page in its place. */
+    private void losePage() throws Exception {
+        WebView before = page();
+        scenario.onActivity(a -> assertTrue(before.getWebViewRenderProcess().terminate()));
+        for (long end = System.currentTimeMillis() + 30_000; page() == before && System.currentTimeMillis() < end; ) Thread.sleep(200);
+        assertTrue("the lost page was not replaced", page() != before);
+    }
+
+    @Test
+    public void aLostPageOpensAgainAndAsksWhenItIsLostTwice() throws Exception {
+        js("(window.__qaPage='old',true)");
+        losePage();
+        until("location.origin==='https://freshfriesz.com'&&!document.body.classList.contains('ff-booting')&&!!document.getElementById('loginBtn')&&window.__qaPage===undefined&&typeof FF360NativePrinter==='object'");
+        losePage();
+        Thread.sleep(3000);
+        assertEquals("nothing opens before the answer", "\"about:blank\"", js("location.href"));
+        press("button1");
+        until("location.origin==='https://freshfriesz.com'&&!!document.getElementById('loginBtn')");
+    }
+
+    @Test
+    public void backAndDarkModeKeepThePage() throws Exception {
+        js("(window.__qaPage='same',true)");
+        String night = device.executeShellCommand("cmd uimode night");
+        try {
+            device.executeShellCommand("cmd uimode night " + (night.contains("yes") ? "no" : "yes"));
+            Thread.sleep(3000);
+            assertEquals("\"same\"", js("window.__qaPage"));
+        } finally {
+            device.executeShellCommand("cmd uimode night " + (night.contains("yes") ? "yes" : "no"));
+        }
+        device.pressBack();
+        Thread.sleep(3000);
+        assertEquals("\"same\"", js("window.__qaPage"));
+    }
+
+    @Test
+    public void aFirstOpeningWithoutANetworkOffersToTryAgain() throws Exception {
+        js("(window.__qaGone=false,navigator.serviceWorker.getRegistrations().then(r=>Promise.all(r.map(x=>x.unregister()))).then(()=>{window.__qaGone=true}),true)");
+        until("window.__qaGone");
+        scenario.close();
+        try {
+            network(false);
+            scenario = ActivityScenario.launch(MainActivity.class);
+            assertNotNull("no message", device.wait(Until.findObject(By.res("android", "button1")), WAIT_MS));
+        } finally {
+            network(true);
+        }
+        press("button1");
+        until("location.origin==='https://freshfriesz.com'&&!!document.getElementById('loginBtn')");
+    }
+
+    /**
+     * The published sale code on a device prepared with synthetic answers: no account, no server call and no change
+     * to the switch, which stays off. Sending the sale later needs a signed-in cashier and is not covered here.
+     */
+    @Test
+    public void aSaleWithoutANetworkIsSavedAndSurvivesALostPageAndARestart() throws Exception {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission("com.freshfriesz.ff360.cashier", "android.permission.BLUETOOTH_CONNECT");
+        js("(navigator.serviceWorker.register('./sw.js'),true)");
+        until("!!navigator.serviceWorker.controller");
+        js("(()=>{const s=document.createElement('script');s.textContent=" + org.json.JSONObject.quote(asset("offline-prepare.js")) + ";document.body.append(s);return true})()");
+        until("window.__qaReady!==undefined");
+        assertEquals("\"ready\"", js("window.__qaReady"));
+        scenario.close();
+        String opened = "location.origin==='https://freshfriesz.com'&&/يعمل دون إنترنت/.test(document.getElementById('ff360OfflineStatus')?.textContent)";
+        String one = "document.getElementById('ff360OfflineCounts').textContent.includes('بانتظار الإرسال: 1')";
+        String unlock = "(document.getElementById('ff360OfflinePin').value='%s',document.getElementById('ff360OfflineUnlock').click(),true)";
+        try {
+            network(false);
+            scenario = ActivityScenario.launch(MainActivity.class);
+            until(opened);
+            js(String.format(unlock, "000001"));
+            until("document.getElementById('ff360OfflinePinStatus').textContent.includes('غير صحيح')");
+            assertEquals("0", js("document.querySelectorAll('[data-ff360-offline-item]').length"));
+            js(String.format(unlock, "482915"));
+            until("document.querySelectorAll('[data-ff360-offline-item]').length===2");
+            js("(document.querySelector('[data-ff360-offline-item=m1]').click(),document.querySelector('[data-ff360-offline-item=m1]').click(),setTimeout(()=>document.getElementById('ff360OfflineSave').click(),0),true)");
+            press("button1"); // "received 1100"
+            until("/حُفظ البيع بالرقم المؤقت/.test(document.getElementById('ff360OfflineStatus').textContent)&&" + one);
+            assertEquals("true", js("/POS-.*1100/.test(document.querySelector('[data-ff360-offline-record=pending]').textContent)"));
+            // The slip goes to the paired printer, not to a browser window. The emulator has none, so nothing is sent.
+            until("!!document.getElementById('ff360OfflinePrinter')&&/لا توجد أجهزة مقترنة|تعذرت قراءة الأجهزة/.test(document.getElementById('ff360OfflineStart').textContent)");
+            js("(document.querySelector('[data-ff360-offline-record] [data-ff360-sheet-print]').click(),true)");
+            until("document.querySelector('[data-ff360-offline-record] [role=status]').textContent==='اختر الطابعة أولًا.'");
+
+            losePage();
+            until(opened + "&&" + one);
+            assertEquals("the PIN is asked again", "0", js("document.querySelectorAll('[data-ff360-offline-item]').length"));
+            scenario.close();
+            scenario = ActivityScenario.launch(MainActivity.class);
+            until(opened + "&&" + one);
+        } finally {
+            network(true);
+        }
+        scenario.close();
+        open();
+        js("(window.__qaClean=false,Object.keys(localStorage).filter(k=>k.startsWith('ff360-offline-')).forEach(k=>localStorage.removeItem(k)),caches.delete('ff360-offline-sale-v1').then(()=>{const d=indexedDB.deleteDatabase('ff360-offline-queue');d.onsuccess=()=>{window.__qaClean=true}}),true)");
+        until("window.__qaClean");
     }
 
     /** Answers one of Android's file screens in place of the user and keeps the request the app made. */

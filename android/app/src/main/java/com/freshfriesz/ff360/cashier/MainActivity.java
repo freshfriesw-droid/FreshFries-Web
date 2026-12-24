@@ -2,6 +2,7 @@ package com.freshfriesz.ff360.cashier;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -11,8 +12,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -49,6 +54,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH = 360;
     private static final int REQUEST_SAVE = 361;
     private static final int REQUEST_PICK = 362;
+    private static final long PAGE_LOST_AGAIN_MS = 60_000;
 
     private final ExecutorService printThread = Executors.newSingleThreadExecutor();
     private final ExecutorService fileThread = Executors.newSingleThreadExecutor();
@@ -57,12 +63,19 @@ public class MainActivity extends Activity {
     private WebView web;
     private PageFile saving;
     private ValueCallback<Uri[]> picking;
+    private AlertDialog asking;
+    private long pageLostAt = -PAGE_LOST_AGAIN_MS;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
-        web = new WebView(this);
+        web = newPage();
+        if (state == null || web.restoreState(state) == null) web.loadUrl(ORIGIN + "/");
+    }
+
+    private WebView newPage() {
+        WebView web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -79,6 +92,17 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !isAppUrl(request.getUrl()) && openOutside(request.getUrl());
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                // Only before the web app's own offline page is kept on the device; later that page answers.
+                if (request.isForMainFrame()) askToOpenAgain(R.string.page_unreachable);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                return pageLost(view);
             }
         });
         // Without a chrome client Android cancels every alert() and confirm() silently, so each
@@ -99,8 +123,35 @@ public class MainActivity extends Activity {
             }
         }
         setContentView(web);
-        if (state == null) web.loadUrl(ORIGIN + "/");
-        else web.restoreState(state);
+        return web;
+    }
+
+    /**
+     * Android stopped the page's process, usually for lack of memory. Unhandled, that closes the whole app, with a
+     * print or a file save in the middle. The page opens again by itself once; if it is lost again soon, the user decides.
+     */
+    private boolean pageLost(WebView lost) {
+        if (lost != web) return true;
+        ((ViewGroup) lost.getParent()).removeView(lost);
+        lost.destroy();
+        picking = null; // its answer belonged to the lost page
+        web = newPage();
+        long now = SystemClock.elapsedRealtime();
+        boolean again = now - pageLostAt < PAGE_LOST_AGAIN_MS;
+        pageLostAt = now;
+        if (again) {
+            askToOpenAgain(R.string.page_lost_again);
+        } else {
+            say(R.string.page_lost);
+            web.loadUrl(ORIGIN + "/");
+        }
+        return true;
+    }
+
+    private void askToOpenAgain(int text) {
+        if (isFinishing() || isDestroyed() || (asking != null && asking.isShowing())) return;
+        asking = new AlertDialog.Builder(this).setMessage(text).setCancelable(false)
+            .setPositiveButton(R.string.open_again, (d, b) -> web.loadUrl(ORIGIN + "/")).show();
     }
 
     static boolean isAppUrl(Uri u) {
@@ -293,13 +344,14 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        else moveTaskToBack(true); // the page stays open: Back must not throw away an unfinished sale
     }
 
     @Override
     protected void onDestroy() {
         printThread.shutdownNow();
         fileThread.shutdown(); // a report already being written is finished
+        if (asking != null) asking.dismiss();
         web.destroy();
         super.onDestroy();
     }

@@ -5,4 +5,8 @@
     <string name="save_failed">تعذر حفظ الملف أو لم يكتمل. أعد المحاولة.</string>
     <string name="save_busy">أكمل حفظ الملف السابق أولًا.</string>
     <string name="pick_failed">لا يوجد في الجهاز تطبيق لاختيار الملفات.</string>
+    <string name="page_lost">توقفت الصفحة، وتُفتح الآن من جديد. راجع آخر عملية قبل إعادتها.</string>
+    <string name="page_lost_again">أُغلقت الصفحة أكثر من مرة. أغلق التطبيقات الأخرى ثم افتحها من جديد، وراجع آخر عملية قبل إعادتها.</string>
+    <string name="page_unreachable">تعذر فتح النظام. تحقق من اتصال الإنترنت ثم أعد المحاولة.</string>
+    <string name="open_again">إعادة الفتح</string>
 </resources>
