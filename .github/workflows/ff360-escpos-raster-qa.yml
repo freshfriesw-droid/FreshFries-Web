@@ -4,12 +4,14 @@ on:
     paths:
       - 'pos/print/**'
       - 'scripts/ff360-thermal-print.mjs'
+      - 'index.html'
       - '.github/workflows/ff360-escpos-raster-qa.yml'
   push:
     branches: [main]
     paths:
       - 'pos/print/**'
       - 'scripts/ff360-thermal-print.mjs'
+      - 'index.html'
       - '.github/workflows/ff360-escpos-raster-qa.yml'
   workflow_dispatch:
 permissions:
@@ -62,10 +64,14 @@ jobs:
         run: python -m pip install playwright==1.51.0
       - name: Arabic receipts (sample and development) rendered in Chrome, encoded and decoded exactly (served from this checkout only)
         run: python pos/print/receipt-render-browser-qa.py
+      - name: Printer test screen and printed pages in the real page (fake bridge, served from this checkout only)
+        run: python pos/print/printer-test-ui-qa.py
       - name: Keep the rendered receipts as evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: receipt-render-evidence
-          path: receipt-render-evidence/
+          path: |
+            receipt-render-evidence/
+            printer-test-evidence/
           if-no-files-found: warn

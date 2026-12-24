@@ -84,3 +84,14 @@ In the manager centre's development receipt review, each receipt gets a **«طب
 1. The Arabic is legible.
 2. The amounts are aligned.
 3. The tear bar clears the last line.
+
+## Printer test (`printer-test.mjs`)
+
+Inside the cashier Android shell, a signed-in manager or cashier gets **«🖨️ اختبار الطابعة»** in the top bar (`index.html`, block `ff360-printer-test`). In any other browser the block returns at once.
+
+- **What it prints:** a fixed fake receipt titled «اختبار — ليس فاتورة», drawn by `receipt-render.mjs`, then a millimetre ruler, 1 to 3-dot lines, 1-dot vertical lines, a nine-step gray ramp, and a 2-dot frame at the edge of the 576 dots. A separate long page has 80 numbered rows (about 40 cm).
+- **Same path as receipts:** `buildReceiptJob` at 80 mm, 4 feed lines, no cut, then the same bridge. The ramp is already black or white dots, so no option differs from a receipt.
+- **Records nothing:** no server call, invoice, order, number or gate is involved.
+- **Explicit choice:** the paired devices are listed, nothing is preselected, and a confirmation names the chosen device. The signed-in account is compared again right before sending. Sign-out closes the dialog and drops the list.
+
+**Checks:** `thermal-print.test.mjs` and its mutants (exact dots), and `python pos/print/printer-test-ui-qa.py` (the real page with a fake bridge at two widths; it also writes both printed pages as PNG).

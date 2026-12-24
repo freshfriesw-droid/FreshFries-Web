@@ -9879,6 +9879,60 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
 })();
 
 </script>
+<script id="ff360-printer-test">
+// D3: thermal printing exists only inside the cashier Android shell, which injects FF360NativePrinter.
+// In any other browser this block returns at once: no button, no module, no request.
+(()=>{'use strict';
+ if(!window.FF360NativePrinter)return;
+ const ERRORS={permission_required:'اسمح للتطبيق بالاتصال بأجهزة بلوتوث ثم أعد المحاولة.',bluetooth_unavailable:'هذا الجهاز لا يدعم بلوتوث.',bluetooth_off:'شغّل بلوتوث ثم أعد المحاولة.',not_paired:'الطابعة غير مقترنة. اقرنها من إعدادات بلوتوث في أندرويد.',connect_failed:'تعذر الاتصال بالطابعة. تأكد أنها مشغلة وقريبة.',write_failed:'انقطع الاتصال أثناء الإرسال؛ قد تخرج ورقة ناقصة. تحقق من الطابعة قبل الإعادة.',busy:'هناك طباعة جارية؛ انتظر انتهاءها.',timeout:'لم تستجب الطابعة في الوقت المحدد. تحقق من خروج الورقة قبل الإعادة.'};
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ // Signed-in manager or cashier only; the account is compared again right before anything is sent.
+ const actor=()=>typeof user!=='undefined'&&typeof data!=='undefined'&&document.body.dataset.access==='staff'&&['manager','cashier'].includes(data?.role)&&typeof user?.id==='string'&&user.id?data.role+':'+user.id:'';
+ let printer=null,busy=false,listed=[],owner='';
+ const open=make('button','🖨️ اختبار الطابعة','ffx-top-icon');open.type='button';open.id='ff360PrinterTestOpen';open.hidden=true;open.style.cssText='width:auto;flex:0 0 auto;padding:0 10px;white-space:nowrap';
+ const dialog=make('dialog');dialog.id='ff360PrinterTest';dialog.dir='rtl';dialog.className='card';dialog.setAttribute('aria-labelledby','ff360PrinterTestTitle');dialog.style.cssText='width:min(520px,94vw);max-height:90vh;overflow:auto';
+ const title=make('h2','اختبار الطابعة');title.id='ff360PrinterTestTitle';
+ const choose=make('select');choose.id='ff360PrinterTestDevice';choose.disabled=true;const chooseLabel=make('label','الطابعة');chooseLabel.htmlFor=choose.id;
+ const refresh=make('button','قراءة الأجهزة المقترنة','outline'),close=make('button','إغلاق','outline'),row=make('div',undefined,'actions'),foot=make('div',undefined,'actions');
+ const kinds=[['short','طباعة إيصال اختبار'],['long','طباعة نموذج طويل (نحو 40 سم)']].map(([kind,text])=>{const b=make('button',text,'primary');b.type='button';b.disabled=true;b.dataset.ff360PrinterTest=kind;b.onclick=()=>void send(kind);return b;});
+ const status=make('p','','muted');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ refresh.type=close.type='button';refresh.id='ff360PrinterTestRefresh';close.id='ff360PrinterTestClose';
+ row.append(...kinds);foot.append(refresh,close);
+ dialog.append(title,make('p','يطبع ورقة وهمية مكتوبًا عليها «اختبار — ليس فاتورة». لا يُسجل طلب أو فاتورة أو تحصيل.','muted'),chooseLabel,choose,row,status,foot);
+ const paint=()=>{const chosen=listed.some(p=>p.address===choose.value);choose.disabled=busy||!listed.length;refresh.disabled=busy;for(const b of kinds)b.disabled=busy||!chosen;};
+ const valid=who=>!!who&&who===actor()&&dialog.open;
+ function reset(text=''){listed=[];choose.replaceChildren();status.textContent=text;paint();}
+ async function list(){
+  const who=owner=actor();if(busy||!valid(who))return;
+  busy=true;reset('جارٍ قراءة الأجهزة المقترنة…');
+  try{
+   printer??=(await import('./scripts/ff360-thermal-print.mjs?v=d3-printer-test-20261224a')).thermalPrinter({timeoutMs:90000});if(!printer)throw Error('no bridge');
+   const found=await printer.list();if(!valid(who))return;
+   if(!found.length){status.textContent='لا توجد أجهزة مقترنة. اقرن الطابعة من إعدادات بلوتوث في أندرويد ثم أعد القراءة.';return;}
+   const none=make('option','اختر الجهاز…');none.value='';choose.replaceChildren(none,...found.map(p=>{const o=make('option',(p.name||'جهاز دون اسم')+' — '+p.address);o.value=p.address;return o;}));choose.value='';listed=found;
+   status.textContent='اختر الطابعة وتحقق من اسمها وعنوانها. قد تظهر أجهزة غير الطابعات.';
+  }catch(e){if(valid(who))status.textContent=ERRORS[e?.code]||'تعذرت قراءة الأجهزة المقترنة.';}
+  finally{busy=false;paint();}
+ }
+ async function send(kind){
+  const who=owner,chosen=listed.find(p=>p.address===choose.value);if(busy||!chosen||!valid(who))return;
+  const name=(chosen.name||'جهاز دون اسم')+' ('+chosen.address+')';
+  if(!window.confirm('طباعة ورقة اختبار على '+name+'؟')){status.textContent='أُلغيت الطباعة؛ لم يُرسل شيء.';return;}
+  if(!valid(who))return;
+  busy=true;paint();status.textContent='جارٍ الإرسال إلى '+name+'…';
+  try{const bytes=await printer.printTest(chosen.address,kind,{at:Date.now()});if(valid(who))status.textContent='أُرسلت ورقة الاختبار إلى '+name+'، '+bytes+' بايت. تحقق من الورقة: إطار كامل من الجهات الأربع، خطوط رفيعة واضحة، تدرج رمادي، ونص عربي سليم دون فراغات.';}
+  catch(e){if(valid(who))status.textContent=ERRORS[e?.code]||'تعذرت الطباعة. لم تُرسل الورقة أو لم يكتمل إرسالها.';}
+  finally{busy=false;paint();}
+ }
+ choose.onchange=paint;refresh.onclick=()=>void list();close.onclick=()=>dialog.close();
+ open.onclick=()=>{if(!actor()||dialog.open)return;reset();dialog.showModal();void list();};
+ // Session end or role change hides the button, closes the dialog and forgets the device list.
+ function sync(){const who=actor();open.hidden=!who;if(who!==owner){owner='';if(dialog.open)dialog.close();if(!busy)reset();}}
+ function start(){const bar=document.querySelector('#ffx-topbar .ffx-top-right')||document.querySelector('#ffx-topbar');if(!bar)return;bar.append(open);document.body.append(dialog);
+  new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['data-access']});window.addEventListener('ff-luxe-session-reset',sync);window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));sync();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
 <script id="ff360-branch-manager-overview">
 (()=>{'use strict';
  const cashier=document.getElementById('cashierView');if(!cashier)return;
