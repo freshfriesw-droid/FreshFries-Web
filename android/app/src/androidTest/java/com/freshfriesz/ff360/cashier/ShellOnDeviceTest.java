@@ -128,6 +128,43 @@ public class ShellOnDeviceTest {
         until("window.__qaWindow===null&&window.__qaPage==='same'&&!!document.getElementById('loginBtn')");
     }
 
+    private void network(boolean on) throws Exception {
+        for (String part : new String[] {"wifi", "data"}) device.executeShellCommand("svc " + part + (on ? " enable" : " disable"));
+        long end = System.currentTimeMillis() + WAIT_MS;
+        while (System.currentTimeMillis() < end) {
+            boolean none = device.executeShellCommand("dumpsys connectivity").contains("Active default network: none");
+            if (on != none) return;
+            Thread.sleep(1000);
+        }
+        throw new AssertionError("the network did not turn " + (on ? "on" : "off"));
+    }
+
+    /** The app is closed, the network goes away, and the app is opened again. */
+    @Test
+    public void openingWithoutANetworkShowsTheOfflinePageWithThePrinterAndTheKeptSaleCode() throws Exception {
+        // The same worker and the same files the page keeps when a cashier prepares a device. No sale record is made.
+        js("(window.__qaKept='waiting',(async()=>{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;const c=await caches.open('ff360-qa-offline');await c.addAll(['start','sale','queue'].map(n=>'/scripts/ff360-offline-'+n+'.mjs').concat('/scripts/ff360-thermal-print.mjs'));return 'kept'})().then(v=>{window.__qaKept=v},e=>{window.__qaKept='failed '+e.message}),true)");
+        until("window.__qaKept!=='waiting'");
+        assertEquals("\"kept\"", js("window.__qaKept"));
+        until("!!navigator.serviceWorker.controller");
+        scenario.close();
+        try {
+            network(false);
+            scenario = ActivityScenario.launch(MainActivity.class);
+            until("location.origin==='https://freshfriesz.com'&&document.readyState==='complete'&&document.title.includes('غير متصل')");
+            assertEquals("true", js("typeof FF360NativePrinter.postMessage==='function'"));
+// Loaded by an inline script of the page, as offline.html does on a prepared device.
+            js("(()=>{window.__qaCode='waiting';const s=document.createElement('script');s.textContent=\"import('/scripts/ff360-offline-start.mjs').then(m=>{window.__qaCode=typeof m.startOfflineSale},e=>{window.__qaCode='failed '+e.message})\";document.body.append(s);return true})()");
+            until("window.__qaCode!=='waiting'");
+            assertEquals("\"function\"", js("window.__qaCode"));
+        } finally {
+            network(true);
+        }
+        scenario.close();
+        open();
+        js("(caches.delete('ff360-qa-offline'),true)");
+    }
+
     /** Answers one of Android's file screens in place of the user and keeps the request the app made. */
     private static Instrumentation.ActivityMonitor answer(String action, Uri uri, AtomicReference<Intent> asked) {
         Instrumentation.ActivityMonitor m = new Instrumentation.ActivityMonitor() {
