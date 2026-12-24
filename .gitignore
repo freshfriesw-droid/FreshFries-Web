@@ -1,0 +1,4 @@
+# Local test output. CI uploads its own copies as artifacts.
+*-evidence/
+node_modules/
+__pycache__/
