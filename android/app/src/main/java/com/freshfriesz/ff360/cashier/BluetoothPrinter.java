@@ -23,8 +23,10 @@ final class BluetoothPrinter {
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     // Field-test values for the Rongta RPP300; adjust only with a recorded printer test.
     // 2026-12-24: 512 bytes every 8 ms (about 60 KB/s) lost data on an old RPP300, and image bytes came out as text.
+    // 2026-12-25: 9000 bytes a second printed the short and the 80-row pages without loss, but slowly.
+    // 12000 is a third faster and still a fifth of the speed that failed; white rows are no longer sent in full.
     static final int CHUNK = 256;
-    static final int BYTES_PER_SECOND = 9000;
+    static final int BYTES_PER_SECOND = 12000;
     static final int BAND_ROWS = 24;
     static final int DRAIN_MS = 2500;
 

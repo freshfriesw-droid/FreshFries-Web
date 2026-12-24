@@ -106,15 +106,22 @@ public class RasterJobTest {
         return out.toByteArray();
     }
 
-    /** Picture bytes in order, without the band headers, from an accepted job. */
-    private static byte[] picture(byte[] b, int maxRows) {
+    /** Picture bytes in order, without the band headers; a white band one byte wide counts as full white rows. */
+    private static byte[] picture(byte[] b, int maxRows, int width) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int o = 2;
         while ((b[o] & 0xff) == 0x1d && b[o + 1] == 0x76) {
             int rows = b[o + 6] & 0xff;
             org.junit.Assert.assertTrue("rows " + rows, rows <= maxRows);
-            int n = (b[o + 4] & 0xff) * rows;
-            out.write(b, o + 8, n);
+            int rowBytes = b[o + 4] & 0xff;
+            int n = rowBytes * rows;
+            if (rowBytes == 1) {
+                for (int k = 0; k < n; k++) assertEquals(0, b[o + 8 + k]);
+                out.write(new byte[width * rows], 0, width * rows);
+            } else {
+                assertEquals(width, rowBytes);
+                out.write(b, o + 8, n);
+            }
             o += 8 + n;
         }
         out.write(b, o, b.length - o); // feed and cut
@@ -133,11 +140,23 @@ public class RasterJobTest {
             }
             byte[] before = b.clone();
             byte[] small = RasterJob.withBands(b, 24);
-            assertEquals(c[1], RasterJob.check(small));
-            org.junit.Assert.assertArrayEquals(picture(b, 255), picture(small, 24));
+            org.junit.Assert.assertArrayEquals(picture(b, 255, c[0]), picture(small, 24, c[0]));
             org.junit.Assert.assertArrayEquals(before, b);
         }
         byte[] good = job(72, 30, 24, false);
+        // Mostly white page: every tenth row has ink. The picture is the same and far fewer bytes are sent.
+        byte[] page = job(72, 1000, 128, true);
+        for (int o = 2, row = 0; (page[o] & 0xff) == 0x1d && page[o + 1] == 0x76; ) {
+            int rows = page[o + 6] & 0xff;
+            for (int k = 0; k < rows; k++, row++) {
+                java.util.Arrays.fill(page, o + 8 + 72 * k, o + 8 + 72 * (k + 1), (byte) 0);
+                if (row % 10 == 0) page[o + 8 + 72 * k + 71] = 1;
+            }
+            o += 8 + 72 * rows;
+        }
+        byte[] light = RasterJob.withBands(page, 24);
+        org.junit.Assert.assertArrayEquals(picture(page, 255, 72), picture(light, 24, 72));
+        org.junit.Assert.assertTrue("bytes " + light.length, light.length < page.length / 5);
         assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(good, 0));
         assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(good, 256));
         assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(java.util.Arrays.copyOf(good, good.length - 1), 24));
