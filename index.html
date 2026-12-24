@@ -6173,25 +6173,31 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const text=(v,min,max)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=max;
 const whole=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,11})$/.test(v);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
+const rial=v=>typeof v==='string'&&/^[1-9][0-9]{0,9}$/.test(v);
+const note={document_ref:v=>text(v,3,160),reason:v=>text(v,5,500),approval_ref:v=>text(v,5,300)};
 const PAYLOADS={
  read:{},
  confirm_salary:{request_id:uuid,evidence_ref:v=>text(v,5,300),approval_ref:v=>text(v,5,300),supersedes:v=>v===null||uuid(v)},
  withdraw:{request_id:uuid,kind:v=>['withdrawal','advance'].includes(v),amount:v=>typeof v==='string'&&/^[1-9][0-9]{0,9}$/.test(v),document_ref:v=>text(v,3,160),reason:v=>text(v,5,500),approval_ref:v=>text(v,5,300)},
- reverse:{request_id:uuid,entry_id:uuid,document_ref:v=>text(v,3,160),reason:v=>text(v,5,500),approval_ref:v=>text(v,5,300)}
+ reverse:{request_id:uuid,entry_id:uuid,...note},
+ advance_open:{request_id:uuid,amount:rial,installment:rial,first_month:v=>day(v)&&v.endsWith('-01'),...note},
+ extra_day:{request_id:uuid,work_day:day,...note},
+ deduct:{request_id:uuid,amount:rial,...note}
 };
 // Refusals the manager can act on. Anything else stays a general conflict.
-const REFUSALS={'payroll trial gate closed':'gate_closed','month salary not confirmed':'salary_not_confirmed','withdrawal ceiling exceeded':'ceiling_exceeded','salary reference not usable':'salary_reference','salary reference conflict':'salary_reference','recorded withdrawals exceed the new ceiling':'ceiling_exceeded','withdrawal already reversed':'already_reversed','confirm against the current month salary':'stale_salary'};
+const REFUSALS={'payroll trial gate closed':'gate_closed','month salary not confirmed':'salary_not_confirmed','withdrawal ceiling exceeded':'ceiling_exceeded','salary reference not usable':'salary_reference','salary reference conflict':'salary_reference','recorded withdrawals exceed the new ceiling':'ceiling_exceeded','withdrawal already reversed':'already_reversed','confirm against the current month salary':'stale_salary','installment exceeds a quarter of the salary':'installment_quarter','advance already being deducted':'advance_started','extra day already recorded':'extra_day_recorded','extra day is reviewed as absence':'extra_day_absence'};
 const payrollTrialRefusal=m=>typeof m==='string'&&Object.hasOwn(REFUSALS,m)?REFUSALS[m]:'conflict';
 function validPayrollTrialRequest(b){
  if(!exact(b,['action','branch_id','employee_code','month','command','payload'])||b.action!=='hr_payroll_trial'||!uuid(b.branch_id)||typeof b.employee_code!=='string'||!/^FF-EMP-[0-9]{4}$/.test(b.employee_code)||!day(b.month)||!b.month.endsWith('-01')||typeof b.command!=='string'||!Object.hasOwn(PAYLOADS,b.command))return false;
- const rules=PAYLOADS[b.command];return exact(b.payload,Object.keys(rules))&&Object.keys(rules).every(k=>rules[k](b.payload[k]));
+ const rules=PAYLOADS[b.command];if(!exact(b.payload,Object.keys(rules))||!Object.keys(rules).every(k=>rules[k](b.payload[k])))return false;
+ return b.command==='extra_day'?b.payload.work_day.slice(0,7)===b.month.slice(0,7):b.command!=='advance_open'||BigInt(b.payload.installment)<=BigInt(b.payload.amount);
 }
 const fraction=(v,n,d)=>exact(v,['numerator','denominator'])&&v.numerator===n.toString()&&v.denominator===d.toString();
 function validPayrollTrialResult(r,b){
- if(!validPayrollTrialRequest(b)||!exact(r,['mode','command','branch_id','employee_code','month','business_day','request_id','id','recovered','reference_state','calendar_days','absence_review_days','unreviewed_days','month_closed','blocked','slip','entries','rounding_applied','payroll_approved','paid','financial_posting','commercial_activation'])||r.mode!=='development_payroll_trial_only'||['command','branch_id','employee_code','month'].some(k=>r[k]!==b[k])||['rounding_applied','payroll_approved','paid','financial_posting','commercial_activation'].some(k=>r[k]!==false)||!day(r.business_day)||r.month>r.business_day)return false;
+ if(!validPayrollTrialRequest(b)||!exact(r,['mode','command','branch_id','employee_code','month','business_day','request_id','id','recovered','reference_state','calendar_days','absence_review_days','unreviewed_days','month_closed','blocked','slip','entries','advances','adjustments','rounding_applied','payroll_approved','paid','financial_posting','commercial_activation'])||r.mode!=='development_payroll_trial_only'||['command','branch_id','employee_code','month'].some(k=>r[k]!==b[k])||['payroll_approved','paid','financial_posting','commercial_activation'].some(k=>r[k]!==false)||!day(r.business_day)||r.month>r.business_day)return false;
  if(b.command==='read'?r.request_id!==null||r.id!==null||r.recovered!==false:r.request_id!==b.payload.request_id||!uuid(r.id)||typeof r.recovered!=='boolean')return false;
  const days=new Date(Date.UTC(Number(b.month.slice(0,4)),Number(b.month.slice(5,7)),0)).getUTCDate(),closed=r.month.slice(0,7)<r.business_day.slice(0,7);
- if(r.calendar_days!==days||r.month_closed!==closed||!count(r.absence_review_days)||!count(r.unreviewed_days)||r.absence_review_days+r.unreviewed_days>days||!['reference_unavailable','reference_missing','reference_present'].includes(r.reference_state)||!Array.isArray(r.entries)||!Array.isArray(r.blocked))return false;
+ if(r.calendar_days!==days||r.month_closed!==closed||!count(r.absence_review_days)||!count(r.unreviewed_days)||r.absence_review_days+r.unreviewed_days>days||!['reference_unavailable','reference_missing','reference_present'].includes(r.reference_state)||!Array.isArray(r.entries)||!Array.isArray(r.advances)||!Array.isArray(r.adjustments)||!Array.isArray(r.blocked))return false;
  // Entries: every reversal points at one earlier, unreversed entry of the same amount.
  const open=new Map(),ids=new Set();let used=0n;
  for(const e of r.entries){
@@ -6200,19 +6206,44 @@ function validPayrollTrialResult(r,b){
   if(e.kind==='reversal'){if(open.get(e.reverses)!==e.amount)return false;open.delete(e.reverses);used-=BigInt(e.amount)}
   else{if(!['withdrawal','advance'].includes(e.kind)||e.reverses!==null)return false;open.set(e.id,e.amount);used+=BigInt(e.amount)}
  }
- const s=r.slip,reasons=[];
+ const noted=e=>day(e.business_date)&&Object.keys(note).every(k=>note[k](e[k]));
+ const advances=new Map();
+ for(const e of r.advances){if(!exact(e,['id','amount','installment','first_month','business_date','document_ref','reason','approval_ref','cancelled'])||!uuid(e.id)||ids.has(e.id)||!rial(e.amount)||!rial(e.installment)||BigInt(e.installment)>BigInt(e.amount)||!day(e.first_month)||!e.first_month.endsWith('-01')||!noted(e)||typeof e.cancelled!=='boolean')return false;ids.add(e.id);if(!e.cancelled)advances.set(e.id,e)}
+ const changes=new Map(),worked=new Set();let extra=0n,minus=0n;
+ for(const e of r.adjustments){
+  if(!exact(e,['id','kind','work_day','amount','business_date','document_ref','reason','approval_ref','reverses'])||!uuid(e.id)||ids.has(e.id)||!noted(e)||(e.work_day===null)===(e.amount===null)||!(e.work_day===null?rial(e.amount):day(e.work_day)&&e.work_day.slice(0,7)===r.month.slice(0,7)))return false;ids.add(e.id);
+  if(e.kind==='reversal'){const x=changes.get(e.reverses);if(!x||x.work_day!==e.work_day||x.amount!==e.amount)return false;changes.delete(e.reverses);if(x.amount===null){extra--;worked.delete(x.work_day)}else minus-=BigInt(x.amount)}
+  else{if(e.reverses!==null||e.kind!==(e.amount===null?'extra_day':'deduction')||e.amount===null&&worked.has(e.work_day))return false;changes.set(e.id,e);if(e.amount===null){extra++;worked.add(e.work_day)}else minus+=BigInt(e.amount)}
+ }
+ const s=r.slip,reasons=[];let payable=null;
  if(s===null)reasons.push('salary_not_confirmed');
  if(!closed)reasons.push('month_not_closed');
  if(r.unreviewed_days>0)reasons.push('attendance_incomplete');
  if(r.blocked.includes('cross_scope_review_required'))reasons.push('cross_scope_review_required');
  if(s!==null){
-  if(!exact(s,['salary_id','comprehensive_salary','reward_choice','monthly_reward','withdrawal_ceiling','withdrawal_remaining','withdrawals_total','daily_wage','absence_deduction','trial_net','source_revision','reference_changed','additional_days_amount','other_deductions'])||!uuid(s.salary_id)||!whole(s.comprehensive_salary)||s.comprehensive_salary==='0'||!whole(s.withdrawal_ceiling)||!count(s.source_revision)||typeof s.reference_changed!=='boolean'||s.additional_days_amount!==null||s.other_deductions!==null||!(s.reward_choice===null||['monthly','annual'].includes(s.reward_choice))||!(s.monthly_reward===null||s.reward_choice==='monthly'&&whole(s.monthly_reward)))return false;
+  if(!exact(s,['salary_id','comprehensive_salary','reward_choice','monthly_reward','deferred_reward','withdrawal_ceiling','withdrawal_remaining','withdrawals_total','daily_wage','absence_deduction','extra_days','extra_days_amount','installments','installments_total','deductions_total','trial_net','payable','rounding_difference','source_revision','reference_changed'])||!uuid(s.salary_id)||!whole(s.comprehensive_salary)||s.comprehensive_salary==='0'||!whole(s.withdrawal_ceiling)||!count(s.source_revision)||typeof s.reference_changed!=='boolean'||!(s.reward_choice===null||['monthly','annual'].includes(s.reward_choice))||!(s.monthly_reward===null||s.reward_choice==='monthly'&&whole(s.monthly_reward))||!exact(s.deferred_reward,['months','total'])||!count(s.deferred_reward.months)||s.deferred_reward.months>12||!(s.deferred_reward.total===null||whole(s.deferred_reward.total))||!Array.isArray(s.installments))return false;
   if(s.reward_choice===null||s.reward_choice==='monthly'&&s.monthly_reward===null)reasons.push('reward_choice_unknown');
+ }
+ if(r.blocked.includes('extra_day_conflict')){if(!worked.size||!r.absence_review_days)return false;reasons.push('extra_day_conflict')}
+ if(s!==null){
   const pay=BigInt(s.comprehensive_salary),cap=BigInt(s.withdrawal_ceiling),d=BigInt(days),absent=BigInt(r.absence_review_days);
-  if(cap*2n>pay||used>cap||s.withdrawals_total!==used.toString()||s.withdrawal_remaining!==(cap-used).toString()||!fraction(s.daily_wage,pay,d)||!fraction(s.absence_deduction,pay*absent,d))return false;
-  if(reasons.length?s.trial_net!==null:!fraction(s.trial_net,pay*(d-absent)+(BigInt(s.monthly_reward??0)-used)*d,d))return false;
- }else if(r.entries.length)return false;
- return r.blocked.length===reasons.length&&reasons.every((x,i)=>r.blocked[i]===x);
+  if(cap*2n>pay||used>cap||s.withdrawals_total!==used.toString()||s.withdrawal_remaining!==(cap-used).toString()||!fraction(s.daily_wage,pay,d)||!fraction(s.absence_deduction,pay*absent,d)||s.extra_days!==Number(extra)||!fraction(s.extra_days_amount,pay*extra,d)||s.deductions_total!==minus.toString())return false;
+  // Instalments: each at most its own, all at most a quarter, and with the withdrawals at most half. What did not fit is carried.
+  let half=pay/2n-used,quarter=pay/4n,taken=0n;const seen=new Set();if(half<0n)half=0n;
+  for(const i of s.installments){
+   const a=exact(i,['advance_id','due','deducted','carried','balance_after'])?advances.get(i.advance_id):null;if(!a||seen.has(a.id)||a.first_month>r.month||!rial(i.due)||![i.deducted,i.carried,i.balance_after].every(whole))return false;seen.add(a.id);
+   const due=BigInt(i.due),got=[due,half,quarter].reduce((x,y)=>x<y?x:y),left=BigInt(i.balance_after)+got;
+   if(BigInt(i.deducted)!==got||BigInt(i.carried)!==due-got||left>BigInt(a.amount)||due!==(left<BigInt(a.installment)?left:BigInt(a.installment)))return false;
+   half-=got;quarter-=got;taken+=got;
+  }
+  if(s.installments_total!==taken.toString())return false;
+  if(r.blocked.includes('advance_month_unconfirmed')){if(s.installments.length||!advances.size)return false;reasons.push('advance_month_unconfirmed')}
+  const net=pay*(d-absent+extra)+(BigInt(s.monthly_reward??0)-used-taken-minus)*d;
+  if(net<0n)reasons.push('net_negative');
+  // Only the net is rounded, up to the next 50 rials, and the difference is stated.
+  if(reasons.length?s.trial_net!==null||s.payable!==null||s.rounding_difference!==null:!fraction(s.trial_net,net,d)||s.payable!==((payable=(net+50n*d-1n)/(50n*d)*50n)).toString()||!fraction(s.rounding_difference,payable*d-net,d))return false;
+ }else if(r.entries.length||r.adjustments.length)return false;
+ return r.rounding_applied===(payable!==null)&&r.blocked.length===reasons.length&&reasons.every((x,i)=>r.blocked[i]===x);
 }
 return {payrollTrialRefusal,validPayrollTrialRequest,validPayrollTrialResult};})();
  const leaveContract=(()=>{
@@ -6268,50 +6299,56 @@ function validHrLeaveResult(r,b){
  const payStatus=create('p','ff360-muted');payStatus.id='ff360HrPayStatus';payStatus.setAttribute('role','status');
  const paySlip=create('div'),payForm=create('div'),payPrint=create('div');paySlip.id='ff360HrPaySlip';payForm.id='ff360HrPayForm';payPrint.id='ff360HrPayPrint';payForm.style.display='none';
  const payRead=button('ff360HrPayRead','قراءة كشف الراتب التجريبي',()=>void sendPay('read')),paySend=button('ff360HrPaySend','تسجيل تجريبي',()=>void sendPay('new')),payAgain=button('ff360HrPayAgain','إعادة الطلب نفسه للتحقق',()=>void sendPay('again'));
- const payKind=field('ff360HrPayKind','نوع العملية','select'),payTarget=field('ff360HrPayTarget','السحب المراد عكسه','select'),payAmount=field('ff360HrPayAmount','المبلغ بالريال'),payDoc=field('ff360HrPayDoc','رقم المستند'),payReason=field('ff360HrPayReason','السبب'),payEvidence=field('ff360HrPayEvidence','مرجع الدليل'),payApproval=field('ff360HrPayApproval','مرجع موافقة المدير'),payConfirm=field('ff360HrPayConfirm','تأكيد التسجيل التجريبي','input','checkbox');
- payConfirm.style.width='auto';payAmount.inputMode='numeric';payAmount.maxLength=10;payDoc.maxLength=160;payReason.maxLength=500;payEvidence.maxLength=payApproval.maxLength=300;
- const payKinds={confirm_salary:'تأكيد راتب الشهر من المرجع',withdrawal:'سحب من الراتب',advance:'سلفة تُخصم من هذا الشهر',reverse:'عكس سحب أو سلفة'};
+ const payKind=field('ff360HrPayKind','نوع العملية','select'),payTarget=field('ff360HrPayTarget','العملية المراد عكسها','select'),payInstallment=field('ff360HrPayInstallment','القسط الشهري بالريال'),payFirst=field('ff360HrPayFirst','أول شهر للخصم','input','month'),payWork=field('ff360HrPayWork','يوم العمل الإضافي','input','date'),payAmount=field('ff360HrPayAmount','المبلغ بالريال'),payDoc=field('ff360HrPayDoc','رقم المستند'),payReason=field('ff360HrPayReason','السبب'),payEvidence=field('ff360HrPayEvidence','مرجع الدليل'),payApproval=field('ff360HrPayApproval','مرجع موافقة المدير'),payConfirm=field('ff360HrPayConfirm','تأكيد التسجيل التجريبي','input','checkbox');
+ payConfirm.style.width='auto';payAmount.inputMode=payInstallment.inputMode='numeric';payAmount.maxLength=payInstallment.maxLength=10;payDoc.maxLength=160;payReason.maxLength=500;payEvidence.maxLength=payApproval.maxLength=300;
+ const payKinds={confirm_salary:'تأكيد راتب الشهر من المرجع',withdrawal:'سحب من الراتب',advance:'سلفة تُخصم من هذا الشهر',advance_open:'سلفة مقسطة بموافقة المدير العام',extra_day:'يوم عمل إضافي كامل',deduct:'خصم يدوي بسبب واعتماد',reverse:'عكس عملية مسجلة'};
+ const payNeeds={confirm_salary:['evidence'],withdrawal:['amount','doc','reason'],advance:['amount','doc','reason'],advance_open:['amount','installment','first','doc','reason'],extra_day:['work','doc','reason'],deduct:['amount','doc','reason'],reverse:['target','doc','reason']};
  payKind.append(new Option('اختر العملية',''),...Object.entries(payKinds).map(([k,v])=>new Option(v,k)));
- const payFields={target:label('السحب المراد عكسه',payTarget),amount:label('المبلغ بالريال (عدد صحيح)',payAmount),doc:label('رقم المستند',payDoc),reason:label('السبب',payReason),evidence:label('مرجع الدليل',payEvidence)};
+ const payFields={target:label('العملية المراد عكسها',payTarget),amount:label('المبلغ بالريال (عدد صحيح)',payAmount),installment:label('القسط الشهري بالريال (25% من الراتب الشامل بحد أعلى)',payInstallment),first:label('أول شهر للخصم',payFirst),work:label('يوم العمل الإضافي من الشهر نفسه',payWork),doc:label('رقم المستند',payDoc),reason:label('السبب',payReason),evidence:label('مرجع الدليل',payEvidence)};
  payForm.append(label('نوع العملية',payKind),...Object.values(payFields),label('مرجع موافقة المدير',payApproval),label('أؤكد أنه تسجيل تجريبي ولا يصرف مبلغًا.',payConfirm),paySend,payAgain);
- payBox.append(create('h3','','الراتب والسحبيات — تجريبي'),create('p','ff360-muted','لشهر اليوم المحدد. لا يعتمد راتبًا ولا يصرف مبلغًا ولا يرحّل قيدًا. السلف والسحبيات معًا بحد 50% من الراتب الشامل.'),payRead,payStatus,paySlip,payForm,payPrint);if(!reportOnly)panel.append(payBox);
- const payRefusals={gate_closed:'بوابة الرواتب التجريبية مغلقة.',salary_not_confirmed:'أكّد راتب الشهر من المرجع أولًا.',ceiling_exceeded:'المبلغ يتجاوز سقف السحبيات المتاح.',salary_reference:'مرجع الراتب ناقص أو متعارض؛ راجعه في بطاقة الموظف.',already_reversed:'هذه العملية معكوسة من قبل.',stale_salary:'تغيّر راتب الشهر المؤكد؛ اقرأ الكشف من جديد.',conflict:'تغيّرت البيانات أو تعارض الطلب؛ اقرأ الكشف من جديد.',invalid_request:'رفض الخادم الطلب، أو أن الخدمة غير متاحة بعد.'};
- const payBlocks={salary_not_confirmed:'راتب الشهر غير مؤكد',month_not_closed:'الشهر لم ينتهِ',attendance_incomplete:'أيام دون مراجعة حضور',cross_scope_review_required:'مراجعة حضور في فرع آخر',reward_choice_unknown:'اختيار صرف المكافأة غير محدد'};
+ payBox.append(create('h3','','الراتب والسحبيات — تجريبي'),create('p','ff360-muted','لشهر اليوم المحدد. لا يعتمد راتبًا ولا يصرف مبلغًا ولا يرحّل قيدًا. السلف والسحبيات معًا بحد 50% من الراتب الشامل، وما زاد من الأقساط يُرحّل. لا خصم تلقائي.'),payRead,payStatus,paySlip,payForm,payPrint);if(!reportOnly)panel.append(payBox);
+ const payRefusals={gate_closed:'بوابة الرواتب التجريبية مغلقة.',salary_not_confirmed:'أكّد راتب الشهر من المرجع أولًا.',ceiling_exceeded:'المبلغ يتجاوز سقف السحبيات المتاح.',salary_reference:'مرجع الراتب ناقص أو متعارض؛ راجعه في بطاقة الموظف.',already_reversed:'هذه العملية معكوسة من قبل.',installment_quarter:'القسط يتجاوز 25% من الراتب الشامل.',advance_started:'بدأ خصم هذه السلفة أو انتهى شهرها؛ لا تُلغى كاملة.',extra_day_recorded:'هذا اليوم الإضافي مسجل من قبل.',extra_day_absence:'هذا اليوم مراجع كغياب؛ صحح المراجعة أولًا.',stale_salary:'تغيّر راتب الشهر المؤكد؛ اقرأ الكشف من جديد.',conflict:'تغيّرت البيانات أو تعارض الطلب؛ اقرأ الكشف من جديد.',invalid_request:'رفض الخادم الطلب، أو أن الخدمة غير متاحة بعد.'};
+ const payBlocks={salary_not_confirmed:'راتب الشهر غير مؤكد',month_not_closed:'الشهر لم ينتهِ',attendance_incomplete:'أيام دون مراجعة حضور',cross_scope_review_required:'مراجعة حضور في فرع آخر',reward_choice_unknown:'اختيار صرف المكافأة غير محدد',extra_day_conflict:'يوم إضافي مسجل صار مراجعًا كغياب',advance_month_unconfirmed:'شهر سابق ضمن السلفة المقسطة لم يُؤكد راتبه',net_negative:'الخصومات أكبر من المستحق'};
  let pay=null,payStamp=0;
  // A request without an answer stays with its employee and month until the server answers it.
  const payWaiting=new Map(),payKey=()=>[branch.value,emp.value,day.value.slice(0,7)].join('|');
- // Exact value of a fraction with two decimals shown; the exact fraction stays beside it because no rounding rule is approved.
+ // Exact value of a fraction with two decimals shown; a value that goes on ends with an ellipsis. Only the net is rounded, by the server.
  const payMoney=v=>v===null?'غير محسوب':(typeof v==='string'?v.replace(/\B(?=(\d{3})+(?!\d))/g,','):(()=>{const n=BigInt(v.numerator),d=BigInt(v.denominator),a=n<0n?-n:n,cents=a*100n/d;return (n<0n?'-':'')+(cents/100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,',')+(a%d===0n?'':'.'+(cents%100n).toString().padStart(2,'0')+(a*100n%d===0n?'':'…'))})())+' ر.ي';
- const payOpen=()=>pay?pay.entries.filter(x=>x.kind!=='reversal'&&!pay.entries.some(y=>y.reverses===x.id)):[];
- function clearPay(message=''){pay=null;payStamp=0;paySlip.replaceChildren();payPrint.replaceChildren();payForm.style.display='none';payStatus.textContent=message;delete payStatus.dataset.status;payKind.value=payAmount.value=payDoc.value=payReason.value=payEvidence.value=payApproval.value='';payConfirm.checked=false}
+ const payOpen=()=>pay?[...[...pay.entries,...pay.adjustments].filter((x,i,all)=>x.kind!=='reversal'&&!all.some(y=>y.reverses===x.id)),...pay.advances.filter(x=>!x.cancelled)]:[];
+ const payName=x=>'installment' in x?'سلفة مقسطة '+payMoney(x.amount)+' · القسط '+payMoney(x.installment)+' من '+x.first_month.slice(0,7)+(x.cancelled?' · ملغاة':''):x.kind==='extra_day'?'يوم إضافي '+x.work_day:x.kind==='reversal'?'عكس '+(x.work_day?'يوم إضافي '+x.work_day:payMoney(x.amount)):({advance:'سلفة ',withdrawal:'سحب ',deduction:'خصم '})[x.kind]+payMoney(x.amount);
+ const payInputs=[payKind,payTarget,payAmount,payInstallment,payFirst,payWork,payDoc,payReason,payEvidence,payApproval];
+ function clearPay(message=''){pay=null;payStamp=0;paySlip.replaceChildren();payPrint.replaceChildren();payForm.style.display='none';payStatus.textContent=message;delete payStatus.dataset.status;for(const x of payInputs)x.value='';payConfirm.checked=false}
  function payBody(){
   const k=payKind.value,common={request_id:'00000000-0000-4000-8000-000000000001',approval_ref:payApproval.value.trim()},b=(command,payload)=>({action:'hr_payroll_trial',branch_id:branch.value,employee_code:emp.value,month:day.value.slice(0,7)+'-01',command,payload});
-  const q=k==='confirm_salary'?b(k,{...common,evidence_ref:payEvidence.value.trim(),supersedes:pay?.slip?.salary_id??null}):k==='reverse'?b(k,{...common,entry_id:payTarget.value,document_ref:payDoc.value.trim(),reason:payReason.value.trim()}):k?b('withdraw',{...common,kind:k,amount:payAmount.value.trim(),document_ref:payDoc.value.trim(),reason:payReason.value.trim()}):null;
+  const q=k==='confirm_salary'?b(k,{...common,evidence_ref:payEvidence.value.trim(),supersedes:pay?.slip?.salary_id??null}):!k?null:(note=>k==='reverse'?b(k,{...note,entry_id:payTarget.value}):k==='advance_open'?b(k,{...note,amount:payAmount.value.trim(),installment:payInstallment.value.trim(),first_month:payFirst.value+'-01'}):k==='extra_day'?b(k,{...note,work_day:payWork.value}):k==='deduct'?b(k,{...note,amount:payAmount.value.trim()}):b('withdraw',{...note,kind:k,amount:payAmount.value.trim()}))({...common,document_ref:payDoc.value.trim(),reason:payReason.value.trim()});
   return q&&payContract.validPayrollTrialRequest(q)?q:null;
  }
  function payControls(chosen){
   const payPending=chosen?payWaiting.get(payKey()):null;payBox.hidden=!chosen;payBox.classList.toggle('hidden',!chosen);const k=payKind.value,locked=!chosen||busy||!pay||!!payPending||Date.now()-payStamp>300000;
   payRead.disabled=!chosen||busy||!!payPending;payAgain.style.display=payPending?'':'none';payAgain.disabled=!chosen||busy||!payPending;
-  payFields.target.style.display=k==='reverse'?'':'none';payFields.amount.style.display=['withdrawal','advance'].includes(k)?'block':'none';payFields.doc.style.display=payFields.reason.style.display=['withdrawal','advance','reverse'].includes(k)?'block':'none';payFields.evidence.style.display=k==='confirm_salary'?'block':'none';
-  for(const x of [payKind,payTarget,payAmount,payDoc,payReason,payEvidence,payApproval,payConfirm])x.disabled=locked;paySend.disabled=locked||!payConfirm.checked||!payBody();
+  for(const [f,x] of Object.entries(payFields))x.style.display=payNeeds[k]?.includes(f)?'block':'none';
+  for(const x of [...payInputs,payConfirm])x.disabled=locked;paySend.disabled=locked||!payConfirm.checked||!payBody();
  }
  function showPay(v){
   pay=v;payStamp=Date.now();const s=v.slip,line=(a,b)=>create('p','',a+': '+b);
   paySlip.replaceChildren(line('الشهر',v.month.slice(0,7)+' · '+v.calendar_days+' يومًا · غياب قيد المراجعة '+v.absence_review_days+' · دون مراجعة '+v.unreviewed_days));
-  if(s){paySlip.append(line('الراتب الشامل',payMoney(s.comprehensive_salary)),line('خصم الغياب',payMoney(s.absence_deduction)),line('المكافأة',s.reward_choice==='monthly'?payMoney(s.monthly_reward):s.reward_choice==='annual'?'سنوية؛ لا تُصرف مع الشهر':'غير محددة'),line('السلف والسحبيات',payMoney(s.withdrawals_total)+' · المتاح '+payMoney(s.withdrawal_remaining)+' من '+payMoney(s.withdrawal_ceiling)),line('الصافي التجريبي',payMoney(s.trial_net)));if(s.reference_changed)paySlip.append(create('p','ff360-muted','تغيّر مرجع الراتب بعد التأكيد؛ راجع قبل الاعتماد عليه.'));}
+  if(s){paySlip.append(line('الراتب الشامل',payMoney(s.comprehensive_salary)),line('أجر اليوم',payMoney(s.daily_wage)),line('خصم الغياب',payMoney(s.absence_deduction)),line('أيام إضافية ('+s.extra_days+')',payMoney(s.extra_days_amount)),line('المكافأة',s.reward_choice==='monthly'?payMoney(s.monthly_reward):s.reward_choice==='annual'?'سنوية؛ لا تُصرف مع الشهر':'غير محددة'),line('السلف والسحبيات',payMoney(s.withdrawals_total)+' · المتاح '+payMoney(s.withdrawal_remaining)+' من '+payMoney(s.withdrawal_ceiling)),line('أقساط السلف',payMoney(s.installments_total)),line('خصومات أخرى',payMoney(s.deductions_total)));
+   for(const x of s.installments){const a=v.advances.find(y=>y.id===x.advance_id),e=create('p','ff360-muted','سلفة '+a.document_ref+': القسط '+payMoney(x.due)+' · خُصم '+payMoney(x.deducted)+(x.carried==='0'?'':' · مُرحّل '+payMoney(x.carried))+' · الرصيد '+payMoney(x.balance_after));e.dataset.hrPayInstallment=x.advance_id;paySlip.append(e)}
+   paySlip.append(line('الصافي الدقيق',payMoney(s.trial_net)));if(s.payable!==null)paySlip.append(line('فرق التقريب',payMoney(s.rounding_difference)),line('المستحق بعد التقريب لأعلى 50 ريالًا',payMoney(s.payable)));
+   if(s.reward_choice==='annual')paySlip.append(line('المكافأة المؤجلة ('+s.deferred_reward.months+' شهر)',payMoney(s.deferred_reward.total)));if(s.reference_changed)paySlip.append(create('p','ff360-muted','تغيّر مرجع الراتب بعد التأكيد؛ راجع قبل الاعتماد عليه.'));}
   if(v.blocked.length)paySlip.append(create('p','ff360-muted','لا يظهر الصافي لأن: '+v.blocked.map(x=>payBlocks[x]).join('، ')+'.'));
-  for(const x of v.entries){const e=create('p','ff360-muted',(x.kind==='reversal'?'عكس':x.kind==='advance'?'سلفة':'سحب')+' '+payMoney(x.amount)+' · '+x.business_date+' · مستند '+x.document_ref+' · '+x.reason);e.dataset.hrPayEntry=x.id;paySlip.append(e)}
-  payTarget.replaceChildren(new Option('اختر',''),...payOpen().map(x=>new Option((x.kind==='advance'?'سلفة ':'سحب ')+payMoney(x.amount)+' · '+x.document_ref,x.id)));payForm.style.display='';
+  for(const x of [...v.entries,...v.adjustments,...v.advances]){const e=create('p','ff360-muted',payName(x)+' · '+x.business_date+' · مستند '+x.document_ref+' · '+x.reason);e.dataset.hrPayEntry=x.id;paySlip.append(e)}
+  payTarget.replaceChildren(new Option('اختر',''),...payOpen().map(x=>new Option(payName(x)+' · '+x.document_ref,x.id)));payForm.style.display='';
  }
  const payPerson=()=>emp.selectedOptions[0]?.textContent.split(' · ')[0]||'';
  function paySheet(v,entry){
   const head=[['الفرع',branchName(v.branch_id)],['الموظف',payPerson()],['الرقم الوظيفي',v.employee_code],['الشهر',v.month.slice(0,7)]],s=v.slip,sign='توقيع المستلم: ....................';
-  if(entry){const kind=entry.kind==='advance'?'سند سلفة':'سند سحب من الراتب';return {title:kind+' '+entry.document_ref,heading:kind+' تجريبي — ليس سند صرف',before:[...head,['المستند',entry.document_ref],['التاريخ',entry.business_date]],lines:[],after:[['المبلغ',payMoney(entry.amount)],['المتبقي من السقف',payMoney(s.withdrawal_remaining)]],foot:['السبب: '+entry.reason,'مرجع الموافقة: '+entry.approval_ref,sign,'توقيع المدير: ....................']}}
-  return {title:'كشف راتب تجريبي '+v.employee_code+' '+v.month.slice(0,7),heading:'كشف راتب تجريبي — غير معتمد',before:head,lines:[],after:[['الراتب الشامل',payMoney(s.comprehensive_salary)],['خصم الغياب ('+v.absence_review_days+' يوم)',payMoney(s.absence_deduction)],['المكافأة',s.reward_choice==='monthly'?payMoney(s.monthly_reward):'سنوية'],['السلف والسحبيات',payMoney(s.withdrawals_total)],['الصافي التجريبي',payMoney(s.trial_net)]],foot:['لا تقريب معتمد؛ الكسور معروضة كما هي.','توقيع استلام الراتب: ....................','توقيع استلام المكافأة: ....................']};
+  if(entry){const parts='installment' in entry,kind=parts||entry.kind==='advance'?'سند سلفة':'سند سحب من الراتب';return {title:kind+' '+entry.document_ref,heading:kind+' تجريبي — ليس سند صرف',before:[...head,['المستند',entry.document_ref],['التاريخ',entry.business_date]],lines:[],after:[['المبلغ',payMoney(entry.amount)],...(parts?[['القسط الشهري',payMoney(entry.installment)],['أول شهر للخصم',entry.first_month.slice(0,7)]]:[['المتبقي من السقف',payMoney(s.withdrawal_remaining)]])],foot:['السبب: '+entry.reason,'مرجع الموافقة: '+entry.approval_ref,sign,'توقيع المدير: ....................']}}
+  return {title:'كشف راتب تجريبي '+v.employee_code+' '+v.month.slice(0,7),heading:'كشف راتب تجريبي — غير معتمد',before:head,lines:[],after:[['الراتب الشامل',payMoney(s.comprehensive_salary)],['خصم الغياب ('+v.absence_review_days+' يوم)',payMoney(s.absence_deduction)],['المكافأة',s.reward_choice==='monthly'?payMoney(s.monthly_reward):'سنوية'],['أيام إضافية ('+s.extra_days+')',payMoney(s.extra_days_amount)],['السلف والسحبيات',payMoney(s.withdrawals_total)],['أقساط السلف',payMoney(s.installments_total)],...(s.installments.some(x=>x.carried!=='0')?[['أقساط مُرحّلة',payMoney(s.installments.reduce((n,x)=>n+BigInt(x.carried),0n).toString())]]:[]),['خصومات أخرى',payMoney(s.deductions_total)],['الصافي الدقيق',payMoney(s.trial_net)],['فرق التقريب',payMoney(s.rounding_difference)],['المستحق',payMoney(s.payable)]],foot:['يُقرّب الصافي فقط لأعلى إلى أقرب 50 ريالًا.','توقيع استلام الراتب: ....................','توقيع استلام المكافأة: ....................']};
  }
  function offerPay(v,entry){
   const said=create('p','ff360-muted');said.setAttribute('role','status');
-  payPrint.replaceChildren(...window.ff360SheetButtons(entry?(entry.kind==='advance'?'سند السلفة':'سند السحب'):'كشف الراتب',()=>active()&&pay===v&&Date.now()-payStamp<=300000?paySheet(v,entry):null,x=>{said.textContent=x}),said);
+  payPrint.replaceChildren(...window.ff360SheetButtons(entry?(entry.kind!=='withdrawal'?'سند السلفة':'سند السحب'):'كشف الراتب',()=>active()&&pay===v&&Date.now()-payStamp<=300000?paySheet(v,entry):null,x=>{said.textContent=x}),said);
  }
  async function sendPay(mode){
   if(reportOnly||busy||!validScope()||!roster.some(x=>x.employee_code===emp.value))return;
@@ -6319,16 +6356,16 @@ function validHrLeaveResult(r,b){
   if(mode==='new'){if(payPending||!pay||!payConfirm.checked)return;q=payBody();if(!q)return;q.payload.request_id=crypto.randomUUID();payWaiting.set(waiting,q)}
   if(!q)return;const op=run(),write=q.command!=='read';payStatus.textContent=write?'جارٍ التسجيل…':'جارٍ القراءة…';payStatus.dataset.status='loading';if(!write){payPrint.replaceChildren();paySlip.replaceChildren();pay=null;payForm.style.display='none'}
   try{const v=await transport(q,op);if(!op.valid())return;
-   if(write){payWaiting.delete(waiting);payKind.value=payAmount.value=payDoc.value=payReason.value=payEvidence.value=payApproval.value='';payConfirm.checked=false}
-   showPay(v);payPrint.replaceChildren();const entry=q.command==='withdraw'?v.entries.find(x=>x.id===v.id):null;if(entry)offerPay(v,entry);else if(v.slip?.trial_net)offerPay(v,null);
+   if(write){payWaiting.delete(waiting);for(const x of payInputs)x.value='';payConfirm.checked=false}
+   showPay(v);payPrint.replaceChildren();const entry=q.command==='withdraw'?v.entries.find(x=>x.id===v.id):q.command==='advance_open'?v.advances.find(x=>x.id===v.id):null;if(entry&&v.slip)offerPay(v,entry);else if(v.slip?.payable)offerPay(v,null);
    payStatus.textContent=write?(v.recovered?'الطلب مسجل من قبل؛ لم يتكرر.':'سُجل تجريبيًا؛ لم يُصرف مبلغ.'):'تمت القراءة؛ لا اعتماد ولا صرف.';payStatus.dataset.status=write?'saved':'verified';
   }catch(e){if(!op.valid())return;
-   if(typeof e?.refused==='string'&&!(mode==='again'&&e.refused==='gate_closed')){if(write)payWaiting.delete(waiting);payConfirm.checked=false;payStatus.textContent=payRefusals[Object.hasOwn(payRefusals,e.refused)?e.refused:'conflict'];payStatus.dataset.status='refused';if(write&&['conflict','stale_salary','already_reversed'].includes(e.refused)){pay=null;paySlip.replaceChildren();payForm.style.display='none'}}
+   if(typeof e?.refused==='string'&&!(mode==='again'&&e.refused==='gate_closed')){if(write)payWaiting.delete(waiting);payConfirm.checked=false;payStatus.textContent=payRefusals[Object.hasOwn(payRefusals,e.refused)?e.refused:'conflict'];payStatus.dataset.status='refused';if(write&&['conflict','stale_salary','already_reversed','advance_started','extra_day_recorded','extra_day_absence'].includes(e.refused)){pay=null;paySlip.replaceChildren();payForm.style.display='none'}}
    else if(write){payStatus.textContent='لم تصل نتيجة الطلب. أعد الطلب نفسه للتحقق؛ لن يتكرر التسجيل.';payStatus.dataset.status='uncertain'}
    else{payStatus.textContent='كشف الراتب التجريبي غير متاح الآن.';payStatus.dataset.status='unavailable'}
   }finally{op.finish()}
  }
- for(const x of [payKind,payTarget,payAmount,payDoc,payReason,payEvidence,payApproval])x.oninput=x.onchange=()=>{payConfirm.checked=false;controls()};payConfirm.onchange=()=>controls();
+ for(const x of payInputs)x.oninput=x.onchange=()=>{payConfirm.checked=false;controls()};payConfirm.onchange=()=>controls();
  let leaveStamp=0,leaveTimer=null,leaveLease=null;
  function clearLeave(message=''){if(leaveTimer!==null){clearTimeout(leaveTimer);leaveTimer=null}leaveRows.replaceChildren();leaveStatus.textContent=message;delete leaveStatus.dataset.status;leaveStamp=0;leaveLease=null}
  function expireLeave(){clearLeave('انتهت صلاحية القراءة؛ حدّث المرجع.');leaveStatus.dataset.status='expired'}
@@ -6412,6 +6449,148 @@ function validHrLeaveResult(r,b){
   else{const now=await transport(base('read',{employee_code:emp.value}),op);if(!op.valid())return;current=now;stamp=Date.now();retryAllowed=!now.cross_scope_review_required;confirm.checked=false;say('لم يُعثر على الطلب؛ أعد نفس بياناته ومعرّفه فقط.','retry')}
  }catch{if(op.valid())say('تعذر التحقق من الطلب السابق؛ لم يُنشأ طلب جديد.','uncertain')}finally{op.finish()}}
  refreshScope();
+}
+
+// One signed manager request. A refusal carries the server's word; anything else has an unknown outcome.
+async function ff360ManagerPost(b,alive,validResult){
+ const connection=client,a=await connection.auth.getSession(),token=a.data?.session?.access_token;if(!alive()||client!==connection||a.error||!token)throw Error('session');
+ const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+ let v=null;try{v=await response.json()}catch{}
+ const last=await connection.auth.getSession();if(!alive()||client!==connection||last.error||last.data?.session?.access_token!==token)throw Error('scope');
+ if([400,403,409].includes(response.status)&&v?.ok===false&&typeof v.error==='string')throw Object.assign(Error('refused'),{refused:v.error});
+ if(!response.ok||v?.ok!==true||!validResult(v.result,b))throw Error('unavailable');return v.result;
+}
+const ff360PanelField=(tag,id,text,type)=>{const x=create(tag);x.id=id;if(type)x.type=type;if(tag==='input')x.autocomplete='off';x.setAttribute('aria-label',text);x.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box';const l=create('label','',text);l.style.display='block';l.append(x);x.ff360Label=l;return x};
+// A write without an answer stays until the server answers the same request.
+const ff360SeasonWaiting=new Map(),ff360OfflineWaiting=new Map();
+function appendManagerSeasonHours(body){
+const contract=(()=>{
+// Seasonal hours typed by the general manager. The server never proposes a date.
+const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+const kind=v=>v==='ramadan'||v==='eid';
+const CORE=['kind','starts_on','ends_on','season_id','cancel'];
+const core=p=>kind(p.kind)&&day(p.starts_on)&&day(p.ends_on)&&p.ends_on>=p.starts_on&&(p.season_id===null||uuid(p.season_id))&&typeof p.cancel==='boolean'&&(!p.cancel||p.season_id!==null);
+const REFUSALS={'season must start after today and within a year':'season_dates','season too long':'season_length','season overlaps another':'season_overlap','season already started':'season_started','season already ended':'season_started','season summary changed':'summary_changed','regular hours incomplete':'regular_hours_incomplete'};
+const seasonRefusal=m=>typeof m==='string'&&Object.hasOwn(REFUSALS,m)?REFUSALS[m]:'conflict';
+function validSeasonRequest(b){
+ if(!exact(b,['action','command','payload'])||b.action!=='season_hours')return false;const p=b.payload;
+ return b.command==='read'?exact(p,[]):b.command==='preview'?exact(p,CORE)&&core(p):b.command==='confirm'&&exact(p,[...CORE,'request_id','fingerprint'])&&core(p)&&uuid(p.request_id)&&hash(p.fingerprint);
+}
+function validSeasonResult(r,b){
+ if(!validSeasonRequest(b)||!exact(r,['mode','command','today','request_id','id','recovered','rows_added','preview','seasons','stale'])||r.mode!=='manager_season_hours'||r.command!==b.command||!day(r.today)||typeof r.stale!=='boolean'||typeof r.recovered!=='boolean'||!Number.isSafeInteger(r.rows_added)||r.rows_added<0||!Array.isArray(r.seasons)||r.seasons.length>12)return false;
+ const ids=new Set();let last=null;
+ for(const s of r.seasons){
+  if(!exact(s,['season_id','revision_id','kind','starts_on','ends_on','state'])||!uuid(s.season_id)||!uuid(s.revision_id)||ids.has(s.season_id)||!kind(s.kind)||!day(s.starts_on)||!day(s.ends_on)||s.ends_on<s.starts_on||last!==null&&s.ends_on>=last||s.state!==(s.starts_on>r.today?'scheduled':s.ends_on>=r.today?'running':'ended'))return false;
+  ids.add(s.season_id);last=s.starts_on;
+ }
+ if(b.command==='confirm'){
+  if(r.preview!==null||r.request_id!==b.payload.request_id||!uuid(r.id)||r.recovered&&r.rows_added!==0)return false;if(r.recovered)return true;
+  const s=r.seasons.find(x=>x.revision_id===r.id);return b.payload.cancel?!s:r.seasons.length===12&&!s||!!s&&s.kind===b.payload.kind&&s.starts_on===b.payload.starts_on&&s.ends_on===b.payload.ends_on&&(b.payload.season_id===null||s.season_id===b.payload.season_id);
+ }
+ if(r.request_id!==null||r.id!==null||r.recovered||r.rows_added!==0)return false;
+ if(b.command==='read')return r.preview===null;
+ const p=r.preview;let before='';
+ return exact(p,[...CORE,'fingerprint','warnings','changes','opens_closed_days'])&&CORE.every(k=>p[k]===b.payload[k])&&hash(p.fingerprint)&&Array.isArray(p.warnings)&&p.warnings.every(x=>['ramadan_short','eid_not_a_week'].includes(x))&&new Set(p.warnings).size===p.warnings.length
+  &&Array.isArray(p.changes)&&p.changes.every(x=>{const ok=exact(x,['on_date','kind'])&&day(x.on_date)&&x.on_date>r.today&&x.on_date>before&&(kind(x.kind)||x.kind==='regular');before=x?.on_date;return ok;})
+  &&Array.isArray(p.opens_closed_days)&&p.opens_closed_days.every(x=>exact(x,['branch_id','day_of_week'])&&uuid(x.branch_id)&&Number.isInteger(x.day_of_week)&&x.day_of_week>=0&&x.day_of_week<=6);
+}
+return {validSeasonRequest,validSeasonResult};})();
+ const panel=create('section','ff360-module');panel.id='ff360SeasonHours';panel.style.overflowWrap='anywhere';
+ const owner=actor,epoch=navEpoch,alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule==='governance';
+ const kinds={ramadan:'رمضان',eid:'العيد',regular:'الدوام المعتاد'},hours={ramadan:'من 4 عصرًا إلى 4 فجرًا، وتوقف من المغرب إلى العشاء',eid:'من 11 صباحًا إلى 11 ليلًا'},states={scheduled:'مؤكد لم يبدأ',running:'جارٍ',ended:'انتهى'},days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+ const refusals={season_dates:'يجب أن تبدأ الفترة بعد اليوم وخلال سنة، وألا يكون تاريخ النهاية ماضيًا.',season_length:'المدة أطول من المسموح: رمضان 30 يومًا والعيد 14.',season_overlap:'الفترة تتداخل مع فترة مؤكدة أخرى.',season_started:'بدأت الفترة؛ يمكن تعديل يوم النهاية فقط.',summary_changed:'تغيّرت البيانات بعد عرض الملخص؛ راجعه من جديد.',regular_hours_incomplete:'الدوام المعتاد غير مكتمل لكل الفروع؛ لا يمكن إنشاء الدوام الموسمي.',conflict:'تعارض مع طلب آخر؛ اقرأ البيانات من جديد.',invalid_request:'رفض الخادم الطلب، أو أن الخدمة غير متاحة بعد.'};
+ const status=create('p','ff360-muted');status.id='ff360SeasonStatus';status.setAttribute('role','status');const list=create('div'),form=create('div'),review=create('div');list.id='ff360SeasonList';review.id='ff360SeasonReview';form.style.display='none';
+ const F=(tag,id,text,type)=>ff360PanelField(tag,id,text,type),pick=F('select','ff360SeasonPick','الفترة'),kind=F('select','ff360SeasonKind','النوع'),from=F('input','ff360SeasonFrom','أول يوم','date'),to=F('input','ff360SeasonTo','آخر يوم','date'),sure=F('input','ff360SeasonSure','أؤكد التواريخ والدوام المعروض أعلاه.','checkbox');sure.style.width='auto';
+ const make=(id,t,f)=>{const x=btn(t,f);x.id=id;return x},read=make('ff360SeasonRead','قراءة الدوام الموسمي',()=>void send('read')),look=make('ff360SeasonLook','عرض الملخص',()=>void send('preview')),drop=make('ff360SeasonDrop','ملخص إلغاء الفترة',()=>void send('drop')),go=make('ff360SeasonGo','تأكيد',()=>void send('confirm')),again=make('ff360SeasonAgain','إعادة الطلب نفسه للتحقق',()=>void send('again'));
+ kind.append(new Option('اختر',''),new Option(kinds.ramadan,'ramadan'),new Option(kinds.eid,'eid'));
+ form.append(pick.ff360Label,kind.ff360Label,from.ff360Label,to.ff360Label,look,drop,review,sure.ff360Label,go);
+ panel.append(create('h2','','دوام رمضان والعيد'),create('p','ff360-muted','أدخل أول يوم وآخر يوم كما أُعلنا. لا يقترح النظام تاريخًا، ولا يتغير أي دوام قبل تأكيدك. يعود الدوام المعتاد تلقائيًا بعد آخر يوم.'),read,again,status,list,form);body.append(panel);
+ let busy=false,state=null,plan=null,stamp=0;
+ const say=(t,s)=>{status.textContent=t;status.dataset.status=s},season=()=>state?.seasons.find(x=>x.season_id===pick.value)??null;
+ const core=cancel=>({kind:kind.value,starts_on:from.value,ends_on:to.value,season_id:pick.value||null,cancel});
+ function paint(){
+  const waiting=ff360SeasonWaiting.get(owner),s=season(),stale=!state||Date.now()-stamp>300000,locked=busy||!!waiting||stale;
+  read.disabled=busy||!!waiting;again.style.display=waiting?'':'none';again.disabled=busy;form.style.display=state?'':'none';pick.disabled=to.disabled=locked;kind.disabled=from.disabled=locked||!!s;
+  look.disabled=locked||!contract.validSeasonRequest({action:'season_hours',command:'preview',payload:core(false)});drop.style.display=s?.state==='scheduled'?'':'none';drop.disabled=locked;
+  sure.disabled=locked||!plan;go.disabled=locked||!plan||!sure.checked;sure.ff360Label.style.display=go.style.display=plan?'':'none';if(plan)go.textContent=plan.cancel?'تأكيد الإلغاء':'تأكيد الدوام';
+ }
+ function forget(){plan=null;sure.checked=false;review.replaceChildren()}
+ function choose(){const s=season();kind.value=s?.kind??'';from.value=s?.starts_on??'';to.value=s?.ends_on??'';forget();paint()}
+ function show(r){
+  state=r;stamp=Date.now();list.replaceChildren(...r.seasons.map(x=>{const e=create('p','',kinds[x.kind]+': من '+x.starts_on+' إلى '+x.ends_on+' · '+states[x.state]);e.dataset.season=x.season_id;return e}));if(!r.seasons.length)list.append(create('p','ff360-muted','لا فترة موسمية مؤكدة.'));
+  if(r.stale)list.append(create('p','ff360-notice','تغيّر الدوام المعتاد بعد تأكيد فترة موسمية. اختر الفترة وأكدها من جديد ليُحسب الدوام على الجدول الحالي.'));
+  pick.replaceChildren(new Option('فترة جديدة',''),...r.seasons.filter(x=>x.state!=='ended').map(x=>new Option(kinds[x.kind]+' '+x.starts_on,x.season_id)));choose();
+ }
+ function showPlan(p){
+  plan=p;const rows=[create('h3','',p.cancel?'ملخص الإلغاء':'ملخص قبل التأكيد'),create('p','',p.cancel?'تُلغى فترة '+kinds[p.kind]+' من '+p.starts_on+' إلى '+p.ends_on+'، ويبقى الدوام المعتاد.':kinds[p.kind]+' من '+p.starts_on+' إلى '+p.ends_on+' ('+((Date.parse(p.ends_on)-Date.parse(p.starts_on))/864e5+1)+' يومًا)، كل الفروع، '+hours[p.kind]+'.')];
+  for(const x of p.changes)rows.push(create('p','ff360-muted','من 5 فجر '+x.on_date+': '+kinds[x.kind]));
+  if(p.warnings.includes('ramadan_short'))rows.push(create('p','ff360-notice','المدة أقل من 29 يومًا. تأكد من التاريخين.'));if(p.warnings.includes('eid_not_a_week'))rows.push(create('p','ff360-notice','القاعدة المعتمدة للعيد أسبوع واحد. تأكد من التاريخين.'));
+  for(const x of p.opens_closed_days)rows.push(create('p','ff360-notice','يفتح '+branchName(x.branch_id)+' يوم '+days[x.day_of_week]+' وهو مغلق في الدوام المعتاد.'));
+  review.replaceChildren(...rows);
+ }
+ async function send(mode){
+  if(busy||!alive())return;const waiting=ff360SeasonWaiting.get(owner);let q;
+  if(mode==='again')q=waiting;else if(waiting)return;else if(mode==='confirm'){if(!plan||!sure.checked)return;const {kind,starts_on,ends_on,season_id,cancel,fingerprint}=plan;q={action:'season_hours',command:'confirm',payload:{kind,starts_on,ends_on,season_id,cancel,request_id:crypto.randomUUID(),fingerprint}}}
+  else if(mode==='drop'){const s=season();if(!s)return;q={action:'season_hours',command:'preview',payload:{kind:s.kind,starts_on:s.starts_on,ends_on:s.ends_on,season_id:s.season_id,cancel:true}}}else q={action:'season_hours',command:mode,payload:mode==='read'?{}:core(false)};
+  if(!q||!contract.validSeasonRequest(q))return;const write=q.command==='confirm';if(write)ff360SeasonWaiting.set(owner,q);busy=true;if(q.command!=='confirm')forget();say(write?'جارٍ التسجيل…':'جارٍ القراءة…','loading');paint();
+  try{const r=await ff360ManagerPost(q,alive,contract.validSeasonResult);
+   if(write)ff360SeasonWaiting.delete(owner);if(q.command==='preview'){state=r;stamp=Date.now();showPlan(r.preview);say('راجع الملخص ثم أكد. لم يتغير شيء بعد.','preview')}else{show(r);say(write?(q.payload.cancel?'أُلغيت الفترة.':'سُجل الدوام الموسمي وسيبدأ في موعده.'):'تمت القراءة.',write?'saved':'verified')}
+  }catch(e){if(!alive())return;if(typeof e.refused==='string'){if(write){ff360SeasonWaiting.delete(owner);forget()}say(Object.hasOwn(refusals,e.refused)?refusals[e.refused]:refusals.conflict,'refused')}else if(write)say('لم تصل نتيجة الطلب. أعد الطلب نفسه للتحقق؛ لن يتكرر التسجيل.','uncertain');else say('الدوام الموسمي غير متاح الآن.','unavailable')}
+  finally{busy=false;if(alive())paint()}
+ }
+ pick.onchange=choose;for(const x of [kind,from,to])x.oninput=x.onchange=()=>{forget();paint()};sure.onchange=paint;if(ff360SeasonWaiting.has(owner))say('يوجد طلب لم تصل نتيجته؛ أعده للتحقق.','uncertain');paint();
+}
+function appendManagerOfflineDevices(body){
+const contract=(()=>{
+// Offline sale devices of a cashier shift: the shift closes only after each device finished or was referred for review.
+const exact=(v,k)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const desk=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(v);
+const device=v=>typeof v==='string'&&/^POS-[0-9A-F]{8}$/.test(v);
+const count=v=>Number.isInteger(v)&&v>=0&&v<=99999;
+const text=(v,min,max)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'));
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
+function validOfflineShiftRequest(b){
+ if(!exact(b,['action','branch_id','desk_code','command','payload'])||b.action!=='offline_shift'||!uuid(b.branch_id)||!desk(b.desk_code))return false;const p=b.payload;
+ return b.command==='register'?exact(p,['shift_id','device_id'])&&uuid(p.shift_id)&&device(p.device_id):b.command==='release'&&exact(p,['shift_id','device_id','review_count'])&&uuid(p.shift_id)&&device(p.device_id)&&count(p.review_count);
+}
+function validOfflineShiftResult(r,b){
+ return validOfflineShiftRequest(b)&&exact(r,['mode','branch_id','desk_code','command','shift_id','device_id','state','commercial_activation'])&&r.mode==='offline_shift_device'&&['branch_id','desk_code','command'].every(k=>r[k]===b[k])&&r.shift_id===b.payload.shift_id&&r.device_id===b.payload.device_id&&(b.command==='register'?r.state==='register':['release','refer'].includes(r.state))&&r.commercial_activation===false;
+}
+function validOfflineShiftManagerRequest(b){
+ if(!exact(b,['action','branch_id','command','payload'])||b.action!=='offline_shift_manager'||!uuid(b.branch_id))return false;const p=b.payload;
+ return b.command==='list'?exact(p,[]):b.command==='refer'&&exact(p,['request_id','shift_id','device_id','reason','approval_ref'])&&uuid(p.request_id)&&uuid(p.shift_id)&&device(p.device_id)&&text(p.reason,5,500)&&text(p.approval_ref,5,300);
+}
+function validOfflineShiftManagerResult(r,b){
+ if(!validOfflineShiftManagerRequest(b)||!exact(r,['mode','branch_id','command','request_id','recovered','offline_enabled','commercial_activation','devices'])||r.mode!=='offline_shift_manager'||r.branch_id!==b.branch_id||r.command!==b.command||r.request_id!==(b.payload.request_id??null)||typeof r.recovered!=='boolean'||b.command==='list'&&r.recovered||typeof r.offline_enabled!=='boolean'||r.commercial_activation!==false||!Array.isArray(r.devices)||r.devices.length>100)return false;
+ const seen=new Set();
+ return r.devices.every(x=>{const key=x?.shift_id+'|'+x?.device_id,ok=exact(x,['shift_id','desk_code','business_date','device_id','state','review_count','recorded_at'])&&uuid(x.shift_id)&&desk(x.desk_code)&&day(x.business_date)&&device(x.device_id)&&['register','release','refer'].includes(x.state)&&(x.state==='release'?count(x.review_count):x.review_count===null)&&stamp(x.recorded_at)&&!seen.has(key);seen.add(key);return ok;});
+}
+return {validOfflineShiftManagerRequest,validOfflineShiftManagerResult};})();
+ const panel=create('section','ff360-module');panel.id='ff360OfflineDevices';panel.style.overflowWrap='anywhere';
+ const owner=actor,epoch=navEpoch,alive=()=>panel.isConnected&&!home.hidden&&identity()===owner&&actor===owner&&navEpoch===epoch&&view==='module'&&currentModule==='cashboxes';
+ const states={register:'قد تكون عليه مبيعات غير مرسلة؛ يمنع إقفال الوردية',release:'أنهى الإرسال',refer:'أُحيل للمراجعة'};
+ const F=ff360PanelField,branch=F('select','ff360OfflineBranch','الفرع'),pick=F('select','ff360OfflinePick','الجهاز المفقود أو المعطل'),reason=F('input','ff360OfflineReason','سبب الإحالة'),approval=F('input','ff360OfflineApproval','مرجع موافقة المدير'),sure=F('input','ff360OfflineSure','أؤكد أن الجهاز لا يمكن مزامنته، وأن مبيعاته غير المرسلة تُراجع يدويًا مع عدّ النقد.','checkbox');sure.style.width='auto';reason.maxLength=500;approval.maxLength=300;
+ const status=create('p','ff360-muted'),list=create('div'),form=create('div');status.id='ff360OfflineDevicesStatus';status.setAttribute('role','status');list.id='ff360OfflineDevicesList';form.style.display='none';
+ const make=(id,t,f)=>{const x=btn(t,f);x.id=id;return x},read=make('ff360OfflineDevicesRead','قراءة أجهزة الورديات المفتوحة',()=>void send('list')),go=make('ff360OfflineRefer','إحالة الجهاز للمراجعة',()=>void send('refer')),again=make('ff360OfflineDevicesAgain','إعادة الطلب نفسه للتحقق',()=>void send('again'));
+ branch.append(new Option('اختر الفرع',''),...(data?.branches??[]).map(x=>new Option(x.name??x.id,x.id)));form.append(pick.ff360Label,reason.ff360Label,approval.ff360Label,sure.ff360Label,go);
+ panel.append(create('h2','','أجهزة البيع دون إنترنت'),create('p','ff360-muted','لا تُقفل وردية قبل أن ينهي كل جهاز إرسال مبيعاته. إذا رُفض إقفال وردية فابحث هنا عن الجهاز الذي يمنعه.'),branch.ff360Label,read,again,status,list,form);body.append(panel);
+ let busy=false,state=null;const say=(t,s)=>{status.textContent=t;status.dataset.status=s},key=()=>owner+'|'+branch.value;
+ const build=id=>{const [shift_id,device_id]=pick.value.split('|');return {action:'offline_shift_manager',branch_id:branch.value,command:'refer',payload:{request_id:id,shift_id,device_id,reason:reason.value.trim(),approval_ref:approval.value.trim()}}};
+ function paint(){const waiting=ff360OfflineWaiting.get(key()),locked=busy||!state||!!waiting;branch.disabled=busy;read.disabled=busy||!branch.value||!!waiting;again.style.display=waiting?'':'none';again.disabled=busy;form.style.display=state?.devices.some(x=>x.state==='register')?'':'none';for(const x of [pick,reason,approval,sure])x.disabled=locked;go.disabled=locked||!sure.checked||!contract.validOfflineShiftManagerRequest(build('00000000-0000-4000-8000-000000000001'))}
+ function show(r){state=r;list.replaceChildren(...r.devices.map(x=>{const e=create('p',x.state==='register'?'ff360-notice':'ff360-muted',x.device_id+' · '+x.desk_code+' · '+x.business_date+' · '+states[x.state]+(x.review_count?' · تحتاج مراجعتك: '+x.review_count:''));e.dataset.offlineDevice=x.device_id;return e}));if(!r.devices.length)list.append(create('p','ff360-muted','لا أجهزة مسجلة على وردية مفتوحة في هذا الفرع.'));pick.replaceChildren(new Option('اختر',''),...r.devices.filter(x=>x.state==='register').map(x=>new Option(x.device_id+' · '+x.desk_code,x.shift_id+'|'+x.device_id)));reason.value=approval.value='';sure.checked=false}
+ async function send(mode){
+  if(busy||!alive()||!branch.value)return;const k=key(),waiting=ff360OfflineWaiting.get(k);let q;if(mode==='again')q=waiting;else if(waiting)return;else if(mode==='list')q={action:'offline_shift_manager',branch_id:branch.value,command:'list',payload:{}};else{if(!sure.checked)return;q=build(crypto.randomUUID())}
+  if(!q||!contract.validOfflineShiftManagerRequest(q))return;const write=q.command==='refer';if(write)ff360OfflineWaiting.set(k,q);busy=true;say(write?'جارٍ التسجيل…':'جارٍ القراءة…','loading');paint();
+  try{const r=await ff360ManagerPost(q,alive,contract.validOfflineShiftManagerResult);if(write)ff360OfflineWaiting.delete(k);show(r);say(write?'سُجلت الإحالة. راجع مبيعات الجهاز مع عدّ النقد قبل الإقفال.':r.offline_enabled?'تمت القراءة. البيع دون إنترنت مفتوح لهذا الفرع.':'تمت القراءة. البيع دون إنترنت مغلق لهذا الفرع.',write?'saved':'verified')}
+  catch(e){if(!alive())return;if(typeof e.refused==='string'){if(write)ff360OfflineWaiting.delete(k);state=null;list.replaceChildren();say(e.refused==='unavailable'?'تغيّرت حالة الجهاز؛ اقرأ القائمة من جديد.':e.refused==='conflict'?'تعارض مع طلب آخر؛ اقرأ القائمة من جديد.':'رفض الخادم الطلب، أو أن الخدمة غير متاحة بعد.','refused')}else if(write)say('لم تصل نتيجة الطلب. أعد الطلب نفسه للتحقق؛ لن يتكرر التسجيل.','uncertain');else{state=null;list.replaceChildren();say('قائمة الأجهزة غير متاحة الآن.','unavailable')}}
+  finally{busy=false;if(alive())paint()}
+ }
+ branch.onchange=()=>{state=null;list.replaceChildren();const w=ff360OfflineWaiting.has(key());say(w?'يوجد طلب لم تصل نتيجته؛ أعده للتحقق.':'اقرأ أجهزة الفرع.',w?'uncertain':'scope');paint()};for(const x of [pick,reason,approval])x.oninput=x.onchange=()=>{sure.checked=false;paint()};sure.onchange=paint;paint();
 }
 
 function appendManagerInspectionPreview(body){
@@ -6878,7 +7057,7 @@ function validFinancialResult(r,b){
   else if(a==='collect'){chooser('invoice_id','الفاتورة',w.invoices,x=>channels[x.channel]+' · المتبقي '+x.remaining+' ر.ي · '+short(x.id));shifts();selectField('method','طريقة الدفع',Object.entries(methods));amountField();valueField('external_ref','مرجع التحويل (يترك فارغًا للنقدي)',160);}
   else if(a==='refund'){chooser('collection_id','الدفعة الأصلية',w.collections,x=>methods[x.method]+' · المتاح للرد '+x.refundable+' ر.ي · '+short(x.id));shifts();amountField('مبلغ المرتجع');valueField('reason','سبب المرتجع',500);valueField('approval_ref','مرجع الاعتماد');valueField('external_ref','مرجع التحويل العكسي (فارغ للنقدي)',160);}
   else if(a==='voucher'){shifts();selectField('direction','اتجاه السند',[['in','قبض'],['out','صرف']]);selectField('purpose','غرض السند',Object.entries(voucherPurposes));amountField();valueField('document_ref','مرجع المستند',160);valueField('reason','السبب',500);valueField('evidence_ref','مرجع الدليل');valueField('approval_ref','مرجع الاعتماد');}
-  else if(a==='shift_close'){shifts();amountField('النقد المعدود فعليًا في الاختبار');valueField('reason','سبب الفرق إن وجد',500);}
+  else if(a==='shift_close'){shifts();amountField('النقد المعدود فعليًا في الاختبار');valueField('reason','سبب الفرق إن وجد',500);form.append(create('p','ff360-muted','يُرفض الإقفال ما دام على الوردية جهاز بيع دون إنترنت لم ينهِ الإرسال؛ راجع «أجهزة البيع دون إنترنت» في وحدة الصناديق.'));}
   for(const x of Object.values(fields)){x.oninput=x.onchange=()=>{confirm.checked=false;controls();};}
   controls();
  }
@@ -7227,6 +7406,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
  }
  if(m[0]==='sales'||m[0]==='cashboxes'){
   appendManagerFinancialWorkspace(body);
+  if(m[0]==='cashboxes')appendManagerOfflineDevices(body);
   body.append(create('h2','','حالة التطوير المالي'),create('p','ff360-muted','قراءة مقيدة من قاعدة التشغيل لبيان جاهزية مسارات البيع والصناديق.'));
   const dev=create('section','ff360-module');dev.dataset.ff360FinancialDev=m[0];dev.append(create('p','ff360-muted','بانتظار البيانات'));body.append(dev);
  }
@@ -7261,6 +7441,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   panel.append(title,info,load,add,chooser,status,form);body.append(panel);
  }
  if(m[0]==='human_resources')appendManagerHrDayWorkspace(body);
+ if(m[0]==='governance')appendManagerSeasonHours(body);
  if(m[0]==='reports')appendManagerHrDayWorkspace(body,true);
  if(m[0]==='reports')appendManagerInspectionPreview(body);
  if(m[0]==='accounting'||m[0]==='inventory'){
