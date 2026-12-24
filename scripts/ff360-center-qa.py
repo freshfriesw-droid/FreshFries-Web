@@ -1225,7 +1225,13 @@ with sync_playwright() as pw:
    ('purchase_lots',{'receipt_id':uid(109),'l0_lot_code':'QA-LOT','l0_quantity':'5.5','l0_expiry_on':'2027-01-01','l0_production_on':'',**evidence}),
    ('purchase_match',{'supplier_id':uid(107),'receipt_ids':uid(109),'total':'200',**ref,**evidence}),
    ('stock_dispatch',{'from_warehouse_id':uid(103),'to_warehouse_id':uid(104),'material_id':uid(105),'quantity':'2.5',**ref,**evidence}),
-   ('stock_receive',{'dispatch_id':uid(116),'quantity':'2.5',**evidence})]:f8commit(kind,values)
+   ('stock_receive',{'dispatch_id':uid(116),'quantity':'2.5',**evidence})]:
+   f8commit(kind,values);slips={'stock_waste':'سند هدر وتالف','purchase_receive':'سند استلام مشتريات','stock_dispatch':'سند تحويل مخزني','stock_receive':'سند استلام تحويل مخزني'}
+   ck(f'{w} F8 slip offered only for goods that moved: {kind}',f8.locator('#ff360F8Slip button').count()==(2 if kind in slips else 0))
+   if kind in slips:
+    p.evaluate("()=>{window.ff360ThermalPrint=x=>{window.__thermalSheet=x;return true}}");n=p.evaluate('__f8Writes.length');f8.locator('#ff360F8Slip [data-ff360-sheet-print="80"]').click();t=p.evaluate('JSON.stringify(__thermalSheet)')
+    ck(f'{w} F8 {kind} slip prints the confirmed values and records nothing',p.evaluate("([k,n])=>{const x=__thermalSheet;return x.paper===80&&x.lines.length===0&&x.heading.startsWith(k)&&__f8Writes.length===n}",[slips[kind],n]) and all(v in t for v in [values['quantity'],'MAT · QA material',*[values[k] for k in ('reference','reason','evidence_ref','approval_ref') if k in values]]) and ('إلى مستودع' in t)==(kind in ('stock_dispatch','stock_receive')) and ('2.125 + 3.375' in t)==(kind=='purchase_receive') and 'undefined' not in t)
+    p.evaluate("()=>{delete window.ff360ThermalPrint}")
   # Stock limits: the current limit is read first, replacement names it, a new material has none, and no answer is never shown as no limit.
   p.evaluate("()=>{window.__f8LimitReads=[];window.__f8LimitMode='lost'}");f8load();f8.locator('#ff360F8Action').select_option('stock_limit');now=f8.locator('#ff360F8LimitNow')
   for mode in ['lost','wrong']:
