@@ -429,6 +429,24 @@ for(const line of ['فرايز','500']){
 }
 for(const note of ['بدون شطة','بدون كاتشب','ثلاثة أشخاص','و شكرا','اتصل 2 مرات','توصيل 7 مساءً','توصيل 2 طابق','الجوال مغلق','الهاتف لا يعمل'])assert.equal(lossRun('1 تشكن\n'+note).notes,note);
 console.log('PASS #61: joined, bulleted, worded and copied order lines are priced or refused, never silently noted');
+// #61, owner decision 2026-12-24: «مع» before a menu item or an approved extra is two lines, saved only after the employee confirms.
+const withParser=vm.runInNewContext(parserSource+'\nff49ParseItemsAndNotes',{ff49Catalog:[['سماش برجر أبيض',1200,'البرجر'],['سماش برجر أسمر',1300,'البرجر'],['تشكن فرايز',1750,'الوجبات الرئيسية'],['فرايز',1000,'الوجبات الرئيسية'],
+ ['علبة كاتشب',100,'الإضافات'],['صوص خاص وجبن',300,'الإضافات']].map(([name,price,category],id)=>({id:id+1,name,price,category,parser_aliases:null}))});
+for(const [text,split,items,extra] of [
+ ['1 برجر ابيض مع بطاط','1 برجر ابيض\n1 بطاط',[['سماش برجر أبيض',1,1200,''],['فرايز',1,1000,'']],false],
+ ['٢ تشكن حار مع البطاطس زيادة','٢ تشكن حار\n٢ بطاطس زيادة',[['تشكن فرايز',2,1750,'حار'],['فرايز',2,1000,'زيادة']],false],
+ ['1 تشكن مع كاتشب','1 تشكن\n1 كاتشب',[['تشكن فرايز',1,1750,''],['علبة كاتشب',1,100,'']],true],
+ ['1 تشكن مع صوص خاص وجبن','1 تشكن\n1 صوص خاص وجبن',[['تشكن فرايز',1,1750,''],['صوص خاص وجبن',1,300,'']],true],
+ ['1 برجر اسمر مع بطاط ومع كاتشب','1 برجر اسمر\n1 بطاط\n1 كاتشب',[['سماش برجر أسمر',1,1300,''],['فرايز',1,1000,''],['علبة كاتشب',1,100,'']],true],
+ ['1 برجر ابيض مع بطاط | 900','1 برجر ابيض | 900\n1 بطاط',[['سماش برجر أبيض',1,900,''],['فرايز',1,1000,'']],false]]){
+ const v=withParser(text,{allowPartial:true}),wrong=v.errors.filter(e=>e.line);
+ assert.equal(v.items.length,0,text);assert.equal(wrong.length,1,text);assert.equal(v.errors[0].split,split,text);assert.equal(v.details[0].split,split,text);
+ assert.equal(v.errors[0].reason.includes('إضافة '),extra,text);assert.throws(()=>withParser(text),/أكّد الفصل/,text);
+ const done=withParser(split);assert.deepEqual(Array.from(done.items,x=>[x.name,x.qty,x.price,x.item_notes]),items,text);
+}
+for(const text of ['1 برجر ابيض مع بصل زيادة','1 تشكن مع الصوص','1 تشكن مع','1 برجر ابيض معلب بطاط']){const v=withParser(text);assert.equal(v.items.length,1,text);assert.ok(v.items[0].item_notes,text)}
+for(const text of ['1 تشكن مع 2 بطاط','1 تشكن مع كاتشب و 2 فرايز','1 تشكن مع كاتشب وفرايز']){const v=withParser(text,{allowPartial:true});assert.equal(v.items.length,0,text);assert.ok(v.errors[0].line===1&&v.errors.every(e=>!e.split),text)}
+console.log('PASS #61: «مع» between menu items or before an approved extra waits for confirmation; other words stay a note');
 
 
 

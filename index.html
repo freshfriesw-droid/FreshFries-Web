@@ -2894,7 +2894,7 @@ async function ff49LoadCatalog(){
 const ff49NormalizeInput=x=>String(x||'').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[٠-٩۰-۹]/g,d=>String('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(d)%10)).replace(/\s+/g,' ').trim();
 const ff49DefaultGroups=[
   {name:'تشكن فرايز',syn:['تشكن','تشكين','تشيكن','تشكن فرايز','دجاج فرايز']},
-  {name:'فرايز',syn:['فرايز','بطاطس','بطاطا','بطاطا فرايز']},
+  {name:'فرايز',syn:['فرايز','بطاطس','بطاطا','بطاط','بطاطا فرايز']},
   {name:'سماش فرايز',syn:['سماش فرايز','سماش بطاطس']},
   {name:'رايس تشكن فرايز',syn:['رايس','رايس تشكن','رايس تشكن فرايز','رايس فرايز']},
   {name:'تشكن استربس',syn:['استربس','ستربس','سترابس','استرابس','تشكن استربس']},
@@ -2985,7 +2985,7 @@ function ff49ParseItemsAndNotes(value, options={}){
  }
  const uniqueAlias=[...new Map(aliases.slice().reverse().map(a=>[a.text+'|'+(a.item.id||a.item.name),a])).values()];
  const named=t=>uniqueAlias.some(a=>a.text&&(t===a.text||t.startsWith(a.text+' ')));
- const fail=(raw,line,reason)=>{const e={line,text:raw,reason};errors.push(e);details.push({line,kind:'error',raw,reason})};
+ const fail=(raw,line,reason,split)=>{const e={line,text:raw,reason,...(split?{split}:{})};errors.push(e);details.push({line,kind:'error',raw,reason,...(split?{split}:{})})};
  for(let k=0;k<lines.length;k++){
   const source=ff49CleanLine(lines[k]),line=k+1;
   // A list bullet is layout, not text. A bare minus touching a digit stays ambiguous and is refused below.
@@ -3029,6 +3029,25 @@ function ff49ParseItemsAndNotes(value, options={}){
    if(!found){if(manualPrice===null){fail(raw,line,'الصنف غير معروف في المنيو؛ تحقق من الاسم أو العرض');continue}found={name:after[0].trim(),price:manualPrice};warnings.push('السطر '+line+': صنف يدوي، تأكد من الاسم والسعر')}
    // Reject combined items, including conjunctions followed by another recognizable alias.
    const normalizedSuffix=norm(suffix);
+   // Owner decision 2026-12-24: «مع» before a menu item means two lines, and before an approved extra the extra's own line.
+   // Nothing is split silently: the line stays an error until the employee confirms the proposed lines in the review. «مع» before anything else stays a note.
+   const withWords=[...suffix.matchAll(/\S+/gu)],cuts=[];
+   for(let w=0;w<withWords.length-1;w++){
+    if(!/^و?مع$/u.test(norm(withWords[w][0])))continue;
+    const rest=suffix.slice(withWords[w+1].index),bare=rest.replace(/^ال/u,'');
+    const start=named(norm(rest))?rest:named(norm(bare))?bare:null;
+    if(start!==null)cuts.push({at:withWords[w].index,from:suffix.length-start.length});
+   }
+   if(cuts.length){
+    const count=raw.match(/^\S+/u)[0],price=raw.includes('|')?' | '+raw.split('|')[1].trim():'';
+    const written=raw.replace(/^\S+\s+/u,'').split('|',1)[0].trim(),head=written.slice(0,written.length-suffix.length);
+    const parts=[(head+suffix.slice(0,cuts[0].at)).trim()+price,...cuts.map((c,i)=>suffix.slice(c.from,cuts[i+1]?.at).trim())].map(x=>count+' '+x);
+    const proposed=ff49ParseItemsAndNotes(parts.join('\n'),{allowPartial:true});
+    if(proposed.errors.length||proposed.warnings.length||proposed.items.length!==parts.length){fail(raw,line,'لا تدمج صنفين في سطر واحد');continue}
+    const extra=x=>catalog.some(i=>i.name===x.name&&i.category==='الإضافات');
+    const shown=proposed.items.map((x,i)=>(i&&extra(x)?'إضافة ':'')+x.qty+' × '+x.name+' ('+x.price+' ريال)'+(x.item_notes?' — '+x.item_notes:'')).join(' + ');
+    fail(raw,line,'«مع» تعني سطرين: '+shown+'. أكّد الفصل من المعاينة أو اكتب كل صنف في سطر',parts.join('\n'));continue;
+   }
    // The Arabic conjunction may be attached to a second catalog label. Match a full normalized alias prefix, not an arbitrary word substring.
    const joinedItem=[...normalizedSuffix.matchAll(/(?:^|\s)و\s*(?=\S)/gu)].some(m=>{
     const tail=normalizedSuffix.slice(m.index+m[0].length);
@@ -9079,10 +9098,25 @@ window.ff75RenderReview=function(parsed,heading){
  const total=parsed.items.reduce((s,i)=>s+Number(i.qty)*Number(i.price),0);
  const rows=parsed.details.map(d=>{
   const bad=d.kind==='error';let val=bad?escape(d.reason)+' — '+escape(d.raw):d.kind==='item'?escape(d.qty+' × '+d.value)+' <b>'+Number(d.qty*d.price).toLocaleString('ar-YE')+' ريال</b>'+(d.suffix?'<span class="ff75-review-note">ملاحظة الصنف: '+escape(d.suffix)+'</span>':''):escape(d.value??d.raw);
+  if(bad&&d.split)val+='<div class="actions"><button type="button" class="outline" data-ff49-split="'+escape(d.split)+'" data-ff49-line="'+Number(d.line)+'">✅ تأكيد الفصل</button></div>';
   return '<div class="ff75-review-row'+(bad?' ff75-review-error':'')+'"><span class="ff75-review-line">سطر '+d.line+' • '+escape(kinds[d.kind]||d.kind)+'</span><span class="ff75-review-value">'+val+'</span></div>';
  }).join('');
  return '<div class="ff75-review-block"><strong class="ff75-result-summary">'+escape(heading)+' • '+parsed.items.length+' أصناف • '+total.toLocaleString('ar-YE')+' ريال للأصناف'+(parsed.errors.length?' • '+parsed.errors.length+' أسطر تحتاج تصحيحًا':' • جاهز للمراجعة')+'</strong>'+rows+(parsed.errors.some(e=>e.line===0)?'<p class="ff75-review-error">أدخل صنفًا واحدًا على الأقل</p>':'')+(parsed.warnings.length?'<p class="warning">'+escape(parsed.warnings.join(' • '))+'</p>':'')+(parsed.notes?'<div class="ff75-review-note">ملاحظات عامة: '+escape(parsed.notes)+'</div>':'')+'</div>';
 };
+// The employee's confirmation writes the proposed lines into the same draft and reads it again; saving still needs the usual review.
+document.addEventListener('click',event=>{
+ const b=event.target?.closest?.('[data-ff49-split]');if(!b)return;
+ const wrapper=b.closest('.ff-unified-wrapper');let own=wrapper?.previousElementSibling;while(own&&!own.matches('textarea[data-ff-unified]'))own=own.previousElementSibling;
+ const area=b.closest('#ffbQuickReview')?$('ffbQuickInput'):b.closest('#ff75AdditionPreview')?$('additionItemsInput'):b.closest('#ff75LateReview')?$('ff52LateItems'):own;
+ if(!area?.isConnected||typeof area.value!=='string'||area.disabled||area.readOnly)return;
+ const line=Number(b.dataset.ff49Line),lines=area.value.split(/\r?\n/);
+ const same=ff49ParseItemsAndNotes(area.value,{allowPartial:true,allowEmpty:true}).errors.some(e=>e.line===line&&e.split===b.dataset.ff49Split);
+ if(!same){toast('تغيّر النص؛ أعد المعاينة ثم أكّد');return}
+ lines.splice(line-1,1,b.dataset.ff49Split);area.value=lines.join('\n');area.dispatchEvent(new Event('input',{bubbles:true}));
+ if(area.id==='ffbQuickInput')$('ffbApplyText').click();
+ else if(['additionItemsInput','ff52LateItems'].includes(area.id))void window.ff75ReviewAddition(area);
+ else wrapper?.querySelectorAll('.actions button')[1]?.click();
+});
 const fullName=$('ff61ApplyForm')?.querySelector('[name="full_name"]');
 if(fullName){
  const validate=()=>{const parts=fullName.value.trim().replace(/\s+/g,' ').split(' ').filter(Boolean);fullName.setCustomValidity(parts.length<2?'اكتب الاسم الثنائي على الأقل، مثل: أحمد محمد':'');return parts.length>=2};
