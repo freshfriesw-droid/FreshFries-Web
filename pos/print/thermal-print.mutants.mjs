@@ -8,8 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const here = new URL('.', import.meta.url).pathname;
-const files = ['escpos-raster.mjs', 'receipt-render.mjs', 'receipt-model.mjs', 'printer-test.mjs', 'native-printer.mjs', 'thermal-print.mjs', 'build-runtime.mjs', 'thermal-print.test.mjs'];
+const files = ['escpos-raster.mjs', 'receipt-render.mjs', 'receipt-model.mjs', 'printer-test.mjs', 'sheet-model.mjs', 'native-printer.mjs', 'thermal-print.mjs', 'build-runtime.mjs', 'thermal-print.test.mjs'];
 const mutants = {
+  'sheet-model.mjs': {
+    'notes dropped': ["notes: [...(priced ? ['سعر الوحدة: ' + line.unit_price] : []), ...noteParts(line.notes, i)]", "notes: priced ? ['سعر الوحدة: ' + line.unit_price] : []"],
+    'long note cut': ["if (parts.length > MAX_NOTES) fail('line ' + i + ' note is too long to print whole');", 'parts.length = Math.min(parts.length, MAX_NOTES);'],
+    'unit price without total accepted': ["if ((line.unit_price === undefined) !== (line.line_total === undefined)) fail('line ' + i + ' needs both prices or neither');", ''],
+    'fractional quantity accepted': ['!Number.isSafeInteger(line.quantity)', '!Number.isFinite(line.quantity)'],
+    'first total not marked': ['...(i === 0 ? { strong: true } : {})', ''],
+  },
   'printer-test.mjs': {
     'title without the not-an-invoice mark': ["export const TEST_TITLE = 'اختبار — ليس فاتورة';", "export const TEST_TITLE = 'فاتورة';"],
     'any page kind accepted': ["if (!Object.prototype.hasOwnProperty.call(TEST_KINDS, kind)) fail('unknown page');", ''],

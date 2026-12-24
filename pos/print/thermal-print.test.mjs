@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { developmentReceiptJob, printerTestJob, thermalPrinter, THERMAL_PAPER, THERMAL_CUT, THERMAL_FEED_LINES } from './thermal-print.mjs';
+import { developmentReceiptJob, printerTestJob, sheetJob, thermalPrinter, THERMAL_PAPER, THERMAL_CUT, THERMAL_FEED_LINES } from './thermal-print.mjs';
 import { GRAY_STEPS, LONG_ROWS, PATTERN_HEIGHT, TEST_TITLE, patternRects, printerTestModel, rampInk } from './printer-test.mjs';
+import { sheetModel } from './sheet-model.mjs';
 import { decodeRasterJob } from './escpos-raster.mjs';
 import { bundle, build, SOURCES } from './build-runtime.mjs';
 
@@ -166,6 +167,59 @@ test('printTest sends only the test page to the chosen address, and nothing when
   for (const paper of [76, '80']) assert.throws(() => printerTestJob('short', { at: AT, paper, createCanvas }), TypeError);
 });
 
+const sheet = () => ({
+  title: 'QA-1', paper: 58, heading: 'فاتورة تطويرية — ليست فاتورة رسمية',
+  before: [['', 'DEV-0b7e2a54-6f1c-4d2e-9a3b-5c8d7e6f1a20'], ['الفرع', 'فرع الاختبار']],
+  lines: [{ name: 'سماش برجر دبل', quantity: 2, unit_price: '1250.50', line_total: '2501.00', notes: 'بدون بصل\nصوص جانبي' }],
+  after: [['الإجمالي', '2501.00 ر.ي'], ['المتبقي', '0.00 ر.ي']], foot: 'نص أخير',
+});
+
+test('a cashier sheet keeps every value, note and paper width', () => {
+  const m = sheetModel(sheet());
+  assert.equal(m.title, 'فريش فرايز | Fresh Fries');
+  assert.equal(m.subtitle, 'فاتورة تطويرية — ليست فاتورة رسمية');
+  assert.deepEqual(m.meta, [{ label: 'الرقم', value: 'DEV-0b7e2a54-6f1c-4d2e-9a3b-5c8d7e6f1a20' }, { label: 'الفرع', value: 'فرع الاختبار' }]);
+  assert.deepEqual(m.lines, [{ name: 'سماش برجر دبل', quantity: '2', amount: '2501.00', notes: ['سعر الوحدة: 1250.50', 'بدون بصل صوص جانبي'] }]);
+  assert.deepEqual(m.totals, [{ label: 'الإجمالي', value: '2501.00 ر.ي', strong: true }, { label: 'المتبقي', value: '0.00 ر.ي' }]);
+  assert.deepEqual(m.footer, ['نص أخير']);
+  const long = sheet();
+  long.lines[0].notes = 'ملاحظة '.repeat(100);
+  assert.equal(sheetModel(long).lines[0].notes.slice(1).join(' ').replace(/ +/g, ' ').trim(), long.lines[0].notes.trim());
+  // A slip without prices (order preparation) has no unit price and no amount.
+  const slip = sheet();
+  slip.lines = [{ name: 'فرايز', quantity: 3 }];
+  slip.after = [];
+  assert.deepEqual(sheetModel(slip).lines, [{ name: 'فرايز', quantity: '3', amount: '—', notes: [] }]);
+  for (const paper of [58, 80]) assert.equal(decodeRasterJob(sheetJob({ ...sheet(), paper }, { createCanvas })).dots, paper === 58 ? 384 : 576);
+});
+
+test('a sheet that cannot be printed whole is refused before the bridge', async () => {
+  const scope = fakeScope(m => ({ v: 1, id: m.id, ok: true, printed: Buffer.from(m.job, 'base64').length }));
+  const printer = thermalPrinter({ scope });
+  const bad = [
+    s => { s.paper = 76; },
+    s => { s.heading = ''; },
+    s => { s.lines = []; },
+    s => { s.lines[0].name = 'x\u202Ey'; },
+    s => { s.lines[0].notes = 'x\u202Ey'; },
+    s => { s.lines[0].notes = 'كلمة '.repeat(400); },
+    s => { s.lines[0].line_total = undefined; },
+    s => { s.lines[0].unit_price = undefined; },
+    s => { s.lines[0].quantity = 1.5; },
+    s => { s.before = Array.from({ length: 13 }, () => ['أ', 'ب']); },
+    s => { s.after = [['الإجمالي', '']]; },
+  ];
+  for (const [i, change] of bad.entries()) {
+    const s = sheet();
+    change(s);
+    await assert.rejects(printer.printSheet(ADDR, s, { createCanvas }), TypeError, 'case ' + i);
+  }
+  assert.equal(scope.sent.length, 0);
+  const expected = sheetJob(sheet(), { createCanvas });
+  assert.equal(await printer.printSheet(ADDR, sheet(), { createCanvas }), expected.length);
+  assert.deepEqual(new Uint8Array(Buffer.from(scope.sent[0].job, 'base64')), expected);
+});
+
 test('printer errors keep their code for the page', async () => {
   const scope = fakeScope(m => ({ v: 1, id: m.id, ok: false, error: 'bluetooth_off' }));
   await assert.rejects(thermalPrinter({ scope }).printDevelopmentReceipt(ADDR, sample(), opts), e => e.code === 'bluetooth_off');
@@ -174,7 +228,7 @@ test('printer errors keep their code for the page', async () => {
 test('the published bundle is the exact build of these sources and behaves the same', async () => {
   assert.equal(readFileSync(new URL('../../scripts/ff360-thermal-print.mjs', import.meta.url), 'utf8'), build());
   const published = await import('../../scripts/ff360-thermal-print.mjs');
-  assert.deepEqual(Object.keys(published).sort(), ['THERMAL_PAPER', 'developmentReceiptJob', 'printerTestJob', 'thermalPrinter']);
+  assert.deepEqual(Object.keys(published).sort(), ['THERMAL_PAPER', 'developmentReceiptJob', 'printerTestJob', 'sheetJob', 'thermalPrinter']);
   assert.deepEqual(published.developmentReceiptJob(sample(), opts), developmentReceiptJob(sample(), opts));
   assert.equal(published.thermalPrinter({ scope: {} }), null);
 });

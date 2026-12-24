@@ -3,8 +3,9 @@
 //   pos/print/receipt-render.mjs 0659ff0a1de1b6b86a9b119868b5df5269ee9ef7
 //   pos/print/receipt-model.mjs 909bc4f0f212376a7c9199c9f2395a755f8ed9b7
 //   pos/print/printer-test.mjs de9d9b1c29f1466fb3345a37a29d74932fe90bfb
+//   pos/print/sheet-model.mjs 3bfcb95e0a01c26524e64485f5d143e7120ed318
 //   pos/print/native-printer.mjs 7565df277c087c8773bf03167fd3bff6a2795025
-//   pos/print/thermal-print.mjs e14cab9021e532cd6dff9359b29ce9f3ef2b917d
+//   pos/print/thermal-print.mjs 531d2d5dd123754fd14c59e5d4ef4f15500542e0
 const __escposRaster = (() => {
 // FF360 D3 (#369): turn a rendered receipt image into ESC/POS raster bytes.
 // Pure module: no DOM, no network, no storage. Arabic receipts are printed as images because
@@ -623,6 +624,61 @@ function printerTestImage(kind, { paper = 80, at, createCanvas } = {}) {
 }
 return Object.freeze({ TEST_TITLE, TEST_KINDS, LONG_ROWS, GRAY_STEPS, PATTERN_HEIGHT, printerTestModel, patternRects, rampInk, printerTestImage });
 })();
+const __sheetModel = (() => {
+// D3/F7: turn one cashier sheet (the same data the browser print window shows) into the renderer's
+// receipt model. Display only: every value is printed as given, and a sheet that cannot be printed
+// whole is refused. validateReceipt in the renderer checks lengths, counts and control characters.
+const MAX_LINES = 100;
+const MAX_NOTES = 5; // the renderer allows 6 per line; the unit price takes one
+const NOTE_CHARS = 150;
+
+function fail(message) {
+  throw new TypeError('sheet: ' + message);
+}
+
+/** A free-text note as printable parts, split between words. Nothing is cut. */
+function noteParts(notes, i) {
+  if (notes === undefined || notes === null || notes === '') return [];
+  if (typeof notes !== 'string') fail('line ' + i + ' note must be text');
+  const parts = [];
+  for (let word of notes.split(/\s+/).filter(Boolean)) {
+    const last = parts.length - 1;
+    if (last >= 0 && parts[last].length + 1 + word.length <= NOTE_CHARS) { parts[last] += ' ' + word; continue; }
+    for (; word.length > NOTE_CHARS; word = word.slice(NOTE_CHARS)) parts.push(word.slice(0, NOTE_CHARS));
+    if (word) parts.push(word);
+  }
+  if (parts.length > MAX_NOTES) fail('line ' + i + ' note is too long to print whole');
+  return parts;
+}
+
+function pairs(rows, where) {
+  if (!Array.isArray(rows)) fail(where + ' must be an array');
+  return rows.map(row => {
+    if (!Array.isArray(row) || row.length !== 2) fail(where + ' must hold label and value pairs');
+    return { label: row[0] || 'الرقم', value: row[1] };
+  });
+}
+
+/** { heading, before, lines, after, foot? } -> renderer model. Lines carry both prices or neither. */
+function sheetModel(sheet) {
+  if (!sheet || typeof sheet !== 'object') fail('must be an object');
+  if (!Array.isArray(sheet.lines) || sheet.lines.length < 1 || sheet.lines.length > MAX_LINES) fail('lines must have 1..' + MAX_LINES + ' entries');
+  return {
+    title: 'فريش فرايز | Fresh Fries',
+    subtitle: sheet.heading,
+    meta: pairs(sheet.before, 'before'),
+    lines: sheet.lines.map((line, i) => {
+      if (!line || !Number.isSafeInteger(line.quantity) || line.quantity < 1) fail('line ' + i + ' has an invalid quantity');
+      if ((line.unit_price === undefined) !== (line.line_total === undefined)) fail('line ' + i + ' needs both prices or neither');
+      const priced = line.unit_price !== undefined;
+      return { name: line.name, quantity: String(line.quantity), amount: priced ? line.line_total : '—', notes: [...(priced ? ['سعر الوحدة: ' + line.unit_price] : []), ...noteParts(line.notes, i)] };
+    }),
+    totals: pairs(sheet.after, 'after').map((row, i) => ({ ...row, ...(i === 0 ? { strong: true } : {}) })),
+    footer: sheet.foot ? [sheet.foot] : [],
+  };
+}
+return Object.freeze({ sheetModel });
+})();
 const __nativePrinter = (() => {
 // D3: talk to the cashier Android shell's receipt-printer bridge (android/, protocol v1).
 // The shell injects `FF360NativePrinter` only into main-frame pages of https://freshfriesz.com.
@@ -704,6 +760,7 @@ const { buildReceiptJob } = __escposRaster;
 const { renderReceiptImage } = __receiptRender;
 const { developmentReceiptModel } = __receiptModel;
 const { printerTestImage } = __printerTest;
+const { sheetModel } = __sheetModel;
 const { createNativePrinter, nativePrinterBridge } = __nativePrinter;
 
 const THERMAL_PAPER = 80; // Rongta RPP300 in all three branches: 80 mm roll, 576 dots
@@ -733,6 +790,13 @@ function printerTestJob(kind, { at, paper = THERMAL_PAPER, createCanvas } = {}) 
   return buildReceiptJob(printerTestImage(kind, { paper, at, createCanvas }), { paper, feedLines: THERMAL_FEED_LINES, cut: THERMAL_CUT });
 }
 
+/** The ESC/POS job for one cashier sheet, on the paper width the sheet names. */
+function sheetJob(sheet, { createCanvas } = {}) {
+  const model = sheetModel(sheet);
+  checkPaper(sheet.paper);
+  return buildReceiptJob(renderReceiptImage(model, { paper: sheet.paper, createCanvas }), { paper: sheet.paper, feedLines: THERMAL_FEED_LINES, cut: THERMAL_CUT });
+}
+
 /**
  * A printer session inside the Android shell, or null in any other browser.
  * `scope` and `timeoutMs` are injectable for tests.
@@ -749,6 +813,11 @@ function thermalPrinter({ scope = globalThis, timeoutMs } = {}) {
       const job = developmentReceiptJob(r, options);
       return client.print(address, job);
     },
+    /** Builds the whole sheet first, so an invalid one never reaches the bridge. */
+    async printSheet(address, sheet, options = {}) {
+      const job = sheetJob(sheet, options);
+      return client.print(address, job);
+    },
     /** Sends one synthetic test page. Nothing is read from or written to the system. */
     async printTest(address, kind, options = {}) {
       const job = printerTestJob(kind, options);
@@ -756,6 +825,6 @@ function thermalPrinter({ scope = globalThis, timeoutMs } = {}) {
     },
   };
 }
-return Object.freeze({ THERMAL_PAPER, THERMAL_FEED_LINES, THERMAL_CUT, developmentReceiptJob, printerTestJob, thermalPrinter });
+return Object.freeze({ THERMAL_PAPER, THERMAL_FEED_LINES, THERMAL_CUT, developmentReceiptJob, printerTestJob, sheetJob, thermalPrinter });
 })();
-export const { THERMAL_PAPER, developmentReceiptJob, printerTestJob, thermalPrinter } = __thermalPrint;
+export const { THERMAL_PAPER, developmentReceiptJob, printerTestJob, sheetJob, thermalPrinter } = __thermalPrint;

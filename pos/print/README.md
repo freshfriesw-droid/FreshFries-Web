@@ -95,3 +95,12 @@ Inside the cashier Android shell, a signed-in manager or cashier gets **«🖨�
 - **Explicit choice:** the paired devices are listed, nothing is preselected, and a confirmation names the chosen device. The signed-in account is compared again right before sending. Sign-out closes the dialog and drops the list.
 
 **Checks:** `thermal-print.test.mjs` and its mutants (exact dots), and `python pos/print/printer-test-ui-qa.py` (the real page with a fake bridge at two widths; it also writes both printed pages as PNG).
+
+## Cashier sheets (`sheet-model.mjs`)
+
+Inside the cashier Android shell, `window.print()` does nothing. There, `printSaleSheet` in `index.html` (sale preview and the copy of an issued development invoice) hands the same data to `window.ff360ThermalPrint`, which opens the printer dialog above. In a browser the print window is unchanged.
+
+- Input: `{ title, paper: 58|80, heading, before, lines, after, foot }`; `before`/`after` are `[label, value]` pairs. A line has both prices or neither (`—` is printed when a slip has no prices).
+- Values are printed as given. A long note is split between words, never cut; a sheet that cannot be printed whole is refused before the bridge.
+- The printer last confirmed for a sheet is remembered on the device and preselected for the next sheet only if it is still paired. Every sheet still needs the button and the confirmation naming the printer.
+- A copy records nothing: no reprint counter exists yet.
