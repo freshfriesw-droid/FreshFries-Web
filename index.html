@@ -6641,6 +6641,25 @@ function validFinancialResult(r,b){
  // The voucher just confirmed by the server, printed from the exact values that were sent. Kept on screen only.
  const slip=create('div');slip.id='ff360FinSlip';
  function voucherSheet(b,id,date){const p=b.payload,kind=p.direction==='in'?'سند قبض':'سند صرف';return {title:kind+' '+p.document_ref,heading:kind+' تطويري — دون ترحيل محاسبي',before:[['الفرع',branchName(b.branch_id)],['اليوم التشغيلي',date],['مرجع المستند',p.document_ref],['السند',id],['الوردية',p.shift_id],['الغرض',voucherPurposes[p.purpose]]],after:[['المبلغ',p.amount+' ر.ي']],foot:['السبب: '+p.reason,'مرجع الدليل: '+p.evidence_ref,'مرجع الاعتماد: '+p.approval_ref,p.direction==='in'?'توقيع المسلّم: ....................':'توقيع المستلم: ....................','توقيع الكاشير: ....................']};}
+ // The manager's documented copy of any invoice in the list: it only records the print request.
+ const copyBox=create('div');copyBox.id='ff360FinCopy';
+ function drawCopies(){
+  copyBox.replaceChildren();const w=workspace;if(!w?.invoices.length)return;
+  const pick=select('ff360FinCopyInvoice','الفاتورة'),why=input('ff360FinCopyReason','سبب النسخة'),said=create('p','ff360-muted','');said.id='ff360FinCopyStatus';said.setAttribute('role','status');why.maxLength=200;
+  for(const x of w.invoices)pick.append(new Option('DEV-'+short(x.id)+' · '+channels[x.channel]+' · '+x.total+' ر.ي',x.id));
+  let sending=false;const show=(t,state)=>{said.textContent=t;said.dataset.status=state};
+  const buttons=[80,58].map(width=>{const b=btn('طباعة نسخة '+width+' ملم',()=>void go(width));b.dataset.ff360FinCopy=String(width);return b});
+  async function go(width){
+   const c=ctx(),reason=why.value.trim()||null;if(sending||!c||workspace!==w)return;if(reason&&reason.length<5){show('اكتب سببًا من 5 أحرف على الأقل.','invalid');return;}
+   const connection=client,current=()=>alive()&&client===connection&&workspace===w&&copyBox.contains(said)&&ctx()?.branch_id===c.branch_id;
+   sending=true;for(const b of buttons)b.disabled=true;pick.disabled=why.disabled=true;show('جاري تجهيز النسخة…','loading');
+   try{const [foot,v]=await Promise.all([window.ff360ReceiptFoot(c.branch_id),window.ff360InvoiceCopy.send(connection,{branch_id:c.branch_id,desk_code:null,invoice_id:pick.value,paper:width,reason},current)]);if(!current())return;
+    const sent=window.ff360PrintSheet(window.ff360InvoiceCopy.sheet(v,branchName(c.branch_id),foot),width);why.value='';show('سُجلت النسخة رقم '+v.copy_no+'. '+(sent==='device'?'اختر الطابعة ثم أكد الطباعة.':sent?'طُلبت الطباعة من المتصفح. تحقق من خروج الورقة.':'تعذر فتح الطباعة.'),sent?'printed':'unavailable');
+   }catch(e){if(current())show(({reason:'طُبعت هذه الفاتورة من قبل؛ اكتب سبب النسخة الجديدة.',unsupported:'النسخة الموثقة غير متاحة على الخادم بعد.',refused:'رفض الخادم النسخة؛ حدّث البيانات.'})[e?.message]||'لم تتأكد النسخة. أعد الطلب نفسه؛ لا يُحتسب مرتين.',e?.message==='reason'?'reason':'unavailable');}
+   finally{sending=false;for(const b of buttons)b.disabled=false;pick.disabled=why.disabled=false;}
+  }
+  copyBox.append(create('h3','','نسخة فاتورة'),labeled('الفاتورة',pick),labeled('السبب (يلزم من النسخة الثانية)',why),...buttons,said);
+ }
  const branch=select('ff360FinBranch','فرع المعاملات التطويرية'),action=select('ff360FinAction','نوع العملية المالية');
  const status=create('p','ff360-muted','حدد الفرع ثم اقرأ حالة البوابة من الخادم.');status.id='ff360FinStatus';status.setAttribute('role','status');status.style.overflowWrap='anywhere';
  const summary=create('p','ff360-muted','');summary.id='ff360FinSummary';summary.style.overflowWrap='anywhere';
@@ -6661,7 +6680,7 @@ function validFinancialResult(r,b){
  }
  async function digest(b){if(!crypto.subtle)return null;const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)));return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');}
  function requestId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
- function resetWorkspace(){slip.replaceChildren();workspace=null;stamp=0;confirm.checked=false;fields={};form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
+ function resetWorkspace(){slip.replaceChildren();copyBox.replaceChildren();workspace=null;stamp=0;confirm.checked=false;fields={};form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
  function loadScope(){
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
@@ -6730,7 +6749,7 @@ function validFinancialResult(r,b){
   try{const r=await transport({action:'financial_dev',branch_id:c.branch_id,command:'workspace',payload:{}},run.current,run.connection);if(!run.current()||r.business_date!==c.business_date)throw Error('day');
    workspace={...r.workspace,gate_enabled:r.gate_enabled,business_date:r.business_date};stamp=Date.now();marker=readMarker(c);
    if(!r.gate_enabled){say('البوابة المالية مغلقة؛ لا يمكن إنشاء أو تنفيذ أي عملية.','closed');}
-   else{summary.textContent='مسودات '+workspace.drafts.length+' · ورديات مفتوحة '+workspace.shifts.length+' · فواتير '+workspace.invoices.length+' · دفعات '+workspace.collections.length+' — آخر 100 سجل لكل نوع.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
+   else{if(module!=='accounting')drawCopies();summary.textContent='مسودات '+workspace.drafts.length+' · ورديات مفتوحة '+workspace.shifts.length+' · فواتير '+workspace.invoices.length+' · دفعات '+workspace.collections.length+' — آخر 100 سجل لكل نوع.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
   }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}const sent=ff360FinancialPending.get(memoryKey(c));ff360FinancialPending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا ترحيل محاسبي أو مخزني. حدّث البيانات قبل العملية التالية.','saved');if(sent?.command==='voucher'){const said=create('p','ff360-muted','');said.setAttribute('role','status');slip.append(...window.ff360SheetButtons(sent.payload.direction==='in'?'سند القبض':'سند الصرف',()=>alive()&&slip.isConnected?voucherSheet(sent,id,c.business_date):null,t=>{said.textContent=t}),said);}}
@@ -6759,7 +6778,7 @@ function validFinancialResult(r,b){
   loadScope();const c=ctx(),m=marker,b=c&&ff360FinancialPending.get(memoryKey(c));if(!c||busy||!m||!b||!retryAllowed||retry.disabled||m.target!==b.command||m.reference_id!==(b.payload.request_id||b.payload.opening_id))return;
   retryAllowed=false;const run=begin(c);say('إعادة إرسال المعرّف والبيانات الأصلية…','saving');try{await send(b,c,run);}finally{run.finish();}
  }
- panel.append(create('h2','','عمليات المبيعات والصندوق — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا يمكن فتح البوابة من هذه الواجهة. العمليات مستقلة عن الإطلاق التجاري والترحيل.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status,slip);body.append(panel);loadScope();
+ panel.append(create('h2','','عمليات المبيعات والصندوق — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا يمكن فتح البوابة من هذه الواجهة. العمليات مستقلة عن الإطلاق التجاري والترحيل.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status,slip,copyBox);body.append(panel);loadScope();
 }
 
 function appendManagerLinkedPreview(body){
@@ -9451,6 +9470,60 @@ window.ff360SheetButtons=(label,make,say)=>[80,58].map(width=>{
  const b=document.createElement('button');b.type='button';b.className='outline';b.textContent='🖨️ '+label+' '+width+' ملم';b.dataset.ff360SheetPrint=String(width);
  b.onclick=()=>{const x=make(),sent=x?printSaleSheet(x.lines||[],width,x.title,x):false;say(sent==='device'?'اختر الطابعة ثم أكد الطباعة.':sent?'طُلبت الطباعة من المتصفح. تحقق من خروج الورقة.':'تعذر تجهيز الورقة للطباعة؛ حدّث البيانات ثم أعد المحاولة.');};return b;
 });
+// Invoice head and foot of decision 46. Addresses and numbers follow the approved branch and contact references (source CONTACT-CENTRAL-20261130);
+// the hours are read from the branch policy at print time and are left out unless all seven days are recorded.
+const FF360_BRANCH_ADDRESS=Object.freeze({cairo:'شارع القاهرة، أمام محطة الجامعة وجامعة العلوم والتكنولوجيا للطالبات، جوار هيئة الزكاة',sam_mall:'جولة الرويشان، سام مول، الدور الثاني',khamseen:'شارع الخمسين، جوار الجامعة اللبنانية، البوابة الخلفية، شارع الكور'});
+window.ff360HoursLines=function(rows){
+ const names=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'],time=v=>/^([01]\d|2[0-3]):[0-5]\d/.test(v||'')?v.slice(0,5):null,by=new Map((Array.isArray(rows)?rows:[]).map(x=>[x?.day_of_week,x]));
+ const said=[6,0,1,2,3,4,5].map(d=>{const x=by.get(d),a=time(x?.opens_at),b=time(x?.closes_at);return {d,t:x?.closed===true?'مغلق':x?.closed===false&&a&&b?a+' - '+b:null}});if(by.size!==7||said.some(x=>!x.t))return [];
+ const runs=[];for(const x of said){const last=runs.at(-1);if(last&&last.t===x.t)last.to=x.d;else runs.push({from:x.d,to:x.d,t:x.t})}
+ return runs.map(x=>'الدوام '+names[x.from]+(x.to===x.from?'':' إلى '+names[x.to])+': '+x.t);
+};
+window.ff360ReceiptFoot=async function(branchId){
+ const b=(typeof data!=='undefined'?data?.branches:[])?.find(x=>String(x.id)===String(branchId)),address=b&&Object.hasOwn(FF360_BRANCH_ADDRESS,b.code)?FF360_BRANCH_ADDRESS[b.code]:null;let hours=[];
+ try{hours=window.ff360HoursLines((await Promise.race([rpc('ff_a05_branch_policy',{p_branch:String(branchId)}),new Promise((_,no)=>setTimeout(()=>no(Error('timeout')),5000))]))?.hours)}catch{}
+ return [...(address?['العنوان: '+address]:[]),...hours,'للطلب والشكاوى والاقتراحات: 773677985 (اتصال وواتساب)','اتصال: 735144415 · 01239886'];
+};
+// The documented copy (decision 46): the server numbers every print request and wants a reason from the second one.
+const ff360InvoiceCopy=(()=>{// A documented copy of an issued invoice. desk_code null = the manager; otherwise the assigned cashier's own open shift.
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const desk=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(v);
+const money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(v);
+const cents=v=>{const [a,b='']=v.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'))};
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
+const text=(v,a,b)=>typeof v==='string'&&v===v.trim()&&v.length>=a&&v.length<=b&&!/[\x00-\x1f\x7f-\x9f]/.test(v);
+function validInvoiceCopyRequest(b){
+ return exact(b,['action','branch_id','desk_code','invoice_id','request_id','paper','reason'])&&b.action==='invoice_copy'&&uuid(b.branch_id)&&(b.desk_code===null||desk(b.desk_code))&&uuid(b.invoice_id)&&uuid(b.request_id)&&[58,80].includes(b.paper)&&(b.reason===null||text(b.reason,5,200));
+}
+const line=x=>exact(x,['name','quantity','unit_price','line_total','notes'])&&typeof x.name==='string'&&x.name.trim().length>0&&x.name.length<=300&&Number.isSafeInteger(x.quantity)&&x.quantity>=1&&x.quantity<=1000&&money(x.unit_price)&&money(x.line_total)&&cents(x.unit_price)*BigInt(x.quantity)===cents(x.line_total)&&(x.notes===null||typeof x.notes==='string'&&x.notes.length<=2000);
+function validInvoiceCopyResult(r,b){
+ if(!validInvoiceCopyRequest(b)||!exact(r,['mode','branch_id','desk_code','invoice_id','technical_number','business_date','issued_at','channel','lines','items_subtotal','delivery_fee','total','paid','remaining','refunded','payments','copy_no','paper','reason','request_id','recovered','commercial_activation','ledger_posting','inventory_posting']))return false;
+ if(r.mode!=='invoice_copy_development_only'||r.branch_id!==b.branch_id||!desk(r.desk_code)||(b.desk_code!==null&&r.desk_code!==b.desk_code)||r.invoice_id!==b.invoice_id||r.technical_number!=='DEV-'+r.invoice_id||!day(r.business_date)||!stamp(r.issued_at)||!['local','delivery','reservation'].includes(r.channel)||r.request_id!==b.request_id||r.paper!==b.paper||r.reason!==b.reason||typeof r.recovered!=='boolean'||['commercial_activation','ledger_posting','inventory_posting'].some(k=>r[k]!==false))return false;
+ if(!Number.isSafeInteger(r.copy_no)||r.copy_no<1||r.copy_no>1000||(r.copy_no>1&&r.reason===null)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||!r.lines.every(line)||!['items_subtotal','delivery_fee','total','paid','remaining','refunded'].every(k=>money(r[k])))return false;
+ if(!Array.isArray(r.payments)||r.payments.length>3||!r.payments.every(x=>exact(x,['method','amount'])&&['cash','wallet','bank'].includes(x.method)&&money(x.amount))||new Set(r.payments.map(x=>x.method)).size!==r.payments.length)return false;
+ const sum=(list,k)=>list.reduce((a,x)=>a+cents(x[k]),0n);
+ return sum(r.lines,'line_total')===cents(r.items_subtotal)&&cents(r.items_subtotal)+cents(r.delivery_fee)===cents(r.total)&&sum(r.payments,'amount')===cents(r.paid)&&cents(r.paid)+cents(r.remaining)===cents(r.total)&&cents(r.refunded)<=cents(r.paid);
+}
+
+const labels={cash:'نقدي',wallet:'محفظة',bank:'بنك'},waiting=new Map();
+// 'unsupported' = the server does not have the route yet; 'reason' = printed before; anything else leaves the request as it was, to be sent again unchanged.
+async function send(connection,scope,current){
+ const key=JSON.stringify(scope);let body=waiting.get(key);if(!body){body=Object.freeze({action:'invoice_copy',...scope,request_id:nativeDraftUuid()});waiting.set(key,body);}
+ if(!validInvoiceCopyRequest(body)){waiting.delete(key);throw Error('invalid');}
+ const {data:s,error}=await connection.auth.getSession(),token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
+ const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+ const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('session');
+ if(v?.ok===false&&[400,409].includes(response.status)){waiting.delete(key);throw Error(v.error==='invalid_request'?'unsupported':v.error==='reason_required'?'reason':'refused');}
+ if(!response.ok||v?.ok!==true||!validInvoiceCopyResult(v.result,body))throw Error('unverified');waiting.delete(key);return v.result;
+}
+const sheet=(r,branch,foot)=>({title:r.technical_number,heading:'فاتورة تطويرية — ليست فاتورة رسمية',before:[['',r.technical_number],['الفرع',branch],['نوع الدفع',r.payments.length?r.payments.map(x=>labels[x.method]).join(' + '):'لم يُحصَّل'],['اليوم التشغيلي',r.business_date],['وقت الإصدار',new Date(r.issued_at).toLocaleString('en-GB',{timeZone:'Asia/Aden',hour12:false})],...(r.copy_no>1?[['نسخة معادة رقم',String(r.copy_no)],['سبب النسخة',r.reason]]:[])],lines:r.lines,
+ after:[...(nonzero(r.delivery_fee)?[['أجرة التوصيل',r.delivery_fee+' ر.ي']]:[]),['الإجمالي',r.total+' ر.ي'],...r.payments.map(x=>['المدفوع '+labels[x.method],x.amount+' ر.ي']),['المتبقي',r.remaining+' ر.ي'],...(nonzero(r.refunded)?[['المرتجع',r.refunded+' ر.ي']]:[])],foot});
+const nonzero=v=>/[1-9]/.test(v);
+return {send,sheet};
+})();
+window.ff360InvoiceCopy=ff360InvoiceCopy;window.ff360PrintSheet=(x,width)=>printSaleSheet(x.lines,width,x.title,x);
 // Preparation slip (LUXE-03): items, quantities and notes only. No price, phone or address leaves the screen.
 window.ff360OrderSlip=function(id){
  if(typeof data==='undefined'||!['manager','cashier'].includes(data?.role))return null;
@@ -9597,10 +9670,10 @@ function validCashierSaleResult(r,b){
 return {validCashierSaleRequest,validCashierSaleResult};
 })();
 // The pending command survives a cleared preview or a brief loss of scope; another cashier, desk or branch drops it.
-let nativeSaleKey='',nativeSalePending=null,nativeSaleAsk=null,nativeSaleData=null,nativeSaleBusy=false,nativeSaleTicket=0;
+let nativeSaleKey='',nativeSalePending=null,nativeSaleAsk=null,nativeSaleData=null,nativeSaleBusy=false,nativeSaleTicket=0,nativeCopyAsk=null;
 const nativeSaleSay=(message,state='')=>{const n=$('ff360NativeSaleStatus');if(!n)return;n.textContent=message;if(state)n.dataset.status=state;else delete n.dataset.status;};
 const nativeSaleKind=b=>b.command==='collect'?'التحصيل':'إصدار الفاتورة';
-function resetNativeSale(){nativeSaleTicket++;nativeSaleKey='';nativeSalePending=null;nativeSaleAsk=null;nativeSaleData=null;nativeSaleBusy=false;nativeSaleSay('');$('ff360NativeSaleList')?.replaceChildren();}
+function resetNativeSale(){nativeSaleTicket++;nativeSaleKey='';nativeSalePending=null;nativeSaleAsk=null;nativeCopyAsk=null;nativeSaleData=null;nativeSaleBusy=false;nativeSaleSay('');$('ff360NativeSaleList')?.replaceChildren();}
 function paintNativeSale(){
  const panel=$('ff360NativeSale');if(!panel)return;
  const c=nativeDraftScope()?.ctx,key=c?JSON.stringify(c):'',set=(id,v)=>{const n=$(id);if(n&&n.disabled!==v)n.disabled=v;};
@@ -9653,15 +9726,20 @@ const checkNativeSale=()=>{const item=nativeSalePending;if(!item||nativeSaleBusy
 },()=>nativeSaleSay('تعذر تأكيد النتيجة؛ أعد الاستعلام قبل أي عملية أخرى.','uncertain'));};
 const nativeSaleMinor=v=>{const [n,f='']=String(v).split('.');return BigInt(n)*100n+BigInt(f.padEnd(2,'0'));};
 // A copy of an issued invoice: the amounts are read again, and the lines come from the cashier's own saved draft. Nothing is issued or recorded.
-const printNativeSale=(invoiceId,width)=>nativeSaleRun(async(send,current)=>{
+const printNativeSale=(invoiceId,width,reason=null)=>nativeSaleRun(async(send,current)=>{
  nativeSaleSay('جاري تجهيز نسخة الفاتورة…');
+ const at=nativeDraftScope(),foot=await window.ff360ReceiptFoot(at?.ctx.branchId);if(!current()||!at)throw Error('unverified');
+ const said=sent=>nativeSaleSay(sent==='device'?'اختر الطابعة ثم أكد الطباعة. إعادة الطباعة لا تصدر فاتورة جديدة.':sent?'طُلبت الطباعة من المتصفح. تحقق من خروج الورقة؛ إعادة الطباعة لا تصدر فاتورة جديدة.':'تعذر فتح الطباعة؛ الفاتورة محفوظة كما هي.',sent?'printed':'unavailable');
+ try{const r=await ff360InvoiceCopy.send(at.connection,{branch_id:at.ctx.branchId,desk_code:at.ctx.desk,invoice_id:invoiceId,paper:width,reason},current);nativeCopyAsk=null;drawNativeSale();said(window.ff360PrintSheet(ff360InvoiceCopy.sheet(r,at.ctx.branch,foot),width));return;}
+ catch(e){if(e?.message==='reason'){nativeCopyAsk={id:invoiceId,width};drawNativeSale();nativeSaleSay('طُبعت هذه الفاتورة من قبل؛ اكتب سبب النسخة الجديدة.','reason');$('ff360NativeCopyReason')?.focus();return;}if(e?.message!=='unsupported')throw e;}
+ // The server has no numbered copy yet: the previous copy, from the cashier's own saved draft.
  const w=await send('workspace',{}),x=w.workspace.invoices.find(i=>i.id===invoiceId),ctx=nativeDraftScope()?.ctx;if(!current()||!x||!ctx)throw Error('unverified');
  const review=async id=>{const b={action:'cashier_pos_draft_review',branch_id:ctx.branchId,desk_code:ctx.desk,business_day:w.business_date,request_id:id},r=await nativeDraftTransport(client,b,current);if(!current()||!validNativeReview(r,b))throw Error('unverified');return r.records;};
  const draft=(await review(null)).find(d=>d.id===x.draft_id);if(!draft){nativeSaleSay('أصناف هذه الفاتورة ليست ضمن آخر 50 مسودة لليوم؛ اطلب نسختها من المدير.','unavailable');return;}
  const saved=(await review(draft.request_id))[0];if(saved?.id!==x.draft_id||nativeSaleMinor(saved.items_subtotal)!==nativeSaleMinor(x.total))throw Error('unverified');
  const paid=nativeSaleMinor(x.total)-nativeSaleMinor(x.remaining),amount=n=>String(n/100n)+(n%100n?'.'+String(n%100n).padStart(2,'0'):'');
- const sent=printSaleSheet(saved.lines,width,x.technical_number,{heading:'فاتورة تطويرية — ليست فاتورة رسمية',before:[['',x.technical_number],['الفرع',ctx.branch],['اليوم التشغيلي',w.business_date],['وقت الإصدار',new Date(x.issued_at).toLocaleString('en-GB',{timeZone:'Asia/Aden',hour12:false})]],after:[['الإجمالي',x.total+' ر.ي'],['المحصل',amount(paid)+' ر.ي'],['المتبقي',x.remaining+' ر.ي']]});
- nativeSaleSay(sent==='device'?'اختر الطابعة ثم أكد الطباعة. إعادة الطباعة لا تصدر فاتورة جديدة.':sent?'طُلبت الطباعة من المتصفح. تحقق من خروج الورقة؛ إعادة الطباعة لا تصدر فاتورة جديدة.':'تعذر فتح الطباعة؛ الفاتورة محفوظة كما هي.',sent?'printed':'unavailable');
+ const sent=printSaleSheet(saved.lines,width,x.technical_number,{heading:'فاتورة تطويرية — ليست فاتورة رسمية',before:[['',x.technical_number],['الفرع',ctx.branch],['اليوم التشغيلي',w.business_date],['وقت الإصدار',new Date(x.issued_at).toLocaleString('en-GB',{timeZone:'Asia/Aden',hour12:false})]],after:[['الإجمالي',x.total+' ر.ي'],['المحصل',amount(paid)+' ر.ي'],['المتبقي',x.remaining+' ر.ي']],foot});
+ said(sent);
 },()=>nativeSaleSay('تعذر تجهيز نسخة الفاتورة؛ الفاتورة محفوظة كما هي.','unavailable'));
 function askNativeSale(command,payload,text){
  let id;try{id=nativeDraftUuid();}catch{}if(!nativeUuid(id)){nativeSaleSay('تعذر إنشاء معرف آمن؛ لم يُرسل الطلب.','unavailable');return;}
@@ -9673,7 +9751,7 @@ function drawNativeSale(){
  if(nativeSaleAsk){const {item,text}=nativeSaleAsk,ok=button('تأكيد','primary',()=>void sendNativeSale(item));ok.id='ff360NativeSaleConfirm';card(node('p',text),actions(ok,button('رجوع','outline',()=>{nativeSaleAsk=null;drawNativeSale();}))).dataset.ff360SaleAsk=item.command;paintNativeSale();return;}
  for(const x of w.drafts){const a=card(node('p','مسودة '+x.id.slice(0,8)+' · '+x.item_count+' سطر · '+x.total+' ر.ي'),actions(button('إصدار الفاتورة','primary',()=>askNativeSale('invoice_issue',{draft_id:x.id,shift_id:w.shift.id},'إصدار فاتورة تطويرية من المسودة '+x.id.slice(0,8)+' بمبلغ '+x.total+' ر.ي؟ لا تُعدل بعد الإصدار.'))));a.dataset.ff360SaleDraft=x.id;}
  for(const x of w.invoices){
-  const paid=/^0(?:\.0{1,2})?$/.test(x.remaining),a=card(node('p',x.technical_number.slice(0,12)+' · الإجمالي '+x.total+' ر.ي · '+(paid?'مسددة':'المتبقي '+x.remaining+' ر.ي')));a.dataset.ff360SaleInvoice=x.id;a.append(actions(...[58,80].map(n=>{const b=button('طباعة نسخة '+n+' ملم','outline',()=>void printNativeSale(x.id,n));b.dataset.ff360SalePrint=String(n);return b;})));if(paid)continue;
+  const paid=/^0(?:\.0{1,2})?$/.test(x.remaining),a=card(node('p',x.technical_number.slice(0,12)+' · الإجمالي '+x.total+' ر.ي · '+(paid?'مسددة':'المتبقي '+x.remaining+' ر.ي')));a.dataset.ff360SaleInvoice=x.id;a.append(actions(...[58,80].map(n=>{const b=button('طباعة نسخة '+n+' ملم','outline',()=>void printNativeSale(x.id,n));b.dataset.ff360SalePrint=String(n);return b;})));if(nativeCopyAsk?.id===x.id){const why=document.createElement('input'),l=node('label','سبب النسخة ');why.id='ff360NativeCopyReason';why.type='text';why.maxLength=200;why.autocomplete='off';l.append(why);const go=button('طباعة النسخة '+nativeCopyAsk.width+' ملم','primary',()=>{const t=why.value.trim();if(t.length<5){nativeSaleSay('اكتب سببًا من 5 أحرف على الأقل.','invalid');why.focus();return;}void printNativeSale(x.id,nativeCopyAsk.width,t);});go.id='ff360NativeCopyGo';a.append(actions(l,go));}if(paid)continue;
   const method=document.createElement('select'),amount=document.createElement('input'),ref=document.createElement('input'),refLabel=node('label','مرجع التحويل ');for(const [v,t] of [['cash','نقدي'],['wallet','محفظة'],['bank','بنك']])method.append(new Option(t,v));
   amount.type=ref.type='text';amount.inputMode='decimal';amount.autocomplete=ref.autocomplete='off';amount.maxLength=19;ref.maxLength=160;amount.value=x.remaining;amount.dataset.ff360SaleField='amount';method.dataset.ff360SaleField='method';ref.dataset.ff360SaleField='ref';
   const methodLabel=node('label','طريقة الدفع '),amountLabel=node('label','المبلغ ');refLabel.append(ref);method.onchange=()=>{ref.value='';if(method.value==='cash')refLabel.remove();else amountLabel.after(refLabel);};methodLabel.append(method);amountLabel.append(amount);
