@@ -32,8 +32,6 @@ def setup(page):
   for(const [id,value] of Object.entries({newItems:raw,ffbQuickInput:raw,newPhone:'700000001',newArea:'QA area',newFee:'500'})){
    const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  // Approval is on the third step of the order form.
-  document.querySelector('#ffx-nav [data-key="new"]')?.click();document.querySelector('[data-ff-order-step="3"]').click();
  }""",raw)
 def draft_state(page):
  return page.evaluate("""()=>({raw:document.querySelector('#ffbQuickInput').value,items:document.querySelector('#newItems').value,fee:document.querySelector('#newFee').value,branch:document.querySelector('#newBranch').value,cart:document.querySelector('#ffbCart').textContent,selection:[document.querySelector('#newItems').selectionStart,document.querySelector('#newItems').selectionEnd],focus:document.activeElement.id,identical:document.querySelector('#newItems')===window.qaDraft})""")
