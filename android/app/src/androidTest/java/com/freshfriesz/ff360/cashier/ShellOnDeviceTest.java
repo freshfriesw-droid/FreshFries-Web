@@ -296,6 +296,9 @@ public class ShellOnDeviceTest {
         assertEquals("\"draft,invoice_issue,draft,invoice_issue,collect\"", js("__qaServer.calls.join()"));
         assertEquals("\"collect 1100\"", js("Object.entries(__qaServer.ids).filter(([k])=>!k.startsWith('draft')&&!k.startsWith('invoice')).map(([k,v])=>k.split(' ')[0]+' '+v.amount).join()"));
         assertEquals("one draft, one invoice, one payment", "3", js("Object.keys(__qaServer.ids).length"));
+        // The open sale screen holds its store, so the page is opened anew before the test data is removed.
+        scenario.close();
+        open();
         js("(window.__qaClean=false,Object.keys(localStorage).filter(k=>k.startsWith('ff360-offline-')).forEach(k=>localStorage.removeItem(k)),caches.delete('ff360-offline-sale-v1').then(()=>{const d=indexedDB.deleteDatabase('ff360-offline-queue');d.onsuccess=()=>{window.__qaClean=true}}),true)");
         until("window.__qaClean");
     }
