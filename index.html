@@ -9665,6 +9665,22 @@ function drawNativeSale(){
  }
  if(!out.childElementCount)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));paintNativeSale();
 }
+// F7/D3: the sale while the network is down. Off until the owner approves docs/f7/offline-conflict-rules.md: without FF_CONFIG.offline_sale===true nothing is loaded.
+if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261224a').then(m=>{
+ let session=null;const host=$('ff360NativePos')?.parentElement;if(!host)return;
+ const token=async()=>{const {data:s,error}=await client.auth.getSession(),t=s?.session?.access_token;if(error||!t)throw Object.assign(Error('session'),{status:401});
+  const claims=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))));if(claims.sub!==currentActor()||!nativeUuid(claims.session_id))throw Object.assign(Error('session'),{status:401});
+  session={actor:claims.sub,id:claims.session_id};return t;};
+ // Unlike the online panel this scope does not depend on a fresh snapshot: it is the signed-in cashier and the desk last assigned.
+ const context=()=>{const actor=currentActor(),desk=data?.cashier_desk,b=Array.isArray(data?.branches)?data.branches.find(x=>String(x.id)===desk?.branch_id&&own(BRANCH_NAMES,x.code)):null;
+  return actor&&role()==='cashier'&&document.body.dataset.access==='staff'&&b&&typeof desk.code==='string'&&desk.code&&session?.actor===actor?{employee:actor,session:session.id,branch_id:String(b.id),branch:BRANCH_NAMES[b.code],desk:desk.code}:null;};
+ const valid=(r,b)=>b.action==='cashier_sale'?nativeSaleContract.validCashierSaleResult(r,b):b.action==='cashier_pos_draft_save'?validNativeSaved(r,b):b.action==='cashier_pos_draft_review'?validNativeReview(r,b):b.action==='cashier_pos_preview'&&validNativePosPreview(r,b);
+ const post=async body=>{const t=await token(),response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+t},body:JSON.stringify(body),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Object.assign(Error('refused'),{status:response.status});const v=await response.json();if(v?.ok!==true||!valid(v.result,body))throw Object.assign(Error('unverified'),{code:'NETWORK'});return v.result;};
+ const panel=m.mountOfflineSale(host,{context,post,read:async()=>{const [catalog,rows]=await Promise.all([readSource(),rpc('ff49_catalog')]);return {catalog,rows};},slipButtons:window.ff360SheetButtons,confirm:x=>window.confirm(x),online:()=>navigator.onLine!==false});
+ const sync=()=>{if(session?.actor!==currentActor())session=null;if(!session&&currentActor()&&role()==='cashier'&&navigator.onLine!==false)void token().then(()=>panel.sync(),()=>{});panel.sync();};
+ window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));window.addEventListener('ff-luxe-session-reset',()=>{session=null;panel.sync();});sync();
+}).catch(e=>console.warn('offline sale unavailable',e?.message));
 $('ff360NativeSaleRead')?.addEventListener('click',()=>void readNativeSale());
 $('ff360NativeSaleCheck')?.addEventListener('click',()=>void checkNativeSale());
 $('ff360NativeSaleRetry')?.addEventListener('click',()=>{if(nativeSalePending?.canRetry)void sendNativeSale(nativeSalePending);});
