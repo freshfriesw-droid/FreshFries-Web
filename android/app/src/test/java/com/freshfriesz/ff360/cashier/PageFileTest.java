@@ -6,12 +6,17 @@ import static org.junit.Assert.assertThrows;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
 public class PageFileTest {
     private static String message(String name, byte[] data) {
-        return new JSONObject().put("v", 1).put("name", name).put("data", Base64.getEncoder().encodeToString(data)).toString();
+        try {
+            return new JSONObject().put("v", 1).put("name", name).put("data", Base64.getEncoder().encodeToString(data)).toString();
+        } catch (JSONException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static void refused(String reason, String message) {
