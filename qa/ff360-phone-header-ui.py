@@ -61,6 +61,8 @@ with sync_playwright() as pw:
             page.locator('#ff360-home-button').click()
             page.locator('#ff360-primary [data-module=operations]').click()
             ck('a page with one section has no list', page.locator('[data-ff360-sections]').count() == 0)
+        if role == 'cashier':
+            ck('the role is named in Arabic', 'كاشير' in page.locator('#metrics').inner_text() and 'cashier' not in page.locator('#metrics').inner_text())
         ck(f'{role}: no page errors {errors[:2]}', errors == [])
         page.close()
     browser.close()

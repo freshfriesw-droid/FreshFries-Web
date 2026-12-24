@@ -5,6 +5,11 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f12_role_name",
+      "before": "['الفرع/الدور',data.role==='driver'?'موصل':data.role]];",
+      "after": "['الدور',{manager:'المدير العام',supervisor:'مشرف',customer_service:'خدمة العملاء',cashier:'كاشير',driver:'موصل',employee:'موظف'}[data.role]||data.role]];"
+    },
+    {
       "id": "f12_phone_header",
       "before": "@media (max-width:380px) {\n  #ffx-topbar .ffx-top-icon { margin-inline:auto }\n",
       "after": "@media (max-width:570px) {\n  /* The title has its own row: beside six or seven buttons it was squeezed to one letter a line. */\n  body #ffx-topbar .ffx-top-intro { display:flex; flex-wrap:wrap; column-gap:8px; align-items:baseline; flex:1 1 100%; order:2 }\n}\n@media (max-width:380px) {\n  body #ffx-topbar { column-gap:4px; padding-inline:6px }\n  body #ffx-topbar #ffA06GlobalSearch { padding-inline:4px }\n  #ffx-topbar .ffx-top-icon { margin-inline:auto }\n"
