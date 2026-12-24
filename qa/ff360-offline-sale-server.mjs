@@ -16,7 +16,7 @@ export function catalog(now = Date.now()) {
 }
 
 export function createServer() {
-  const S = { gate: true, shift: true, hash: HASH, mode: () => 'ok', calls: [], drafts: new Map(), invoices: new Map(), collections: new Map(), n: 1000 };
+  const S = { offline: true, devices: new Map(), gate: true, shift: true, hash: HASH, mode: () => 'ok', calls: [], drafts: new Map(), invoices: new Map(), collections: new Map(), n: 1000 };
   const no = { financial_posting: false, payment_confirmed: false, can_issue_invoice: false, commercial_activation: false };
   const refuse = status => { throw Object.assign(new Error('refused'), { status }); };
   const once = (map, key, body, make) => {
@@ -30,6 +30,13 @@ export function createServer() {
   const sum = rows => rows.reduce((n, r) => n + r.qty * r.price, 0);
   function answer(b) {
     if (b.branch_id !== IDS.branch || b.desk_code !== IDS.desk) refuse(403);
+    if (b.action === 'offline_shift') {
+      const { shift_id, device_id } = b.payload, key = shift_id + '|' + device_id, old = S.devices.get(key)?.state;
+      if (shift_id !== IDS.shift) refuse(403);
+      if (b.command === 'register') { if (!S.offline || !S.gate || !S.shift) refuse(409); if (old !== 'register') S.devices.set(key, { state: 'register' }); }
+      else { if (!old) refuse(400); if (old === 'register') S.devices.set(key, { state: 'release', review: b.payload.review_count }); }
+      return { mode: 'offline_shift_device', branch_id: b.branch_id, desk_code: b.desk_code, command: b.command, shift_id, device_id, state: S.devices.get(key).state, commercial_activation: false };
+    }
     if (b.action === 'cashier_pos_preview') {
       const t = sum(b.rows);
       return { catalog_hash: S.hash, item_count: b.rows.length, items_subtotal: t, lines: lines(b.rows), ...no, mode: 'pos_preview_only', total: String(t), proposed: b.proposed, allocated: '0', remaining: String(t), draft_persisted: false, branch_id: b.branch_id, business_day: b.business_day, desk_code: b.desk_code };
@@ -72,5 +79,7 @@ export function createServer() {
     if (mode === 'lost') throw new TypeError('Failed to fetch');
     return JSON.parse(JSON.stringify(result));
   };
+  /** The manager's closing: refused while a device may hold unsent sales. */
+  S.close = () => { if ([...S.devices.values()].some(d => d.state === 'register')) return false; S.shift = false; return true; };
   return S;
 }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOfflineQueue, memoryStore } from '../scripts/ff360-offline-queue.mjs';
-import { offlineItems, buildSale, saleTransport, saleSheet } from '../scripts/ff360-offline-sale.mjs';
+import { offlineItems, buildSale, saleTransport, saleSheet, weakPin, hasPin, setPin, checkPin, PIN_WAIT_MS } from '../scripts/ff360-offline-sale.mjs';
 import { sheetModel } from '../pos/print/sheet-model.mjs';
 import { createServer, catalog, IDS, HASH, NOTES } from './ff360-offline-sale-server.mjs';
 
@@ -143,6 +143,24 @@ test('another cashier never sends or sees it; signing out in the middle stops be
   await settle(d);
   assert.equal((await d.queue.list())[0].state, 'done');
   whole(server);
+});
+
+test('the PIN: weak ones refused, wrong tries counted before the answer, wait after 5, gone after 10', async () => {
+  for (const bad of ['', '12345', '1234567', 'abcdef', '111111', '121212', '123456', '654321', '890123', '123123', '٤٨٢٩١٥']) assert.ok(weakPin(bad), bad);
+  const kept = new Map(), storage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) }, me = IDS.employee, other = IDS.session;
+  assert.equal(await checkPin(storage, me, '482915', 0), 'gone');
+  await assert.rejects(setPin(storage, me, '123456'), { code: 'PIN_WEAK' });
+  await setPin(storage, me, '482915'); await setPin(storage, other, '739164');
+  assert.ok(![...kept.values()].join().includes('482915'));
+  assert.equal(await checkPin(storage, me, '482915', 1e12), 'ok');
+  assert.equal(await checkPin(storage, me, '739164', 1e12), 'wrong'); // another cashier's PIN
+  const cut = checkPin(storage, me, '000000', 1e12); assert.equal(JSON.parse([...kept.values()][0]).of[me].fails, 2); await cut; // counted first
+  assert.equal(await checkPin(storage, me, '482915', 1e12), 'ok');
+  const tries = []; for (let i = 0; i < 6; i++) tries.push(await checkPin(storage, me, '000000', 1e12)); assert.deepEqual(tries, ['wrong', 'wrong', 'wrong', 'wrong', 'wait', 'wait']);
+  assert.equal(await checkPin(storage, me, '482915', 1e12 + PIN_WAIT_MS - 1), 'wait'); // the right one waits too
+  assert.equal(await checkPin(storage, me, '482915', 0), 'wait'); assert.equal(await checkPin(storage, me, '482915', PIN_WAIT_MS), 'ok'); // a clock set back never waits longer than once
+  let last; for (let i = 0, t = 2e12; i < 10; i++, t += PIN_WAIT_MS) last = await checkPin(storage, me, '000000', t);
+  assert.equal(last, 'gone'); assert.ok(!hasPin(storage, me) && hasPin(storage, other));
 });
 
 test('the provisional slip says so and prints whole on both widths', async () => {
