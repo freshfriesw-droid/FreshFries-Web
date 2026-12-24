@@ -45,10 +45,10 @@ public class BluetoothPrinterTest {
     public void sendingIsPacedForAnOldPrinter() throws IOException {
         assertEquals(0, BluetoothPrinter.pauseMillis(0));
         assertEquals(1, BluetoothPrinter.pauseMillis(1));
-        assertEquals(1000, BluetoothPrinter.pauseMillis(9000));
+        assertEquals(1000, BluetoothPrinter.pauseMillis(12000));
         // The long test page (about 230 kB) stays well under the page's 90 s limit.
         long chunks = 230000 / BluetoothPrinter.CHUNK + 1;
-        assertTrue(chunks * BluetoothPrinter.pauseMillis(BluetoothPrinter.CHUNK) + BluetoothPrinter.DRAIN_MS < 40000);
+        assertTrue(chunks * BluetoothPrinter.pauseMillis(BluetoothPrinter.CHUNK) + BluetoothPrinter.DRAIN_MS < 32000);
         String src = read("src/main/java/com/freshfriesz/ff360/cashier/BluetoothPrinter.java");
         assertTrue(src.contains("byte[] data = RasterJob.withBands(job, BAND_ROWS);"));
         assertTrue(src.contains("Thread.sleep(pauseMillis(n));"));

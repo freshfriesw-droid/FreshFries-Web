@@ -82,3 +82,5 @@ CI also runs `gradle connectedDebugAndroidTest` on an Android 14 emulator: the i
    - each thin line is visible once, and the gray blocks get darker step by step;
    - the Arabic is legible and the numbers are in order.
 5. Press **«طباعة نموذج طويل»** (about 40 cm). The rows count from 1 to 80 and the side lines have no gaps. If the printer drops data (symbols such as `UUUU` or `êêêê` instead of the picture), reduce `BYTES_PER_SECOND`. Note the print speed.
+
+Field result, 25 Dec 2026: at 9000 bytes a second both pages were complete and without symbols, but slow. Since 0.6.0 white rows are sent one byte wide (the paper moves by the same rows) and the rate is 12000. Both pages need one new print to confirm it.

@@ -53,9 +53,14 @@ public final class RasterJob {
         return height;
     }
 
+    /** Fewer white rows than this are not worth a command of their own. */
+    private static final int MIN_WHITE = 4;
+
     /**
      * The same picture, feed and cut with at most `rows` rows per raster band, so a printer with a small
-     * buffer takes it in small steps. The job is checked first; the result passes the same check.
+     * buffer takes it in small steps. White rows go out as a band one byte wide: the paper moves by exactly
+     * the same rows, without sending a full line of zeros for each. Shorter gaps stay inside the picture, so
+     * letters are not cut into many small commands. The job is checked first.
      */
     public static byte[] withBands(byte[] job, int rows) {
         if (rows < 1 || rows > MAX_BAND) throw new IllegalArgumentException("band_rows");
@@ -68,11 +73,18 @@ public final class RasterJob {
             int left = u(job, o + 6) | (u(job, o + 7) << 8);
             int from = o + 8;
             while (left > 0) {
-                int n = Math.min(rows, left);
-                out.write(job, o, 6);
+                int blank = whiteRows(job, from, rb, left);
+                boolean white = blank >= MIN_WHITE;
+                int n = white ? Math.min(rows, blank) : 1;
+                while (!white && n < Math.min(rows, left)
+                        && whiteRows(job, from + rb * n, rb, Math.min(MIN_WHITE, left - n)) < MIN_WHITE) n++;
+                out.write(job, o, 4);
+                out.write(white ? 1 : rb);
+                out.write(0);
                 out.write(n);
                 out.write(0);
-                out.write(job, from, rb * n);
+                if (white) out.write(new byte[n], 0, n);
+                else out.write(job, from, rb * n);
                 from += rb * n;
                 left -= n;
             }
@@ -80,6 +92,12 @@ public final class RasterJob {
         }
         out.write(job, o, job.length - o);
         return out.toByteArray();
+    }
+
+    /** How many of the next `left` rows, from here on, have no ink at all. */
+    private static int whiteRows(byte[] b, int from, int rowBytes, int left) {
+        for (int i = 0; i < rowBytes * left; i++) if (b[from + i] != 0) return i / rowBytes;
+        return left;
     }
 
     private static int u(byte[] b, int i) {
