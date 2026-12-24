@@ -24,10 +24,15 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
 - **Dialogs:** the shell sets the default `WebChromeClient`, so the web app's own confirmations are shown. Without it Android answers every `confirm()` with "no" and shows nothing. Camera, microphone, location and new-window requests stay denied.
 - **New-order ring (version 0.4.0):** the page may play its ring before anyone touches the screen, and the screen stays on while the app is open in front. The page rings only while it is visible; there are no notifications while the app is closed.
 - **Files (version 0.4.0):** a report the web app downloads (CSV, Excel, PDF or JSON, up to 16 MB) opens Android's own save screen, and the user chooses the place. A file field in the page opens Android's own file screen. The app reads and writes only the file the user chose and has no storage permission. `res/raw/page_files.js` hands the download to `FF360NativeFiles`, which exists only on the app's own origin; `PageFile` checks the name, type and size. The PDF preview inside a page is not shown by Android's WebView: save the PDF and open it. The orders report's A4 print window is not available in the app; a message says to use the device's browser.
+- **Keeping the page open (version 0.5.0):**
+  - if Android stops the page's process, the page opens again by itself, and a second loss within a minute asks first. Before, the whole app closed;
+  - connecting a keyboard, barcode reader or mouse, and the automatic dark mode, no longer reload the page;
+  - Back on the first page puts the app in the background instead of closing it;
+  - with no network on a device that never opened the system, an Arabic message offers to try again.
 - **Sign-in:** staff sign in with user name, e-mail or phone number and password. That form works inside the app (checked on an emulator in CI). Google sign-in is not used for staff.
 - **Printing from the web app:** the printer test (below) for a signed-in manager or cashier, and the manager's development receipt review.
 - **Not included yet:**
-  - offline sales (D2);
+  - offline sales: the code is in the web app and works inside the shell with synthetic data (checked on an emulator), but it is switched off;
   - a release signing key;
   - updates through a store.
 
@@ -65,7 +70,7 @@ python3 android/tools/apk-check.py android/app/build/outputs/apk/debug/app-debug
 node --test pos/print/native-printer.test.mjs   # page-side client against a fake bridge
 ```
 
-CI also runs `gradle connectedDebugAndroidTest` on an Android 14 emulator: the installed app opens the published site, the bridge is present, a sign-in with a user that does not exist is refused by the server, confirmations are shown and answered, and the printer test reads the paired devices from Android.
+CI also runs `gradle connectedDebugAndroidTest` on an Android 14 emulator: the installed app opens the published site, the bridge is present, a sign-in with a user that does not exist is refused by the server, confirmations are shown and answered, the printer test reads the paired devices from Android, and a sale on a prepared device is saved without a network and is still there after the page's process is stopped and after the app is opened again.
 
 ## Field test (for the branch staff, when approved)
 
