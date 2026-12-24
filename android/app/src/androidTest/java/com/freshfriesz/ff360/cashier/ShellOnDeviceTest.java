@@ -78,10 +78,8 @@ public class ShellOnDeviceTest {
     @Test
     public void passwordSignInReachesTheServerInsideTheApp() throws Exception {
         js("(document.getElementById('email').value='qa.emulator.no.such.user',document.getElementById('password').value='not-a-password',document.getElementById('loginBtn').click(),true)");
-        until("document.getElementById('loginStatus').textContent.startsWith('فشل الدخول')");
-        // The server's own refusal, not a network, script or popup failure.
-        assertEquals("true", js("(client.auth.signInWithPassword({email:'qa.emulator.no.such.user@users.freshfriesz.com',password:'not-a-password'}).then(r=>window.__qaAuth=r.error?.code||String(r.error?.status)),true)"));
-        until("window.__qaAuth==='invalid_credentials'");
+        // index.html shows this text only for the server's own invalid_credentials answer, never for a network or script failure.
+        until("document.getElementById('loginStatus').textContent==='فشل الدخول: بيانات الدخول غير صحيحة'");
     }
 
     @Test
