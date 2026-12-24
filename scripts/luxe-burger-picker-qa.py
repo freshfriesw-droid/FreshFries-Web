@@ -139,7 +139,8 @@ try:
                   const field=document.createElement('textarea');field.id='newItems';
                   const panel=document.createElement('div');panel.id='ffbCart';panel.style.width='100%';
                   const branch=document.createElement('select');branch.id='newBranch';branch.add(new Option('synthetic','b1'));
-                  document.body.append(field,panel,branch);
+                  const total=document.createElement('span');total.id='ffOrderTotal';
+                  document.body.append(field,panel,branch,total);
                   const $=id=>document.getElementById(id);
                   const user={id:'synthetic'},data={role:'manager'},ff28Epoch=1,generation=0,canAction=k=>k==='create_order';
                   const catalog=[{id:'burger',name:'سماش برجر دبل أسمر',price:1500},

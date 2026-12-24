@@ -136,7 +136,7 @@ def check_step09():
    ca,a=session("step09-cs-a");cb,b=session("step09-cs-b")
    # New order draft: preserve value, selection, focused node, selected branch
    # and manual fee while session B creates an order in another branch.
-   a.evaluate("""()=>{const e=document.querySelector('#newItems');e.value='1 تشكن بدون شطة\\nملاحظة: اتصل';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#newFee').value='321';e.focus();e.setSelectionRange(3,8);window.qaDraftNode=e;}""")
+   a.evaluate("""()=>{document.querySelector('#ffx-nav [data-key="new"]')?.click();document.querySelector('[data-ff-order-step="3"]').click();const e=document.querySelector('#newItems');e.value='1 تشكن بدون شطة\\nملاحظة: اتصل';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#newFee').value='321';e.focus();e.setSelectionRange(3,8);window.qaDraftNode=e;}""")
    before=a.evaluate("""()=>({value:qaDraftNode.value,start:qaDraftNode.selectionStart,end:qaDraftNode.selectionEnd,branch:document.querySelector('#newBranch').value,fee:document.querySelector('#newFee').value,focus:document.activeElement===qaDraftNode})""")
    assert before["focus"],before
    def submit(branch):
