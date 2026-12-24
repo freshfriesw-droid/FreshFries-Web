@@ -974,6 +974,13 @@ with sync_playwright() as pw:
    p.evaluate("m=>__productReportMode=m",mode);rl.click();p.wait_for_function("s=>document.getElementById('ff360FinReportStatus')?.dataset.status===s",arg=state)
   product_load('closed','closed');ck(f'{w} F11 product closed gate no export',rx.is_disabled() and rp.locator('[data-ff360-product-evidence]').count()==0)
   product_load('valid','verified');ck(f'{w} F11 product mapped and unmapped exact values',rp.locator('[data-ff360-product-evidence]').count()==1 and '7500.5' in rp.inner_text() and '3500.5' in rp.inner_text() and rp.locator('#ff360FinReportMethod').is_disabled() and 'وحدة البيع المرجعية الحالية: وجبة' in rp.inner_text() and p.evaluate("()=>__productReportCalls.at(-1).include_reference_units===true"))
+  ck(f'{w} F11 product row without a catalog keeps its code',rp.locator('[data-ff360-product-name]').inner_text()=='FF-MN-001 · m1')
+  p.evaluate("()=>{window.__nameRpc=rpc;window.__nameRows=[{name:'QA meal',ff360_sku:'FF-MN-001',ff360_options:['m1']}];rpc=async(n,a)=>n==='ff49_catalog'?__nameRows:__nameRpc(n,a)}");product_load('valid','verified');p.wait_for_function("()=>document.querySelector('[data-ff360-product-name]')?.textContent==='QA meal — FF-MN-001 · m1'");ck(f'{w} F11 product name shown beside its code',True)
+  p.evaluate("()=>{window.ff360ThermalPrint=x=>{window.__thermalSheet=x;return true};window.__sheetCalls=__productReportCalls.length}");rp.locator('[data-ff360-sheet-print="58"]').click();ps=p.evaluate('__thermalSheet')
+  ck(f'{w} F11 product sheet equals the screen and records nothing',ps['lines']==[{'name':'QA meal','quantity':4,'notes':'4000 ر.ي'}] and ps['after'][-1]==['إجمالي الأصناف','7500.5 ر.ي'] and any(x[1]=='2 بقيمة 3500.5 ر.ي' or '3500.5' in x[1] for x in ps['after']) and 'غير معتمد' in ps['heading'] and 'لا يخصم المرتجعات' in ps['foot'][0] and p.evaluate('__productReportCalls.length===__sheetCalls'))
+  p.evaluate("()=>{__nameRows=[__nameRows[0],{...__nameRows[0],name:'other'}]}");product_load('valid','verified');p.wait_for_timeout(200);ck(f'{w} F11 product ambiguous name is not guessed',rp.locator('[data-ff360-product-name]').inner_text()=='FF-MN-001 · m1')
+  p.evaluate("()=>{__nameRows=[{name:'QA meal',ff360_sku:'FF-MN-001',ff360_options:['m1','m2']}]}");product_load('valid','verified');p.wait_for_function("()=>document.querySelector('[data-ff360-product-name]')?.textContent==='QA meal (m1) — FF-MN-001 · m1'");ck(f'{w} F11 product shared name keeps the option',True)
+  p.evaluate("()=>{rpc=window.__nameRpc;delete window.ff360ThermalPrint}");product_load('valid','verified')
   with p.expect_download() as info:rx.click()
   pd=list(csv.reader(io.StringIO(Path(info.value.path()).read_bytes().decode('utf-8-sig'))))
   ck(f'{w} F11 product actual CSV includes summary mapped and unmapped',len(pd)==4 and [r[9] for r in pd[1:]]==['7500.5','4000','3500.5'] and pd[2][5:9]==['FF-MN-001','m1','4','2'] and len(pd[0])==16 and pd[2][12:16]==['وجبة','موثقة حاليًا','2026-12-07T20:00:00.123456Z','a'*64] and pd[3][12]=='')
@@ -1225,7 +1232,13 @@ with sync_playwright() as pw:
    ('purchase_lots',{'receipt_id':uid(109),'l0_lot_code':'QA-LOT','l0_quantity':'5.5','l0_expiry_on':'2027-01-01','l0_production_on':'',**evidence}),
    ('purchase_match',{'supplier_id':uid(107),'receipt_ids':uid(109),'total':'200',**ref,**evidence}),
    ('stock_dispatch',{'from_warehouse_id':uid(103),'to_warehouse_id':uid(104),'material_id':uid(105),'quantity':'2.5',**ref,**evidence}),
-   ('stock_receive',{'dispatch_id':uid(116),'quantity':'2.5',**evidence})]:f8commit(kind,values)
+   ('stock_receive',{'dispatch_id':uid(116),'quantity':'2.5',**evidence})]:
+   f8commit(kind,values);slips={'stock_waste':'سند هدر وتالف','purchase_receive':'سند استلام مشتريات','stock_dispatch':'سند تحويل مخزني','stock_receive':'سند استلام تحويل مخزني'}
+   ck(f'{w} F8 slip offered only for goods that moved: {kind}',f8.locator('#ff360F8Slip button').count()==(2 if kind in slips else 0))
+   if kind in slips:
+    p.evaluate("()=>{window.ff360ThermalPrint=x=>{window.__thermalSheet=x;return true}}");n=p.evaluate('__f8Writes.length');f8.locator('#ff360F8Slip [data-ff360-sheet-print="80"]').click();t=p.evaluate('JSON.stringify(__thermalSheet)')
+    ck(f'{w} F8 {kind} slip prints the confirmed values and records nothing',p.evaluate("([k,n])=>{const x=__thermalSheet;return x.paper===80&&x.lines.length===0&&x.heading.startsWith(k)&&__f8Writes.length===n}",[slips[kind],n]) and all(v in t for v in [values['quantity'],'MAT · QA material',*[values[k] for k in ('reference','reason','evidence_ref','approval_ref') if k in values]]) and ('إلى مستودع' in t)==(kind in ('stock_dispatch','stock_receive')) and ('2.125 + 3.375' in t)==(kind=='purchase_receive') and 'undefined' not in t)
+    p.evaluate("()=>{delete window.ff360ThermalPrint}")
   # Stock limits: the current limit is read first, replacement names it, a new material has none, and no answer is never shown as no limit.
   p.evaluate("()=>{window.__f8LimitReads=[];window.__f8LimitMode='lost'}");f8load();f8.locator('#ff360F8Action').select_option('stock_limit');now=f8.locator('#ff360F8LimitNow')
   for mode in ['lost','wrong']:

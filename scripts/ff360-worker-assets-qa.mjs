@@ -31,6 +31,10 @@ function audit(ignore,config,entries){
     const re=new RegExp("[\"'"+String.fromCharCode(96)+"]((?:(?:\\./|/)?(?:assets|scripts|styles)/)[A-Za-z0-9_./-]+\\.(?:js|mjs|css|png|jpg|jpeg|webp|svg|ico|woff2?))(?:[?#][^\"'"+String.fromCharCode(96)+"\\s<>]*)?[\"'"+String.fromCharCode(96)+"]",'gi');
     for(const match of entries[p].matchAll(re))need.add(match[1].replace(/^\.?\//,''));
   }
+  // A published module also needs the modules it imports.
+  for(const p of need)if(p.endsWith('.mjs')&&typeof entries[p]==='string'){
+    for(const match of entries[p].matchAll(/^\s*(?:import|export)\b[^'"]*['"]\.\/([A-Za-z0-9_.-]+\.mjs)['"]/gm))need.add(p.slice(0,p.lastIndexOf('/')+1)+match[1]);
+  }
   const manifest=JSON.parse(entries['manifest.webmanifest']);
   check(Array.isArray(manifest.icons)&&manifest.icons.length>0,'manifest missing icons');
   for(const item of [manifest.start_url,...manifest.icons.map(i=>i.src)]){
@@ -43,7 +47,7 @@ function audit(ignore,config,entries){
 }
 const read=p=>fs.readFileSync(p,'utf8');
 const ignore=read('.assetsignore'),config=read('wrangler.jsonc');
-const entries=Object.fromEntries(['index.html','sw.js','offline.html','manifest.webmanifest'].map(p=>[p,read(p)]));
+const entries=Object.fromEntries(['index.html','sw.js','offline.html','manifest.webmanifest',...fs.readdirSync('scripts').filter(n=>n.endsWith('.mjs')).map(n=>'scripts/'+n)].map(p=>[p,read(p)]));
 const {allowed,required}=audit(ignore,config,entries);
 const tracked=execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);
 for(const p of allowed){

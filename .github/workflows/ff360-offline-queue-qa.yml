@@ -3,13 +3,17 @@ on:
   pull_request:
     paths:
       - 'scripts/ff360-offline-queue.mjs'
-      - 'qa/ff360-offline-queue*'
+      - 'scripts/ff360-offline-sale.mjs'
+      - 'index.html'
+      - 'qa/ff360-offline*'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/ff360-offline-queue.mjs'
-      - 'qa/ff360-offline-queue*'
+      - 'scripts/ff360-offline-sale.mjs'
+      - 'index.html'
+      - 'qa/ff360-offline*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,10 +31,18 @@ jobs:
         with:
           node-version: '22'
       - name: Queue scenarios (synthetic, no network)
-        run: node --test qa/ff360-offline-queue.test.mjs
+        run: node --test qa/ff360-offline-queue.test.mjs qa/ff360-offline-sale.test.mjs
       - name: Install browser test driver (system Chrome, no browser download)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.0
       - name: Real IndexedDB persistence and two-tab lock in Chrome
         env:
           PW_CHANNEL: chrome
         run: node qa/ff360-offline-queue-browser.cjs
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python browser driver
+        run: python -m pip install playwright==1.51.0
+      - name: Cashier panel in the real page (synthetic server)
+        run: python qa/ff360-offline-sale-ui.py
