@@ -445,6 +445,26 @@ for(const file of [
  new vm.Script(src,{filename:file});
  assert.ok(html.includes(file),'Missing deferred script '+file);
 }
+{ // Reward codes report: totals, operating day, expiry, refusal of a partial period, and a file without personal data.
+ const src=get('scripts/luxe-one-time-rewards-20261123.js').toString('utf8'),cut=(x,y)=>src.slice(src.indexOf(x),src.indexOf(y,src.indexOf(x)));
+ const env=vm.createContext({});vm.runInContext(cut('const rewardKinds=','let rewardReportData=')+cut('function rewardReportCsv',"$('ffRewardReportCsv').onclick")+';globalThis.R=rewardReport;globalThis.C=rewardReportCsv;globalThis.D=rewardDay;',env);
+ const now=Date.parse('2026-12-24T12:00:00Z');let n=0;
+ const code=(o={})=>({id:'r'+(++n),code:'FF-AAAA-BBBB-CCCC-'+String(n).padStart(4,'0'),kind:'compensation',recipient_name:'عميل اختبار',recipient_phone:'777 000 001',items:[{id:'i',name:'بطاط',qty:2}],status:'issued',issued_at:'2026-12-20T10:00:00Z',expires_at:null,redeemed_at:null,redeemed_channel:null,...o});
+ const used={status:'redeemed',redeemed_at:'2026-12-21T10:00:00Z',redeemed_channel:'delivery'},all={from:'2026-12-01',to:'2026-12-31',kind:''};
+ assert.equal(env.D('2026-12-20T04:59:59Z'),'2026-12-19');assert.equal(env.D('2026-12-20T05:00:00Z'),'2026-12-20');
+ const rows=[code(used),code({expires_at:'2026-12-24T12:00:00Z'}),code({recipient_phone:'+967777000001'}),code({kind:'prize',status:'void',recipient_phone:'770000009'}),code({kind:'prize',items:[{name:'=برجر',qty:3}],...used,redeemed_channel:'cashier_pickup',recipient_phone:'٧٧٠٠٠٠٠٠٩'})];
+ const r=env.R(rows,all,now),plain=x=>JSON.parse(JSON.stringify(x));
+ assert.deepEqual(plain(r.kinds),{compensation:{total:3,redeemed:1,available:1,expired:1,void:0},prize:{total:2,redeemed:1,available:0,expired:0,void:1}});
+ assert.deepEqual(plain(r.items),[{name:'=برجر',redeemed:3,available:0},{name:'بطاط',redeemed:2,available:2}]);
+ assert.deepEqual(plain(r.channels),{delivery:1,cashier_pickup:1});assert.deepEqual(plain(r.repeated),[{name:'عميل اختبار',count:3}]);
+ assert.equal(env.R(rows,{...all,kind:'prize'},now).list.length,2);assert.equal(env.R(rows,{...all,from:'2026-12-21'},now).list.length,0);assert.equal(env.R(rows,{...all,from:'2026-12-20',to:'2026-12-20'},now).list.length,5);
+ const csv=env.C(r);assert(csv.includes("'")||!csv.includes('"='));assert(!/FF-AAAA|777|770000009|عميل اختبار/.test(csv));assert.equal(csv.split('\r\n').length,6);
+ const full=Array.from({length:150},(_,i)=>code({issued_at:i?'2026-12-20T10:00:00Z':'2026-12-10T10:00:00Z'}));
+ assert.equal(env.R(full,{...all,from:'2026-12-10'},now).incomplete,'2026-12-10');assert.equal(env.R(full,{...all,from:'2026-12-11'},now).list.length,149);assert.equal(env.R(full.slice(1),{...all,from:'2026-12-01'},now).list.length,149);
+ for(const bad of [null,{},[...full,code()],[code({kind:'gift'})],[code({status:'x'})],[code({issued_at:'x'})],[code({items:[]})],[code({items:[{name:'x',qty:0}]})],[code({status:'redeemed'})],[code({redeemed_channel:'delivery'})],[rows[0],rows[0]]])assert.throws(()=>env.R(bad,all,now),/shape/);
+ assert(src.includes("clearRewardReport();$('ffRewardReportForm').reset();$('ffRewardCodesList').replaceChildren()"),'reward lists must not outlive the session');
+ console.log('PASS reward codes report');
+}
 const burgerNotes=get('scripts/luxe-burger-kitchen-20261123.js').toString('utf8');
 assert.match(burgerNotes,/ffBurgerViewFinished/, 'Kitchen finished orders button missing');
 assert.match(burgerNotes,/ff_burger_confirm_notes/, 'Kitchen must confirm special notes');
