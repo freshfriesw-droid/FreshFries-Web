@@ -5,6 +5,26 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f11_sales_sheet_01",
+      "before": " method.onchange=()=>{if(fresh())draw(snapshot.v);controls()};",
+      "after": " method.onchange=()=>{if(fresh()){draw(snapshot.v);showNames()}controls()};"
+    },
+    {
+      "id": "f11_sales_sheet_02",
+      "before": "  for(const x of v.rows){const card=create('article','ff360-module');card.dataset.ff360ProductEvidence=x.sku;card.append(create('h3','',x.sku+' · '+x.option_id),create('p','','كمية اللقطة '+x.quantity+' · عدد الأسطر '+x.line_count+' · إجمالي الإصدار '+showMoney(x.gross_amount)),create('p','ff360-muted','وحدة البيع المرجعية الحالية: '+(x.reference_unit??'—')+' · '+unitStatus(x)));result.append(card)}",
+      "after": "  if(v.rows.length||v.unmapped_line_count){const said=create('p','ff360-muted','');said.setAttribute('role','status');result.append(...window.ff360SheetButtons('مبيعات الأصناف',()=>said.isConnected&&fresh()?productSheet(v):null,t=>{said.textContent=t}),said)}\n  for(const x of byAmount(v)){const card=create('article','ff360-module'),title=create('h3','',x.sku+' · '+x.option_id);title.dataset.ff360ProductName=x.sku+'|'+x.option_id;card.dataset.ff360ProductEvidence=x.sku;card.append(title,create('p','','كمية اللقطة '+x.quantity+' · عدد الأسطر '+x.line_count+' · إجمالي الإصدار '+showMoney(x.gross_amount)),create('p','ff360-muted','وحدة البيع المرجعية الحالية: '+(x.reference_unit??'—')+' · '+unitStatus(x)));result.append(card)}"
+    },
+    {
+      "id": "f11_sales_sheet_03",
+      "before": " // Every method is printed even when the screen filters one: the sheet is the shift, not the filter.",
+      "after": " // Every method is printed even when the screen filters one: the sheet is the shift, not the filter.\n // Names come from the operational catalog and only help reading: codes stay on screen, and an unmatched row keeps its code alone.\n let productNames=null;\n const productName=x=>{const found=(productNames||[]).filter(i=>i?.ff360_sku===x.sku&&Array.isArray(i.ff360_options)&&i.ff360_options.includes(x.option_id));return found.length===1&&typeof found[0].name==='string'&&found[0].name.trim()?found[0].name.trim()+(found[0].ff360_options.length>1?' ('+x.option_id+')':''):null};\n const amountOf=x=>{const [a,b='']=x.gross_amount.split('.');return BigInt(a+b.padEnd(2,'0'))};\n const byAmount=v=>[...v.rows].sort((a,b)=>{const x=amountOf(a),y=amountOf(b);return x===y?a.sku.localeCompare(b.sku)||a.option_id.localeCompare(b.option_id):x<y?1:-1});\n const showNames=()=>{for(const h of result.querySelectorAll('[data-ff360-product-name]')){const [sku,option_id]=h.dataset.ff360ProductName.split('|'),name=productName({sku,option_id});h.textContent=(name?name+' — ':'')+sku+' · '+option_id}};\n async function readProductNames(op){try{const rows=await rpc('ff49_catalog');if(!op.current()||!Array.isArray(rows))return;productNames=rows;showNames()}catch{}}\n const productSheet=v=>{const chosen=[...shift.options].find(o=>o.value===v.shift_id);return {title:'مبيعات الأصناف '+v.start+(v.end===v.start?'':' إلى '+v.end),heading:'مبيعات الأصناف — تقرير تطويري غير معتمد',before:[['الفرع',branchName(v.branch_id)],['من اليوم التشغيلي',v.start],['إلى اليوم التشغيلي',v.end],['الوردية',v.shift_id===null?'كل الورديات':chosen?.textContent||v.shift_id],['وقت القراءة',new Date(stamp).toLocaleString('en-GB',{timeZone:'Asia/Aden',hour12:false})]],lines:byAmount(v).map(x=>({name:productName(x)||x.sku+' · '+x.option_id,quantity:x.quantity,notes:showMoney(x.gross_amount)})),after:[['الفواتير الصادرة',String(v.invoice_count)],...(v.unmapped_line_count?[['أسطر غير مطابقة للرموز',v.unmapped_line_count+' بقيمة '+showMoney(v.unmapped_amount)]]:[]),['إجمالي الأصناف',showMoney(v.items_subtotal)]],foot:['لا يشمل أجور التوصيل، ولا يخصم المرتجعات من الأصناف.','توقيع الكاشير: ....................','توقيع المدير: ....................']}};"
+    },
+    {
+      "id": "f11_sales_sheet_04",
+      "before": "   snapshot={q,v};stamp=Date.now();draw(v);",
+      "after": "   snapshot={q,v};stamp=Date.now();draw(v);showNames();if(result.querySelector('[data-ff360-product-name]'))readProductNames(op);"
+    },
+    {
       "id": "f8_stock_slip_01",
       "before": " function resetWorkspace(){costClear();workspace=null;limits=null;sales=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}",
       "after": " function resetWorkspace(){slip.replaceChildren();costClear();workspace=null;limits=null;sales=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}"
