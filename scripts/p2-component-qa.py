@@ -448,6 +448,8 @@ def setup(browser,origin,role,width=390):
  # menu entry away; open it in both trees so every shared component is still compared.
  if role in ('driver','cashier','customer_service','supervisor'):
   p.locator('#ffx-nav [data-key="home"]').first.evaluate('e=>e.click()')
+  # Opening a screen scrolls the page a moment later; measure and photograph only after it rests at the top.
+  p.evaluate("""async()=>{for(let still=0;still<20;){scrollTo(0,0);await new Promise(r=>setTimeout(r,25));still=scrollY===0?still+1:0}}""")
  return c,p
 rows=[]
 with sync_playwright() as pw:
