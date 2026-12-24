@@ -2,11 +2,12 @@
    NEVER cache Supabase responses, authenticated data, order screens or credentials.
    Web Push delivery requires a separately configured VAPID sender on the server. */
 'use strict';
-const SHELL_CACHE = 'ff-luxe-static-brand-v1.1-indexed-20261204';
+const SHELL_CACHE = 'ff-luxe-static-brand-v1.2-offline-20261224';
 const STATIC_ASSETS = [
   './offline.html', './manifest.webmanifest',
   './assets/ff-icon-192.png', './assets/ff-icon-512.png'
 ];
+const OFFLINE_SALE = /\/scripts\/ff360-(?:offline-start|offline-sale|offline-queue|thermal-print)\.mjs$/;
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
@@ -29,7 +30,16 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   // Application shell must remain network-only; never show stale order data offline.
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req, { cache: 'no-store' }).catch(() => caches.match('./offline.html')));
+    event.respondWith(fetch(req, { cache: 'no-store' }).catch(async () => {
+      // The host redirects /offline.html, and a browser refuses a redirected response for a page load.
+      const page = await caches.match('./offline.html');
+      return page?.redirected ? new Response(page.body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : page;
+    }));
+    return;
+  }
+  // The offline sale's own code, kept by the page only on a prepared cashier device. The network comes first.
+  if (OFFLINE_SALE.test(url.pathname)) {
+    event.respondWith(fetch(req).catch(async () => (await caches.match(req, { ignoreSearch: true })) || Response.error()));
     return;
   }
   if (STATIC_ASSETS.some(path => url.href === new URL(path, self.registration.scope).href)) {

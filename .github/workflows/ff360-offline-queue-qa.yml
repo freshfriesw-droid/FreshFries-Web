@@ -4,6 +4,9 @@ on:
     paths:
       - 'scripts/ff360-offline-queue.mjs'
       - 'scripts/ff360-offline-sale.mjs'
+      - 'scripts/ff360-offline-start.mjs'
+      - 'offline.html'
+      - 'sw.js'
       - 'index.html'
       - 'qa/ff360-offline*'
       - '.github/workflows/ff360-offline-queue-qa.yml'
@@ -12,6 +15,9 @@ on:
     paths:
       - 'scripts/ff360-offline-queue.mjs'
       - 'scripts/ff360-offline-sale.mjs'
+      - 'scripts/ff360-offline-start.mjs'
+      - 'offline.html'
+      - 'sw.js'
       - 'index.html'
       - 'qa/ff360-offline*'
   workflow_dispatch:
@@ -46,3 +52,5 @@ jobs:
         run: python -m pip install playwright==1.51.0
       - name: Cashier panel in the real page (synthetic server)
         run: python qa/ff360-offline-sale-ui.py
+      - name: Opening again with the server gone (real service worker)
+        run: python qa/ff360-offline-start-ui.py
