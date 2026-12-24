@@ -253,6 +253,30 @@ with sync_playwright() as pw:
          }finally{host.remove();$('ff52RoutesPanel').classList.add('hidden');rpc=original.rpc;toast=original.toast;reload=original.reload;window.ffLuxeStarPrompt=original.star;data.role=original.role;data.branches=original.branches;data.drivers=original.drivers;data.my_presence=original.presence;}
         }""")
         assert followup=={'handover':True,'breakState':True,'routeReadback':True},followup
+        # Owner decision 2026-12-24: «مع» between two menu items waits for the employee's confirmation in every order input.
+        split=page.evaluate("""async()=>{
+         const $=x=>document.getElementById(x),settle=()=>new Promise(r=>setTimeout(r,150)),out={},keep={rpc,toast,orders:data.orders,catalog:ff49Catalog,perms:selfPermissions,draft:$('newItems').value,phone:$('newPhone').value,area:$('newArea').value};
+         const menu=[{id:'b',name:'سماش برجر أبيض',price:1200,category:'البرجر',active:true},{id:'f',name:'فرايز',price:1000,category:'الوجبات الرئيسية',active:true},{id:'k',name:'علبة كاتشب',price:100,category:'الإضافات',active:true}],messages=[],calls=[];
+         rpc=async name=>{calls.push(name);return name==='ff49_catalog'?structuredClone(menu):name==='ff_luxe_dispatch_preview'?{state:'waiting'}:[]};toast=x=>messages.push(String(x));ff49Catalog=menu;ff49CatalogAt=Date.now();
+         const type=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))},text='1 برجر ابيض مع بطاط',lines='1 برجر ابيض\\n1 بطاط';
+         try{
+          type('ffbQuickInput',text+'\\nملاحظة: اتصل');$('ffbApplyText').click();await settle();
+          const quick=$('ffbQuickReview'),b=quick.querySelector('[data-ff49-split]');
+          out.quickBlocked=!$('ffbQuickCommit')&&quick.textContent.includes('1 × سماش برجر أبيض (1200 ريال) + 1 × فرايز (1000 ريال)');
+          b.click();await settle();out.quick=$('ffbQuickInput').value===lines+'\\nملاحظة: اتصل'&&!!$('ffbQuickCommit')&&quick.querySelectorAll('.ff75-review-error').length===0;
+          type('newItems','1 برجر ابيض مع كاتشب');$('newPhone').value='777123456';$('newArea').value='fixture';$('createBtn').click();await settle();
+          out.saveBlocked=$('ffbConfirmLayer').classList.contains('hidden')&&$('ffbParseStatus').textContent.includes('أكّد الفصل');
+          const wrap=document.querySelector('#newItems ~ .ff-unified-wrapper');wrap.querySelectorAll('.actions button')[1].click();await settle();
+          out.extra=wrap.textContent.includes('إضافة 1 × علبة كاتشب (100 ريال)');wrap.querySelector('[data-ff49-split]').click();await settle();
+          out.unified=$('newItems').value==='1 برجر ابيض\\n1 كاتشب'&&!wrap.querySelector('[data-ff49-split]')&&wrap.textContent.includes('جاهز للمراجعة');
+          data.orders=[{id:'late',branch_id:'fixture-cairo',driver_id:'d',phase:'on_way',status:'on_way'}];ff52LateOrderId='late';selfPermissions={create_order:true,edit_order:true};
+          type('ff52LateItems',text);await window.ff75ReviewAddition($('ff52LateItems'));await settle();const late=$('ff75LateReview').querySelector('[data-ff49-split]');
+          out.lateBlocked=!!late&&$('ff52LateSave').disabled;late?.click();await settle();out.late=$('ff52LateItems').value===lines&&!$('ff52LateSave').disabled;
+          type('newItems',text);wrap.querySelectorAll('.actions button')[1].click();await settle();const old=wrap.querySelector('[data-ff49-split]');$('newItems').value='1 فرايز';old.click();await settle();out.stale=$('newItems').value==='1 فرايز';
+          out.noWrites=!calls.some(x=>/submit|create|addition/.test(x));return out;
+         }finally{type('ffbQuickInput','');type('ff52LateItems','');type('newItems',keep.draft);$('newPhone').value=keep.phone;$('newArea').value=keep.area;rpc=keep.rpc;toast=keep.toast;data.orders=keep.orders;ff49Catalog=keep.catalog;selfPermissions=keep.perms;ff52LateOrderId=null}
+        }""")
+        assert split and all(split.values()),split
         assert not errors,errors
         print(f'PASS A02 {width}px: actual manual cart/undo, official picker transfer, linked add-on, stale price rejection, zero writes; origin={"simulated" if inline else "native browser"}',flush=True)
         ctx.close()
