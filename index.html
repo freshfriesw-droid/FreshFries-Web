@@ -5871,7 +5871,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  }
  async function digest(b){if(!crypto.subtle)throw Error('digest');const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(b)));return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');}
  function requestId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
- function resetWorkspace(){costClear();workspace=null;limits=null;sales=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
+ function resetWorkspace(){slip.replaceChildren();costClear();workspace=null;limits=null;sales=null;stamp=0;confirm.checked=false;fields={};rowReaders=[];form.replaceChildren();form.hidden=true;confirmation.hidden=true;action.replaceChildren(new Option('اختر العملية',''));summary.textContent='';}
  function loadScope(){
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
@@ -6017,7 +6017,19 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
    costSnapshot={request:b,result:r};costStamp=Date.now();costStatus.textContent=r.rows.length?'تم التحقق من '+r.rows.length+' سجلًا'+(r.has_more?' — توجد نتائج إضافية؛ ضيّق الفترة.':''):'لا توجد سجلات استلام في الفترة المحددة.';costStatus.dataset.status='verified';
   }catch{if(run.current())costClear('تعذر التحقق من أدلة التكلفة.','unavailable')}finally{run.finish()}
  }
- function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا تفعيل تجاري. حدّث البيانات قبل العملية التالية.','saved');}
+ // The paper that travels with the goods: built only from the body the server confirmed and the names read with it.
+ const slip=create('div');slip.id='ff360F8Slip';
+ function stockSheet(b,id,date,w){
+  const p=b.payload,kind={stock_dispatch:'سند تحويل مخزني',stock_receive:'سند استلام تحويل مخزني',stock_issue:'سند صرف مخزني',stock_waste:'سند هدر وتالف',purchase_receive:'سند استلام مشتريات'}[b.command];if(!kind)return null;
+  const from=b.command==='stock_receive'?w.incoming.find(x=>x.id===p.dispatch_id):b.command==='purchase_receive'?w.purchase_lines.find(x=>x.id===p.line_id):p;if(!from)return null;
+  const material=w.materials.find(x=>x.id===from.material_id);if(!material)return null;
+  const store=x=>{const y=[...w.warehouses,...w.destinations].find(z=>z.id===x);return y?y.code+' · '+y.name:'المستودع '+short(x)};
+  const between=[['من مستودع',store(from.from_warehouse_id||'')],['إلى مستودع',store(from.to_warehouse_id||'')]];
+  const moves=b.command==='stock_dispatch'?between:b.command==='stock_receive'?[...between,['مرجع التحويل',from.reference]]:b.command==='purchase_receive'?[['أمر الشراء',from.reference],['المورد',w.suppliers.find(x=>x.id===from.supplier_id)?.name||'المورد '+short(from.supplier_id)]]:[['المستودع',store(from.warehouse_id)]];
+  const unit=b.command==='purchase_receive'?from.unit:material.base_unit,signs={stock_dispatch:['توقيع المسلّم','توقيع الناقل','توقيع المستلم'],stock_receive:['توقيع الناقل','توقيع المستلم'],stock_issue:['توقيع المسلّم','توقيع المستلم'],stock_waste:['توقيع المسجّل','توقيع الشاهد'],purchase_receive:['توقيع المورد','توقيع المستلم']}[b.command];
+  return {title:kind+' '+(p.reference||short(id)),heading:kind+' تطويري — دون ترحيل محاسبي',before:[['الفرع',branchName(b.branch_id)],['اليوم التشغيلي',date],...(p.reference?[['المرجع',p.reference]]:[]),['السند',id],...moves,['المادة',material.code+' · '+material.name]],lines:[],after:[['الكمية',p.quantity+' '+unit],...(p.measurements?[['أوزان العبوات ('+material.base_unit+')',p.measurements.join(' + ')]]:[])],foot:[...(p.reason?['السبب: '+p.reason]:[]),...(p.evidence_ref?['مرجع الدليل: '+p.evidence_ref]:[]),'مرجع الاعتماد: '+p.approval_ref,...signs.map(x=>x+': ....................')]};
+ }
+ function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}const sent=ff360F8Pending.get(memoryKey(c));let sheet=null;try{sheet=sent&&workspace?stockSheet(sent,id,c.business_date,workspace):null;}catch{}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا تفعيل تجاري. حدّث البيانات قبل العملية التالية.','saved');if(sheet){const said=create('p','ff360-muted','');said.setAttribute('role','status');slip.append(...window.ff360SheetButtons(sheet.heading.split(' تطويري')[0],()=>alive()&&slip.isConnected?sheet:null,t=>{said.textContent=t}),said);}}
  async function send(b,c,run){
   try{const r=await transport(b,run.current,run.connection);if(run.current())finishSaved(c,r.id);}
   catch{if(run.current()){retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}
@@ -6043,7 +6055,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   loadScope();const c=ctx(),m=marker,b=c&&ff360F8Pending.get(memoryKey(c));if(!c||busy||!m||!b||!retryAllowed||retry.disabled||m.target!==b.command||m.reference_id!==(b.payload.request_id||b.payload.opening_id))return;
   retryAllowed=false;const run=begin(c);say('إعادة إرسال المعرّف والبيانات الأصلية…','saving');try{await send(b,c,run);}finally{run.finish();}
  }
- panel.append(create('h2','',''+(module==='accounting'?'القيود والتسويات':'المخزون والمشتريات')+' — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا فتح للبوابات أو اعتماد أرصدة افتتاحية أو تشغيل تجاري من هنا.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status);if(module==='inventory')panel.append(costBox,recipeBox);body.append(panel);loadScope();recipeScopeReset();
+ panel.append(create('h2','',''+(module==='accounting'?'القيود والتسويات':'المخزون والمشتريات')+' — بيئة التطوير'),create('p','ff360-muted','صلاحية المدير فقط. لا فتح للبوابات أو اعتماد أرصدة افتتاحية أو تشغيل تجاري من هنا.'),labeled('الفرع',branch),refresh,summary,labeled('نوع العملية',action),form,confirmation,submit,recover,retry,status,slip);if(module==='inventory')panel.append(costBox,recipeBox);body.append(panel);loadScope();recipeScopeReset();
 }
 
 
