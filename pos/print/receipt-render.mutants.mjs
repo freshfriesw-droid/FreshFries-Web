@@ -12,7 +12,7 @@ const mutants = {
   'non-string values accepted': ["if (typeof value !== 'string') fail(", "if (value == null) fail("],
   'length limit off by one': ['value.length > LIMITS.text', 'value.length > LIMITS.text + 1'],
   'bidi overrides accepted': ['\\u202a-\\u202e\\u2066-\\u2069', '\\u202a-\\u202d'],
-  'empty receipt accepted': ["if (out.lines.length < 1) fail('lines must have at least one entry');", ''],
+  'empty receipt accepted': ["if (out.lines.length < 1 && out.totals.length < 1) fail('must have lines or totals');", ''],
   'line limit unchecked': ["if (value.length > max) fail(", "if (value.length > max * 2) fail("],
   'wrap overflows': ['if (measure(candidate) <= width) { line = candidate; continue; }', 'if (measure(candidate) <= width * 1.5) { line = candidate; continue; }'],
   'long word not split': ['if (measure(word) <= width) return word;', 'return word;'],

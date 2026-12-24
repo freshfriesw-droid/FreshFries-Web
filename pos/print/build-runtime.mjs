@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const OUTPUT = join(HERE, '..', '..', 'scripts', 'ff360-thermal-print.mjs');
 // Dependency order: a module may import only from modules listed before it.
-export const SOURCES = ['escpos-raster.mjs', 'receipt-render.mjs', 'receipt-model.mjs', 'native-printer.mjs', 'thermal-print.mjs'];
-export const ENTRY_EXPORTS = ['THERMAL_PAPER', 'developmentReceiptJob', 'thermalPrinter'];
+export const SOURCES = ['escpos-raster.mjs', 'receipt-render.mjs', 'receipt-model.mjs', 'printer-test.mjs', 'sheet-model.mjs', 'native-printer.mjs', 'thermal-print.mjs'];
+export const ENTRY_EXPORTS = ['THERMAL_PAPER', 'developmentReceiptJob', 'printerTestJob', 'sheetJob', 'thermalPrinter'];
 
 const IMPORT = /^import \{ ([A-Za-z_$][\w$]*(?:, [A-Za-z_$][\w$]*)*) \} from '\.\/([a-z-]+\.mjs)';$/;
 const EXPORT = /^export (const|function) ([A-Za-z_$][\w$]*)\b/;

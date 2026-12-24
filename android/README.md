@@ -21,8 +21,10 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
   - no cleartext traffic, no file or content access from the WebView, no mixed content, no pop-up windows;
   - app backup and device transfer are off;
   - WebView debugging is on only in debug builds.
+- **Dialogs:** the shell sets the default `WebChromeClient`, so the web app's own confirmations are shown. Without it Android answers every `confirm()` with "no" and shows nothing. Camera, microphone, location, file and new-window requests stay denied.
+- **Sign-in:** staff sign in with user name, e-mail or phone number and password. That form works inside the app (checked on an emulator in CI). Google sign-in is not used for staff.
+- **Printing from the web app:** the printer test (below) for a signed-in manager or cashier, and the manager's development receipt review.
 - **Not included yet:**
-  - a print button in the web app (the page side is `pos/print/native-printer.mjs`, not wired into any screen);
   - offline sales (D2);
   - downloads and file uploads inside the WebView;
   - a release signing key;
@@ -62,13 +64,15 @@ python3 android/tools/apk-check.py android/app/build/outputs/apk/debug/app-debug
 node --test pos/print/native-printer.test.mjs   # page-side client against a fake bridge
 ```
 
+CI also runs `gradle connectedDebugAndroidTest` on an Android 14 emulator: the installed app opens the published site, the bridge is present, a sign-in with a user that does not exist is refused by the server, confirmations are shown and answered, and the printer test reads the paired devices from Android.
+
 ## Field test (for the branch staff, when approved)
 
 1. Pair the RPP300 in Android Settings → Bluetooth.
-2. Install the debug APK from the workflow artifact `ff360-cashier-debug-apk`. This needs "install unknown apps" for the browser or file manager. Development only.
-3. Open the app, sign in as usual, and allow "Nearby devices" when asked.
-4. Print the synthetic test receipt once the print button exists, and record:
-   - whether the Arabic is legible;
-   - whether the 576-dot width is cut;
-   - print speed;
-   - any gaps between bands. If the printer drops data, reduce `CHUNK` or raise `CHUNK_PAUSE_MS`.
+2. Install the debug APK from the workflow artifact `ff360-cashier-debug-apk`. This needs "install unknown apps" for the browser or file manager. Development only. Each build has its own debug signature, so uninstall an older copy first.
+3. Open the app, sign in as manager or cashier, and press **«اختبار الطابعة»** in the top bar. Allow "Nearby devices" when asked, then press **«قراءة الأجهزة المقترنة»** again.
+4. Choose the printer by name and address, press **«طباعة إيصال اختبار»** and confirm. The page says «اختبار — ليس فاتورة» and nothing is recorded. Check:
+   - the frame is complete on all four sides (the 576-dot width is not cut);
+   - each thin line is visible once, and the gray blocks get darker step by step;
+   - the Arabic is legible and the numbers are in order.
+5. Press **«طباعة نموذج طويل»** (about 40 cm). The rows count from 1 to 80 and the side lines have no gaps. If the printer drops data, reduce `CHUNK` or raise `CHUNK_PAUSE_MS`. Note the print speed.

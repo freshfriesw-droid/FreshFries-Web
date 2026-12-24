@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -61,6 +62,10 @@ public class MainActivity extends Activity {
                 return !isAppUrl(request.getUrl()) && openOutside(request.getUrl());
             }
         });
+        // Without a chrome client Android cancels every alert() and confirm() silently, so each
+        // confirmation in the web app would read as "no". The default client shows the standard
+        // dialogs and still denies camera, microphone, location, file and new-window requests.
+        web.setWebChromeClient(new WebChromeClient());
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             // The object is injected only into main-frame documents of exactly this origin.
             WebViewCompat.addWebMessageListener(web, BRIDGE, Collections.singleton(ORIGIN), this::onBridgeMessage);
