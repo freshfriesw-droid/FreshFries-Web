@@ -153,7 +153,8 @@ public class ShellOnDeviceTest {
             scenario = ActivityScenario.launch(MainActivity.class);
             until("location.origin==='https://freshfriesz.com'&&document.readyState==='complete'&&document.title.includes('غير متصل')");
             assertEquals("true", js("typeof FF360NativePrinter.postMessage==='function'"));
-            js("(window.__qaCode='waiting',import('/scripts/ff360-offline-start.mjs').then(m=>{window.__qaCode=typeof m.startOfflineSale},e=>{window.__qaCode='failed '+e.message}),true)");
+// Loaded by an inline script of the page, as offline.html does on a prepared device.
+            js("(()=>{window.__qaCode='waiting';const s=document.createElement('script');s.textContent=\"import('/scripts/ff360-offline-start.mjs').then(m=>{window.__qaCode=typeof m.startOfflineSale},e=>{window.__qaCode='failed '+e.message})\";document.body.append(s);return true})()");
             until("window.__qaCode!=='waiting'");
             assertEquals("\"function\"", js("window.__qaCode"));
         } finally {
