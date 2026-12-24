@@ -4,7 +4,7 @@
 //   pos/print/receipt-model.mjs 909bc4f0f212376a7c9199c9f2395a755f8ed9b7
 //   pos/print/printer-test.mjs de9d9b1c29f1466fb3345a37a29d74932fe90bfb
 //   pos/print/sheet-model.mjs ae80e667a8fd63889d02222bdf00f12f073e5aa4
-//   pos/print/native-printer.mjs 7565df277c087c8773bf03167fd3bff6a2795025
+//   pos/print/native-printer.mjs 7f0babc22d412bb3fb716f4bec1cded66de4fa7c
 //   pos/print/thermal-print.mjs 531d2d5dd123754fd14c59e5d4ef4f15500542e0
 const __escposRaster = (() => {
 // FF360 D3 (#369): turn a rendered receipt image into ESC/POS raster bytes.
@@ -710,8 +710,19 @@ function toBase64(bytes) {
   return btoa(bin);
 }
 
+// The shell sends at most 9000 bytes per second to spare old printers. A print waits longer than that takes,
+// so a sheet that is still coming out is never reported as failed and printed twice.
+const PRINT_SETUP_MS = 25000;
+const PRINT_BYTES_PER_MS = 6;
+
+/** The shortest wait for the reply to a job of `bytes` bytes. */
+function printWaitMs(bytes) {
+  return PRINT_SETUP_MS + Math.ceil(bytes / PRINT_BYTES_PER_MS);
+}
+
 /**
  * A small client: one outstanding request per id, replies matched by id, a timeout per call.
+ * A print waits `timeoutMs` or as long as its size needs, whichever is longer.
  * `newId` and `timeoutMs` are injectable for tests.
  */
 function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs = 30000, newId } = {}) {
@@ -729,10 +740,10 @@ function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs = 30000
     if (reply.ok === true) resolve(reply);
     else reject(Object.assign(new Error('printer: ' + (typeof reply.error === 'string' ? reply.error : 'unknown')), { code: typeof reply.error === 'string' ? reply.error : 'unknown' }));
   });
-  const call = body => new Promise((resolve, reject) => {
+  const call = (body, waitMs = timeoutMs) => new Promise((resolve, reject) => {
     const id = makeId();
     if (!ID.test(id) || pending.has(id)) { reject(new TypeError('native printer: bad request id')); return; }
-    const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('printer: timeout'), { code: 'timeout' })); }, timeoutMs);
+    const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('printer: timeout'), { code: 'timeout' })); }, waitMs);
     pending.set(id, { resolve, reject, timer });
     bridge.postMessage(JSON.stringify({ v: 1, id, ...body }));
   });
@@ -747,13 +758,13 @@ function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs = 30000
     async print(address, job) {
       if (typeof address !== 'string' || !ADDRESS.test(address)) fail('address must be a paired device address');
       if (!(job instanceof Uint8Array) || job.length < 2 || job[0] !== 0x1b || job[1] !== 0x40 || job.length > MAX_JOB_BYTES) fail('job must come from buildReceiptJob');
-      const r = await call({ op: 'print', address, job: toBase64(job) });
+      const r = await call({ op: 'print', address, job: toBase64(job) }, Math.max(timeoutMs, printWaitMs(job.length)));
       if (r.printed !== job.length) fail('printer reported a different length');
       return r.printed;
     },
   };
 }
-return Object.freeze({ nativePrinterBridge, toBase64, createNativePrinter });
+return Object.freeze({ nativePrinterBridge, toBase64, PRINT_SETUP_MS, PRINT_BYTES_PER_MS, printWaitMs, createNativePrinter });
 })();
 const __thermalPrint = (() => {
 // D3: print one development receipt on the paired thermal printer through the cashier
