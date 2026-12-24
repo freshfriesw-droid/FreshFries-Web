@@ -22,6 +22,7 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
   - app backup and device transfer are off;
   - WebView debugging is on only in debug builds.
 - **Dialogs:** the shell sets the default `WebChromeClient`, so the web app's own confirmations are shown. Without it Android answers every `confirm()` with "no" and shows nothing. Camera, microphone, location and new-window requests stay denied.
+- **New-order ring (version 0.4.0):** the page may play its ring before anyone touches the screen, and the screen stays on while the app is open in front. The page rings only while it is visible; there are no notifications while the app is closed.
 - **Files (version 0.4.0):** a report the web app downloads (CSV, Excel, PDF or JSON, up to 16 MB) opens Android's own save screen, and the user chooses the place. A file field in the page opens Android's own file screen. The app reads and writes only the file the user chose and has no storage permission. `res/raw/page_files.js` hands the download to `FF360NativeFiles`, which exists only on the app's own origin; `PageFile` checks the name, type and size. The PDF preview inside a page is not shown by Android's WebView: save the PDF and open it.
 - **Sign-in:** staff sign in with user name, e-mail or phone number and password. That form works inside the app (checked on an emulator in CI). Google sign-in is not used for staff.
 - **Printing from the web app:** the printer test (below) for a signed-in manager or cashier, and the manager's development receipt review.

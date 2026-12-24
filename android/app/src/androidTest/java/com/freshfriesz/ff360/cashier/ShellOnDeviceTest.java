@@ -108,6 +108,17 @@ public class ShellOnDeviceTest {
         until("window.__qaConfirm===false");
     }
 
+    @Test
+    public void theOrderRingCanPlayBeforeAnyoneTouchesTheScreen() throws Exception {
+        assertEquals("nobody has touched the page", "false", js("navigator.userActivation.hasBeenActive"));
+        // One second of silence as a WAV file, played the way the page plays its ring: from a timer.
+        js("(()=>{const n=8000,b=new Uint8Array(44+n).fill(128),d=new DataView(b.buffer),t=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));t(0,'RIFF');d.setUint32(4,36+n,true);t(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,n,true);d.setUint32(28,n,true);d.setUint16(32,1,true);d.setUint16(34,8,true);t(36,'data');d.setUint32(40,n,true);const a=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));window.__qaAudio='waiting';setTimeout(()=>a.play().then(()=>{window.__qaAudio='played'},e=>{window.__qaAudio=e.name}),0);return true})()");
+        until("window.__qaAudio!=='waiting'");
+        assertEquals("\"played\"", js("window.__qaAudio"));
+        js("(window.__qaCtx=new AudioContext(),true)");
+        until("window.__qaCtx.state==='running'");
+    }
+
     /** Answers one of Android's file screens in place of the user and keeps the request the app made. */
     private static Instrumentation.ActivityMonitor answer(String action, Uri uri, AtomicReference<Intent> asked) {
         Instrumentation.ActivityMonitor m = new Instrumentation.ActivityMonitor() {

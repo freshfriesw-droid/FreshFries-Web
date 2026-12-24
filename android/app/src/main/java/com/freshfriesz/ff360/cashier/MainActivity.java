@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSupportMultipleWindows(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
+        // The new-order ring starts by itself; the default would keep it silent until someone touches the page.
+        s.setMediaPlaybackRequiresUserGesture(false);
+        // The page rings only while it is visible, so the screen stays on while the app is open in front.
+        web.setKeepScreenOn(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
