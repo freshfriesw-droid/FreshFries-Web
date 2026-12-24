@@ -32,7 +32,7 @@ def same(e,c):
 avg=lambda v:(sum(v,D(0))/len(v)) if v else None
 def bday(t):t=t.astimezone(TZ);return t.date() if t.hour>=8 else t.date()-timedelta(1)
 mins=lambda a,b:D((b-a)//timedelta(microseconds=1))/D(60000000)
-T={k:[] for k in 'ff_branches ff_profiles ff_user_branches ff_drivers ff38_driver_links ff_orders ff38_delivery_tasks ff_order_items ff49_order_details ff38_order_additions ff38_order_addition_items ff49_cashier_receipts ff38_dispatch_offers ff42_driver_settlements ff51_driver_ratings ff41_cases ff49_reservations ff76_driver_work_sessions ff51_driver_breaks'.split()};fee=[]
+T={k:[] for k in 'ff_branches ff_profiles ff_user_branches ff_drivers ff38_driver_links ff_orders ff38_delivery_tasks ff_order_items ff49_order_details ff38_order_additions ff38_order_addition_items ff49_cashier_receipts ff38_dispatch_offers ff42_driver_settlements ff51_driver_ratings ff41_cases ff49_reservations ff76_driver_work_sessions ff51_driver_breaks ff49_manual_dispatch_audit ff_audit_log'.split()};fee=[]
 B=[{'id':U(),'code':'qb%d'%i,'name':'فرع %d'%i,'active':True} for i in range(3)];T['ff_branches']=B
 def prof(role,i,bs):
     p={'user_id':U(),'display_name':f'{role} {i}','role':role,'active':True};T['ff_profiles'].append(p)
@@ -92,6 +92,19 @@ for n in range(60):
     c=base+timedelta(seconds=R.randrange(12*86400));T['ff49_reservations'].append({'branch_id':R.choice(B)['id'],'status':R.choice(['collected','cancelled','new']),'created_at':c,'created_by':R.choice(CS)})
 # Burger tickets: two kitchen accounts share a branch, and some orders have two tickets or none.
 KR=random.Random(repr(sys.argv[1:]));T['ff_burger_tickets']=[{'branch_id':o['branch_id'],'order_kind':'delivery','delivery_order_id':o['id'],'kitchen_id':KR.choice(KIT+[None]),'status':'sent','sent_at':o['created_at']} for o in O if o['branch_id']==B[0]['id'] for _ in range(KR.choice([0,1,1,2]))]
+# Dispatch evidence: manual requests, and who assigned each order, including events that must not count.
+for x in T['ff38_dispatch_offers']:x['id']=str(uuid.UUID(int=KR.getrandbits(128)))
+for o in O:
+    o['_man']=[];o['_ev']=[]
+    if KR.random()<.25:
+        for _ in range(KR.choice([1,1,2])):
+            m={'id':len(T['ff49_manual_dispatch_audit'])+1,'order_id':o['id'],'target_driver_id':KR.choice(DR)['id'],'reason':'QA','actor_id':M,'dispatch_state':'x','created_at':o['created_at']};T['ff49_manual_dispatch_audit'].append(m);o['_man'].append(m)
+    for _ in range(KR.choice([0,1,1,2])):
+        q=KR.choice(o['_of']) if o['_of'] else None;kind=KR.choice(['cumulative','offer']);wrong=KR.random()<.1
+        v={'kind':kind,'mode':KR.choice(['automatic','manual']),'special':KR.random()<.3,'driver_id':q['driver_id'] if q else KR.choice(DR)['id'],'offer_id':q['id'] if q and kind=='offer' else None}
+        e={'id':len(T['ff_audit_log'])+1,'actor_id':M,'action':'step10_dispatch_evidence' if KR.random()<.93 else 'other','entity_type':'dispatch_report_evidence','entity_id':o['id'],'branch_id':KR.choice([b['id'] for b in B if b['id']!=o['branch_id']]) if wrong else o['branch_id'],'details':v,'created_at':o['created_at']}
+        T['ff_audit_log'].append(e)
+        if not wrong and e['action']!='other':o['_ev'].append((v,q))
 enc=lambda rows:json.dumps([{k:(v.isoformat() if isinstance(v,(datetime,date)) else v) for k,v in r.items() if k[0]!='_'} for r in rows],ensure_ascii=False)
 if psql("select count(*) from public.ff_orders where order_number>900 or created_at>='2020-04-01'").strip()!='0':sys.exit('This database holds other orders; stopped.')
 q='begin;'+''.join(f'truncate public.{t};' for t in T)+'truncate ff_private.a10_fee_evidence;'
@@ -202,6 +215,10 @@ def expect(u,role,f,t,br=None,dv=None,staff=None,area=None,item=None,status=None
     E['delay_bands']=dict(green=sum(dm(o)<=30 for o in dn),yellow=sum(30<dm(o)<=60 for o in dn),red=len(late)+len(op))
     of=[x for o in X for x in o['_of'] if (role!='driver' or x['driver_id']==me['id']) and (dv is None or x['driver_id']==dv)]
     c=Counter(x['status'] for x in of);E['dispatch']=dict(offered=len(of),accepted=c['accepted'],rejected=c['rejected'],expired=c['expired'],three_minute=sum(x['expires_at']-x['offered_at']==timedelta(minutes=3) for x in of),ten_minute=sum(x['expires_at']-x['offered_at']==timedelta(minutes=10) for x in of))
+    # An offer counts as confirmed only once a driver accepted it; a direct (cumulative) assignment counts at once.
+    ev=[(o['id'],v,q) for o in X for v,q in o['_ev'] if (role!='driver' or v['driver_id']==me['id']) and (dv is None or v['driver_id']==dv)]
+    sure=lambda mode:len({i for i,v,q in ev if v['mode']==mode and (v['kind']=='cumulative' or q and q['status']=='accepted')})
+    E['assignment_review']=dict(manual_requests=sum(len(o['_man']) for o in X),assigned_without_manual_record=sum(bool(o['_t']) and not o['_man'] for o in X),special_direct_confirmed=len({i for i,v,q in ev if v['kind']=='cumulative' and v['mode']=='manual' and v['special']}),automatic_confirmed=sure('automatic'),manual_confirmed=sure('manual'),evidence_events=len(ev))
     aa=[a for o in X for a,_ in o['_adds']];iv=[a for a in aa if a['status']=='invoiced']
     E['additions']=dict(count=len(aa),invoiced_count=len(iv),invoiced_value=sum(a['amount'] for a in iv),avg_minutes=rnd(avg([mins(a['created_at'],a['invoiced_at']) for a in iv]),1))
     if role in('manager','supervisor','customer_service'):
@@ -233,7 +250,7 @@ def actual(r,E):
     A['late_orders']=[(x['order_number'],x['status'],x['delivery_minutes'] if x['status']=='delivered' else None) for x in sorted(r['late_orders'],key=lambda x:x['order_number'])]
     A['cancellations']=lst('cancellations','order_number','branch_name','reason');A['low_ratings']=lst('low_ratings','order_number','rating');A['customers']=lst('customers','customer_name','phone_masked','orders');A['invoice_review']=len(r['invoice_review'])
     A['dispatch_by_driver']=g('dispatch_by_driver','driver_id','offered','accepted','rejected','expired','avg_response_seconds');A['settlements']=g('settlements','driver_id','statements','cash_due','cash_received','closed_statements','draft_statements')
-    for k in('phase_times','delay_bands','dispatch','additions','reservation_summary'):A[k]=r[k]
+    for k in('phase_times','delay_bands','dispatch','assignment_review','additions','reservation_summary'):A[k]=r.get(k)
     A['complaints']=sorted(x['subject'] for x in r['complaints']);A['service_staff']=g('service_staff','staff_id','orders','cancelled','late','average_process_minutes')
     c=r['comparison'];z=lambda d:(d.get('orders',0),d.get('delivered',0),d.get('net',0));A['comparison']=dict(today=z(c['today']),yesterday=z(c['yesterday']),last_week=z(c['last_week']),avg=(c['previous_week_average']['orders'],c['previous_week_average']['net']))
     return {k:A[k] for k in E}
