@@ -444,6 +444,10 @@ def setup(browser,origin,role,width=390):
  if role in ('driver','cashier','customer_service') and width<=850:
   key={'driver':'attendance','cashier':'cashier','customer_service':'new'}[role]
   p.locator('#ffx-mobile-nav button[data-key="'+key+'"]').click()
+ # These accounts now open on their own work (ux_daily). The general dashboard is one
+ # menu entry away; open it in both trees so every shared component is still compared.
+ if role in ('driver','cashier','customer_service','supervisor'):
+  p.locator('#ffx-nav [data-key="home"]').first.evaluate('e=>e.click()')
  return c,p
 rows=[]
 with sync_playwright() as pw:
