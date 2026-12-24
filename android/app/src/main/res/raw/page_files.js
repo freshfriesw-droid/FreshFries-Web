@@ -15,6 +15,14 @@
     return true;
   };
   HTMLAnchorElement.prototype.click = function () { if (!save(this)) HTMLElement.prototype.click.call(this); };
+  // The app has one page. A blank print window would replace the page the user is working on, and Android's
+  // WebView has no print(), so the user is told instead.
+  const open = window.open;
+  window.open = function (url, ...rest) {
+    if (url && url !== 'about:blank') return open.call(window, url, ...rest);
+    alert('الطباعة على ورق A4 غير متاحة داخل تطبيق الكاشير. افتح الموقع في متصفح الجهاز لطباعة هذا التقرير.');
+    return null;
+  };
   document.addEventListener('click', e => {
     const a = e.target instanceof Element && e.target.closest('a[download]');
     if (a && save(a)) e.preventDefault();

@@ -119,6 +119,15 @@ public class ShellOnDeviceTest {
         until("window.__qaCtx.state==='running'");
     }
 
+    @Test
+    public void aBlankPrintWindowLeavesThePageAsItIs() throws Exception {
+        js("(window.__qaPage='same',setTimeout(()=>{window.__qaWindow=window.open('','_blank')},0),true)");
+        UiObject2 ok = device.wait(Until.findObject(By.res("android", "button1")), WAIT_MS);
+        assertNotNull("no message about printing", ok);
+        ok.click();
+        until("window.__qaWindow===null&&window.__qaPage==='same'&&!!document.getElementById('loginBtn')");
+    }
+
     /** Answers one of Android's file screens in place of the user and keeps the request the app made. */
     private static Instrumentation.ActivityMonitor answer(String action, Uri uri, AtomicReference<Intent> asked) {
         Instrumentation.ActivityMonitor m = new Instrumentation.ActivityMonitor() {
@@ -219,8 +228,8 @@ public class ShellOnDeviceTest {
             try (OutputStream out = app.getContentResolver().openOutputStream(uri)) {
                 out.write("QA picture".getBytes(StandardCharsets.UTF_8));
             }
-            // A real touch on a sheet that covers the page opens the field, as a button in the page would.
-            js("(()=>{const i=document.createElement('input'),d=document.createElement('dialog');i.type='file';i.accept='.png,image/png,image/webp';i.onchange=async()=>{window.__qaFile=await i.files[0].text()};window.__qaTaps=0;d.style.cssText='position:fixed;inset:0;margin:0;border:0;width:100vw;height:100vh;max-width:none;max-height:none';d.onclick=()=>{window.__qaTaps++;i.click()};d.append(i);document.body.append(d);d.showModal();return true})()");
+            // A real touch anywhere on the page opens the field, as a button in the page would.
+            assertEquals("true", js("(()=>{const i=document.createElement('input');i.type='file';i.accept='.png,image/png,image/webp';i.onchange=async()=>{window.__qaFile=await i.files[0].text()};window.__qaTaps=0;window.addEventListener('click',e=>{if(e.target===i)return;window.__qaTaps++;e.preventDefault();e.stopImmediatePropagation();i.click()},true);return true})()"));
             Thread.sleep(1000);
             for (int i = 0; i < 5 && asked.get() == null; i++) {
                 device.click(device.getDisplayWidth() / 2, device.getDisplayHeight() / 2);
