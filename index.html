@@ -9913,7 +9913,7 @@ function drawNativeSale(){
  if(!out.childElementCount)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));paintNativeSale();
 }
 // F7/D3: the sale while the network is down. Off until the owner approves docs/f7/offline-conflict-rules.md: without FF_CONFIG.offline_sale===true nothing is loaded.
-if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261224a').then(m=>{
+if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261224b').then(m=>{
  let session=null;const host=$('ff360NativePos')?.parentElement;if(!host)return;
  const token=async()=>{const {data:s,error}=await client.auth.getSession(),t=s?.session?.access_token;if(error||!t)throw Object.assign(Error('session'),{status:401});
   const claims=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))));if(claims.sub!==currentActor()||!nativeUuid(claims.session_id))throw Object.assign(Error('session'),{status:401});
@@ -9926,7 +9926,8 @@ if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs
   if(!response.ok)throw Object.assign(Error('refused'),{status:response.status});const v=await response.json();if(v?.ok!==true||!valid(v.result,body))throw Object.assign(Error('unverified'),{code:'NETWORK'});return v.result;};
  const panel=m.mountOfflineSale(host,{context,post,read:async()=>{const [catalog,rows]=await Promise.all([readSource(),rpc('ff49_catalog')]);return {catalog,rows};},slipButtons:window.ff360SheetButtons,confirm:x=>window.confirm(x),online:()=>navigator.onLine!==false});
  const sync=()=>{if(session?.actor!==currentActor())session=null;if(!session&&currentActor()&&role()==='cashier'&&navigator.onLine!==false)void token().then(()=>panel.sync(),()=>{});panel.sync();};
- window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));window.addEventListener('ff-luxe-session-reset',()=>{session=null;panel.sync();});sync();
+ window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));// A real sign-out forgets the prepared device; a session that only could not be refreshed without a network does not.
+ window.addEventListener('ff-luxe-session-reset',()=>{session=null;panel.sync();void client?.auth?.getSession?.().then(({data:s,error})=>{if(!error&&!s?.session)m.forgetReady();},()=>{});});sync();
 }).catch(e=>console.warn('offline sale unavailable',e?.message));
 $('ff360NativeSaleRead')?.addEventListener('click',()=>void readNativeSale());
 $('ff360NativeSaleCheck')?.addEventListener('click',()=>void checkNativeSale());

@@ -107,6 +107,10 @@ try:
                     picker=page.locator('#ff360PickerDialog')
                     picker.wait_for(state='visible')
                     picker_frame=page.frame_locator('#ff360PickerDialog iframe')
+                    # Until the cross-origin frame has painted, the browser gives a click to the parent page and the
+                    # button inside never hears it (Web #376). Wait for two painted frames first.
+                    picker_frame.locator('#choose:enabled').wait_for()
+                    picker_frame.locator('#choose').evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,50))))")
                     picker_frame.locator('#choose').click()
                     try:
                         picker.wait_for(state='hidden')
