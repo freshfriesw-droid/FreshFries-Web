@@ -15,7 +15,7 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
     - then `ESC d n`, then optionally `GS V 66 0`.
 
     Text, code pages, settings commands and cash-drawer pulses are refused.
-- One print at a time. Jobs are sent in 512-byte chunks with an 8 ms pause, then the link is held open briefly so the printer can drain its buffer. These timings are tuned by field test only.
+- One print at a time. After the check the shell splits the picture into bands of 24 rows and sends it in 256-byte chunks at no more than 9000 bytes per second, then holds the link open for 2.5 seconds so the printer can drain its buffer. The first field test (24 Dec 2026, an old RPP300, about 60 KB/s) lost data and printed part of the picture as text. These timings are tuned by field test only.
 - **Permissions (checked on the built APK by `tools/apk-check.py`):** `INTERNET`, `BLUETOOTH_CONNECT` (Android 12+), and the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` on Android ≤ 11. No location, no scanning, no storage. `BLUETOOTH_SCAN` is never requested, so on Android 12+ the code never touches discovery (`cancelDiscovery` needs SCAN there); below Android 12 it cancels a running discovery before connecting, which `BLUETOOTH_ADMIN` covers. `BluetoothPrinterTest` checks the guard, the source and the manifest.
 - **Hardening:**
   - no cleartext traffic, no file or content access from the WebView, no mixed content, no pop-up windows;
@@ -75,4 +75,4 @@ CI also runs `gradle connectedDebugAndroidTest` on an Android 14 emulator: the i
    - the frame is complete on all four sides (the 576-dot width is not cut);
    - each thin line is visible once, and the gray blocks get darker step by step;
    - the Arabic is legible and the numbers are in order.
-5. Press **«طباعة نموذج طويل»** (about 40 cm). The rows count from 1 to 80 and the side lines have no gaps. If the printer drops data, reduce `CHUNK` or raise `CHUNK_PAUSE_MS`. Note the print speed.
+5. Press **«طباعة نموذج طويل»** (about 40 cm). The rows count from 1 to 80 and the side lines have no gaps. If the printer drops data (symbols such as `UUUU` or `êêêê` instead of the picture), reduce `BYTES_PER_SECOND`. Note the print speed.

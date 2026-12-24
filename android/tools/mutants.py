@@ -23,6 +23,12 @@ MUTANTS = {
     'discovery cancelled on Android 12+': ('BluetoothPrinter.java', 'if (cancelsDiscovery(Build.VERSION.SDK_INT)) adapter.cancelDiscovery();', 'adapter.cancelDiscovery();'),
     'guard includes Android 12': ('BluetoothPrinter.java', 'return sdk < Build.VERSION_CODES.S;', 'return sdk <= Build.VERSION_CODES.S;'),
     'discovery never cancelled on old Android': ('BluetoothPrinter.java', 'return sdk < Build.VERSION_CODES.S;', 'return false;'),
+    'bands not split': ('RasterJob.java', 'int n = Math.min(rows, left);', 'int n = left;'),
+    'same rows repeated': ('RasterJob.java', 'from += rb * n;', ''),
+    'feed and cut dropped': ('RasterJob.java', 'out.write(job, o, job.length - o);', ''),
+    'split without a check': ('RasterJob.java', '        check(job);\n', ''),
+    'full speed': ('BluetoothPrinter.java', 'BYTES_PER_SECOND = 9000', 'BYTES_PER_SECOND = 60000'),
+    'no pause between chunks': ('BluetoothPrinter.java', 'if (wait > 0) Thread.sleep(wait);', ''),
 }
 extra = shlex.split(os.environ.get('FF360_GRADLE_ARGS', ''))
 survived = 0

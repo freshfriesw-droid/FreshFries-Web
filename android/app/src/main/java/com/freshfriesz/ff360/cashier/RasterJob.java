@@ -53,6 +53,35 @@ public final class RasterJob {
         return height;
     }
 
+    /**
+     * The same picture, feed and cut with at most `rows` rows per raster band, so a printer with a small
+     * buffer takes it in small steps. The job is checked first; the result passes the same check.
+     */
+    public static byte[] withBands(byte[] job, int rows) {
+        if (rows < 1 || rows > MAX_BAND) throw new IllegalArgumentException("band_rows");
+        check(job);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(job.length + job.length / 64);
+        out.write(job, 0, 2);
+        int o = 2;
+        while (u(job, o) == GS && u(job, o + 1) == 0x76) {
+            int rb = u(job, o + 4) | (u(job, o + 5) << 8);
+            int left = u(job, o + 6) | (u(job, o + 7) << 8);
+            int from = o + 8;
+            while (left > 0) {
+                int n = Math.min(rows, left);
+                out.write(job, o, 6);
+                out.write(n);
+                out.write(0);
+                out.write(job, from, rb * n);
+                from += rb * n;
+                left -= n;
+            }
+            o = from;
+        }
+        out.write(job, o, job.length - o);
+        return out.toByteArray();
+    }
+
     private static int u(byte[] b, int i) {
         return b[i] & 0xff;
     }
