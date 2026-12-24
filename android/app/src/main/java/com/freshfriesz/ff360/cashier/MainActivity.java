@@ -171,6 +171,9 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        // Only Android's shared files: a plain path from another app could name this app's own private files.
+        if (uri != null && !"content".equals(uri.getScheme())) uri = null;
+        Uri chosen = uri;
         if (request == REQUEST_PICK && picking != null) {
             picking.onReceiveValue(uri == null ? null : new Uri[] {uri});
             picking = null;
@@ -185,7 +188,7 @@ public class MainActivity extends Activity {
         }
         fileThread.execute(() -> {
             boolean saved;
-            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            try (OutputStream out = getContentResolver().openOutputStream(chosen, "wt")) {
                 saved = out != null;
                 if (saved) out.write(file.data);
             } catch (IOException | RuntimeException e) {

@@ -23,9 +23,9 @@ import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import java.io.File;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -122,6 +122,41 @@ public class ShellOnDeviceTest {
         return m;
     }
 
+    private static Uri shared(Context app, String ending, String type) {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, "ff360-qa-" + System.nanoTime() + ending);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, type);
+        Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        assertNotNull(uri);
+        return uri;
+    }
+
+    private static byte[] read(Context app, Uri uri) throws Exception {
+        try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+            return in.readAllBytes();
+        } catch (java.io.FileNotFoundException e) {
+            return new byte[0]; // nothing written yet
+        }
+    }
+
+    @Test
+    public void aPlainPathFromTheSaveScreenIsRefused() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File mine = File.createTempFile("ff360-qa", ".csv", app.getCacheDir());
+        AtomicReference<Intent> asked = new AtomicReference<>();
+        Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(mine), asked);
+        try {
+            js(String.format(DOWNLOAD, "a.click()"));
+            for (long end = System.currentTimeMillis() + 20_000; asked.get() == null && System.currentTimeMillis() < end; ) Thread.sleep(200);
+            assertNotNull("no save screen", asked.get());
+            Thread.sleep(2000);
+            assertEquals(0, mine.length());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(m);
+            mine.delete();
+        }
+    }
+
     private static final String DOWNLOAD = "(()=>{const u=URL.createObjectURL(new Blob(['\\ufeffصنف,1\\r\\n'],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download='FF360 QA.csv';%s;URL.revokeObjectURL(u);return true})()";
 
     @Test
@@ -129,20 +164,20 @@ public class ShellOnDeviceTest {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         // A detached link, as the reports page uses, then a link inside the page.
         for (String press : new String[] {"a.click()", "document.body.append(a);a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));a.remove()"}) {
-            File chosen = File.createTempFile("ff360-qa", ".csv", app.getCacheDir());
+            Uri chosen = shared(app, ".csv", "text/csv");
             AtomicReference<Intent> asked = new AtomicReference<>();
-            Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(chosen), asked);
+            Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, chosen, asked);
             try {
                 assertEquals("true", js(String.format(DOWNLOAD, press)));
                 byte[] want = "\uFEFFصنف,1\r\n".getBytes(StandardCharsets.UTF_8);
-                for (long end = System.currentTimeMillis() + WAIT_MS; chosen.length() < want.length && System.currentTimeMillis() < end; ) Thread.sleep(200);
+                for (long end = System.currentTimeMillis() + WAIT_MS; read(app, chosen).length < want.length && System.currentTimeMillis() < end; ) Thread.sleep(200);
                 assertNotNull("no save screen: " + press, asked.get());
                 assertEquals("text/csv", asked.get().getType());
                 assertEquals("FF360 QA.csv", asked.get().getStringExtra(Intent.EXTRA_TITLE));
-                assertArrayEquals(want, Files.readAllBytes(chosen.toPath()));
+                assertArrayEquals(want, read(app, chosen));
             } finally {
                 InstrumentationRegistry.getInstrumentation().removeMonitor(m);
-                chosen.delete();
+                app.getContentResolver().delete(chosen, null, null);
             }
         }
     }
@@ -166,11 +201,7 @@ public class ShellOnDeviceTest {
     @Test
     public void aPickedFileReachesThePage() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        ContentValues v = new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME, "ff360-qa-" + System.currentTimeMillis() + ".png");
-        v.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-        Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-        assertNotNull(uri);
+        Uri uri = shared(app, ".png", "image/png");
         AtomicReference<Intent> asked = new AtomicReference<>();
         Instrumentation.ActivityMonitor m = answer(Intent.ACTION_GET_CONTENT, uri, asked);
         try {
