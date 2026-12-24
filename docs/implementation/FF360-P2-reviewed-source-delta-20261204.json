@@ -195,6 +195,11 @@
       "after": " <div class=\"ff5-head\"><div><h2 id=\"ff5-title\">غرفة العمليات الموحدة</h2><small id=\"ff5-updated\">متابعة الحالات حسب صلاحيات الحساب</small></div><div class=\"ff5-tools\"><button id=\"ff5-refresh\">تحديث مباشر</button><button id=\"ff5-export\">تصدير المتابعة CSV</button><button id=\"ff5-close\" class=\"outline\">إغلاق</button></div></div>\n"
     },
     {
+      "id": "ux_daily_39",
+      "before": "  if(!area.getClientRects().length)fail('افتح شاشة الأصناف أولًا');\n",
+      "after": "  // The new-order form shows one step at a time; its item text may be on another step of the same open form.\n  if(!(area.closest('#serviceOnly')||area).getClientRects().length)fail('افتح شاشة الأصناف أولًا');\n"
+    },
+    {
       "id": "f12_role_name",
       "before": "['الفرع/الدور',data.role==='driver'?'موصل':data.role]];",
       "after": "['الدور',{manager:'المدير العام',supervisor:'مشرف',customer_service:'خدمة العملاء',cashier:'كاشير',driver:'موصل',employee:'موظف'}[data.role]||data.role]];"

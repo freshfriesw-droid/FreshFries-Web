@@ -9807,7 +9807,8 @@ function context(area,burger=false){
    orderId=area.id==='ff50RequestItems'?ff50RequestOrderId:area.id==='ff52LateItems'?ff52LateOrderId:activeAdditionForm;
    branch=(data?.orders||[]).find(x=>x.id===orderId)?.branch_id||'';
   }
-  if(!area.getClientRects().length)fail('افتح شاشة الأصناف أولًا');
+  // The new-order form shows one step at a time; its item text may be on another step of the same open form.
+  if(!(area.closest('#serviceOnly')||area).getClientRects().length)fail('افتح شاشة الأصناف أولًا');
  }
  const name=branchNameFor(branch,select);if(!branch||!name)fail('حدد فرعًا تشغيليًا مصرحًا به قبل اختيار الأصناف');
  return {actor,role:r,orderId,branchId:String(branch),branch:name,scope:burger?'burger':'order',target:burger?'burger':area.id};
