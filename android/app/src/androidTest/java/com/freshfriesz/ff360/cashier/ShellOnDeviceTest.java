@@ -219,14 +219,14 @@ public class ShellOnDeviceTest {
             try (OutputStream out = app.getContentResolver().openOutputStream(uri)) {
                 out.write("QA picture".getBytes(StandardCharsets.UTF_8));
             }
-            js("(()=>{const i=document.createElement('input');i.type='file';i.accept='.png,image/png,image/webp';i.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483647;opacity:1';i.onchange=async()=>{window.__qaFile=await i.files[0].text()};document.body.append(i);return true})()");
+            // A real touch on a sheet that covers the page opens the field, as a button in the page would.
+            js("(()=>{const i=document.createElement('input'),d=document.createElement('dialog');i.type='file';i.accept='.png,image/png,image/webp';i.onchange=async()=>{window.__qaFile=await i.files[0].text()};window.__qaTaps=0;d.style.cssText='position:fixed;inset:0;margin:0;border:0;width:100vw;height:100vh;max-width:none;max-height:none';d.onclick=()=>{window.__qaTaps++;i.click()};d.append(i);document.body.append(d);d.showModal();return true})()");
             Thread.sleep(1000);
-            for (int i = 0; i < 10 && asked.get() == null; i++) {
-                // The button of a file input is at the start of the line: the right edge of this Arabic page, the left edge otherwise.
-                device.click(i % 2 == 0 ? device.getDisplayWidth() - 60 : 60, device.getDisplayHeight() / 2);
-                Thread.sleep(1500);
+            for (int i = 0; i < 5 && asked.get() == null; i++) {
+                device.click(device.getDisplayWidth() / 2, device.getDisplayHeight() / 2);
+                Thread.sleep(2000);
             }
-            assertNotNull("no file screen", asked.get());
+            assertNotNull("no file screen after touches: " + js("window.__qaTaps"), asked.get());
             assertArrayEquals(new String[] {"image/png", "image/webp"}, asked.get().getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
             until("window.__qaFile==='QA picture'");
         } finally {
