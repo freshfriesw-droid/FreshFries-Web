@@ -268,7 +268,7 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  rewards_asset='scripts/luxe-one-time-rewards-20261123.js'
  rewards_before=(base/rewards_asset).read_bytes()
  assert preview_blob(rewards_before)=='d7861d34f90370b674890a171231ea2c5702c898'
- assert preview_blob((root/rewards_asset).read_bytes())=='75e338b047740f4f005bc91b800ebe507e832d65'
+ assert preview_blob((root/rewards_asset).read_bytes())=='4c5b2512a0bca0e595952a186eabd4d4c2f0959a'
  current_assets[rewards_asset]=hashlib.sha256(rewards_before).hexdigest()
  # F10: staff messages use the reviewed save-once helper; pin both full blobs.
  messages_asset='scripts/luxe-a11-communications.js'

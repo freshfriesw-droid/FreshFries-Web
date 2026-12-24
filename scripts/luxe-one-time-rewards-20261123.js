@@ -31,7 +31,7 @@ manager.innerHTML='<h2>🎟️ أكواد التعويض والجوائز وال
 '<div id="ffRewardCodesList"></div>'+
 '<h3>📊 تقرير التعويضات والجوائز والضيافة</h3><p class="muted">حسب اليوم التشغيلي لإصدار الكود. الأصناف بالعدد فقط؛ لا يحسب التقرير تكلفتها.</p>'+
 '<form id="ffRewardReportForm"><div class="ff-reward-form"><label>من يوم<input name="from" type="date" required></label><label>إلى يوم<input name="to" type="date" required></label>'+
-'<label>النوع<select name="kind"><option value="">الكل</option><option value="compensation">تعويض</option><option value="prize">جائزة</option><option value="hospitality">ضيافة</option></select></label>'+
+'<label>النوع<select name="reportKind"><option value="">الكل</option><option value="compensation">تعويض</option><option value="prize">جائزة</option><option value="hospitality">ضيافة</option></select></label>'+
 '<button class="primary" type="submit" id="ffRewardReportRun">عرض التقرير</button><button class="outline" type="button" id="ffRewardReportCsv" disabled>تنزيل CSV</button></div></form>'+
 '<p id="ffRewardReportStatus" role="status"></p><div id="ffRewardReportResult"></div>';
 $('staffView')?.prepend(manager);
@@ -150,7 +150,7 @@ function drawRewardReport(r){
 $('ffRewardReportForm').addEventListener('input',()=>clearRewardReport());
 $('ffRewardReportForm').addEventListener('submit',async ev=>{
  ev.preventDefault();if(!authManager())return;
- const f=ev.target.elements,q={from:f.namedItem('from').value,to:f.namedItem('to').value,kind:f.namedItem('kind').value},actor=user.id;
+ const f=ev.target.elements,q={from:f.namedItem('from').value,to:f.namedItem('to').value,kind:f.namedItem('reportKind').value},actor=user.id;
  if(!q.from||!q.to||q.from>q.to){clearRewardReport('تحقق من الفترة: يوم البداية قبل يوم النهاية أو يساويه.');return;}
  clearRewardReport('جارٍ قراءة الأكواد…');const ticket=rewardReportTicket,current=()=>ticket===rewardReportTicket&&authManager()&&user.id===actor;$('ffRewardReportRun').disabled=true;
  try{
