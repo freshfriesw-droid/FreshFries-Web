@@ -9,6 +9,8 @@ from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 out=root/"step13-evidence";out.mkdir(exist_ok=True)
 fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/"scripts/a02-order-draft-qa.py").read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="fixture" for t in n.targets))
+# The shared fixture takes its catalog rows as an argument.
+rows=next([{k.arg:ast.literal_eval(k.value) for k in row.keywords} for row in n.value.elts] for n in ast.parse((root/"scripts/a02-order-draft-qa.py").read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="rows" for t in n.targets))
 server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=root))
 Thread(target=server.serve_forever,daemon=True).start()
 origin=f"http://127.0.0.1:{server.server_port}/"
@@ -19,7 +21,7 @@ raw="1 تشكن بدون شطة\n2 برجر اسمر دبل\nملاحظة: ات�
 def setup(page):
  page.goto(origin,wait_until="load")
  page.wait_for_function("typeof window.ffA07Design?.apply==='function' && typeof window.ffLuxeOrderText?.appendText==='function'")
- page.evaluate(fixture)
+ page.evaluate(fixture,rows)
  page.locator("#ffbTabMenu").evaluate("""b=>{
    const parents=[];for(let n=b;n;n=n.parentElement)parents.push(n);
    for(const n of parents.reverse()){
@@ -27,11 +29,13 @@ def setup(page):
     if(n.matches(".ff-menu-closed,.ffl-collapsed"))n.querySelector(":scope > .ff-menu-toggle[aria-expanded=false],:scope > .ffl-fold-toggle[aria-expanded=false]")?.click();
    }b.click();
  }""")
- page.wait_for_function("document.querySelectorAll('#ffbMenuGrid .ffb-v2-item').length===2")
+ page.wait_for_function("document.querySelectorAll('#ffbMenuGrid .ffb-v2-item').length===5")
  page.evaluate("""raw=>{
   for(const [id,value] of Object.entries({newItems:raw,ffbQuickInput:raw,newPhone:'700000001',newArea:'QA area',newFee:'500'})){
    const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}));
   }
+  // Approval is on the third step of the order form.
+  document.querySelector('#ffx-nav [data-key="new"]')?.click();document.querySelector('[data-ff-order-step="3"]').click();
  }""",raw)
 def draft_state(page):
  return page.evaluate("""()=>({raw:document.querySelector('#ffbQuickInput').value,items:document.querySelector('#newItems').value,fee:document.querySelector('#newFee').value,branch:document.querySelector('#newBranch').value,cart:document.querySelector('#ffbCart').textContent,selection:[document.querySelector('#newItems').selectionStart,document.querySelector('#newItems').selectionEnd],focus:document.activeElement.id,identical:document.querySelector('#newItems')===window.qaDraft})""")
