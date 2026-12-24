@@ -98,6 +98,9 @@ assert.equal((await submit({privacy_agreement:false})).status,400);
 assert.equal((await submit({},'')).status,400);
 assert.equal((await submit({},'bad-token')).status,400);
 assert.equal((await submit({},'fixture-token','https://other.invalid')).status,403);
+// Both official addresses pass the address check whatever the setting holds: the request reaches the consent check.
+for(const site of ['https://freshfriesz.com','https://delivery.freshfriesz.com'])assert.equal((await submit({privacy_agreement:false},'fixture-token',site)).status,400);
+for(const site of ['http://freshfriesz.com','https://freshfriesz.com.other.invalid','https://menu.freshfriesz.com','null'])assert.equal((await submit({privacy_agreement:false},'fixture-token',site)).status,403);
 assert.equal(inserts.length,0);assert.equal(created,0);
 for(const [i,contract] of submitRates.entries()){
  const before=calls.length;deniedRateKey=contract.p_key;

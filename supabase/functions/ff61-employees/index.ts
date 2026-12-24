@@ -3,7 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.48.1";
 const url = Deno.env.get("SUPABASE_URL") || "";
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const admin = createClient(url, key, {auth:{autoRefreshToken:false,persistSession:false}});
-const origins = new Set((Deno.env.get("FF61_ALLOWED_ORIGINS") || "https://delivery.freshfriesz.com").split(",").map(x=>x.trim()).filter(Boolean));
+// Both addresses serve the same page; the setting can only add to them.
+const origins = new Set(["https://freshfriesz.com","https://delivery.freshfriesz.com",...(Deno.env.get("FF61_ALLOWED_ORIGINS") || "").split(",").map(x=>x.trim()).filter(Boolean)]);
 const secret = Deno.env.get("FF62_TURNSTILE_SECRET") || "";
 const encoder = new TextEncoder();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
