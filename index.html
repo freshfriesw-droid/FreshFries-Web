@@ -9838,15 +9838,19 @@ window.ff360SheetButtons=(label,make,say)=>[80,58].map(width=>{
 // Invoice head and foot of decision 46. Addresses and numbers follow the approved branch and contact references (source CONTACT-CENTRAL-20261130);
 // the hours are read from the branch policy at print time and are left out unless all seven days are recorded.
 const FF360_BRANCH_ADDRESS=Object.freeze({cairo:'شارع القاهرة، أمام محطة الجامعة وجامعة العلوم والتكنولوجيا للطالبات، جوار هيئة الزكاة',sam_mall:'جولة الرويشان، سام مول، الدور الثاني',khamseen:'شارع الخمسين، جوار الجامعة اللبنانية، البوابة الخلفية، شارع الكور'});
-window.ff360HoursLines=function(rows){
+// Each weekday shows the hours of its next date, so the first week of a season does not print the old hours for days that already have new ones.
+window.ff360HoursLines=function(rows,history,now=Date.now()){
  const names=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'],time=v=>/^([01]\d|2[0-3]):[0-5]\d/.test(v||'')?v.slice(0,5):null,by=new Map((Array.isArray(rows)?rows:[]).map(x=>[x?.day_of_week,x]));
- const said=[6,0,1,2,3,4,5].map(d=>{const x=by.get(d),a=time(x?.opens_at),b=time(x?.closes_at);return {d,t:x?.closed===true?'مغلق':x?.closed===false&&a&&b?a+' - '+b:null}});if(by.size!==7||said.some(x=>!x.t))return [];
+ const dayMs=864e5,today=Math.floor((now-2*36e5)/dayMs),weekday=(today+4)%7;// The working day starts at 05:00 in Aden (UTC+3).
+ const picked=d=>{const ahead=(d-weekday+7)%7,until=ahead?(today+ahead+1)*dayMs+2*36e5-1:now,at=x=>Date.parse(x.effective_at);
+  return (Array.isArray(history)?history:[]).filter(x=>x?.day_of_week===d&&at(x)<=until).sort((a,b)=>at(b)-at(a)||Date.parse(b.recorded_at)-Date.parse(a.recorded_at))[0]||by.get(d)};
+ const said=[6,0,1,2,3,4,5].map(d=>{const x=picked(d),a=time(x?.opens_at),b=time(x?.closes_at),rest=x?.reason==='دوام رمضان، استراحة من المغرب إلى العشاء';return {d,t:x?.closed===true?'مغلق':x?.closed===false&&a&&b?a+' - '+b+(rest?' (استراحة من المغرب إلى العشاء)':''):null}});if(by.size!==7||said.some(x=>!x.t))return [];
  const runs=[];for(const x of said){const last=runs.at(-1);if(last&&last.t===x.t)last.to=x.d;else runs.push({from:x.d,to:x.d,t:x.t})}
  return runs.map(x=>'الدوام '+names[x.from]+(x.to===x.from?'':' إلى '+names[x.to])+': '+x.t);
 };
 window.ff360ReceiptFoot=async function(branchId){
  const b=(typeof data!=='undefined'?data?.branches:[])?.find(x=>String(x.id)===String(branchId)),address=b&&Object.hasOwn(FF360_BRANCH_ADDRESS,b.code)?FF360_BRANCH_ADDRESS[b.code]:null;let hours=[];
- try{hours=window.ff360HoursLines((await Promise.race([rpc('ff_a05_branch_policy',{p_branch:String(branchId)}),new Promise((_,no)=>setTimeout(()=>no(Error('timeout')),5000))]))?.hours)}catch{}
+ try{const x=await Promise.race([rpc('ff_a05_branch_policy',{p_branch:String(branchId)}),new Promise((_,no)=>setTimeout(()=>no(Error('timeout')),5000))]);hours=window.ff360HoursLines(x?.hours,x?.hour_history)}catch{}
  return [...(address?['العنوان: '+address]:[]),...hours,'للطلب والشكاوى والاقتراحات: 773677985 (اتصال وواتساب)','اتصال: 735144415 · 01239886'];
 };
 // The documented copy (decision 46): the server numbers every print request and wants a reason from the second one.
