@@ -17,6 +17,7 @@
 !/scripts/ff360-google-oauth.mjs
 !/scripts/ff360-offline-queue.mjs
 !/scripts/ff360-offline-sale.mjs
+!/scripts/ff360-offline-start.mjs
 !/scripts/ff360-thermal-print.mjs
 !/scripts/luxe-a05-branch-policy.js
 !/scripts/luxe-a06-navigation.js

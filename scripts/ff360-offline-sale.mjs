@@ -141,12 +141,27 @@ const deviceId = storage => {
   return id;
 };
 
+// What a prepared device keeps so that the sale screen can open again without a network: ids, the branch and the
+// price list. No customer, order, token or amount is in it. offline.html reads it; only a cashier's preparation writes it.
+const READY_KEY = 'ff360-offline-ready', SHELL = 'ff360-offline-sale-v1';
+const SHELL_FILES = ['./ff360-offline-start.mjs', './ff360-offline-sale.mjs', './ff360-offline-queue.mjs', './ff360-thermal-print.mjs'];
+const listed = i => typeof i?.option_id === 'string' && typeof i.sku === 'string' && typeof i.name === 'string' && !!i.name && Number.isSafeInteger(i.price) && i.price > 0 && Array.isArray(i.notes) && i.notes.length > 0 && i.notes.every(n => typeof n === 'string');
+export function readReady(storage) {
+  let r;
+  try { r = JSON.parse(storage.getItem(READY_KEY)); } catch { return null; }
+  const p = r?.prepared;
+  if (r?.v !== 1 || ![r.employee, r.session, r.branch_id, r.shift_id].every(x => UUID.test(x)) || !/^[a-z][a-z0-9_]{0,63}$/.test(r.desk || '') || typeof r.branch !== 'string' || !r.branch) return null;
+  if (!Number.isSafeInteger(p?.at) || !/^\d{4}-\d{2}-\d{2}$/.test(p.business_day || '') || !/^[0-9a-f]{64}$/.test(p.catalog_hash || '') || !Array.isArray(p.items) || !p.items.length || !p.items.every(listed)) return null;
+  return r;
+}
+export function forgetReady(storage = globalThis.localStorage) { try { storage.removeItem(READY_KEY); } catch { /* nothing kept */ } }
+
 /**
  * The panel under the cashier's sale screen.
  * deps: context() -> { employee, session, branch_id, branch, desk } | null, post(body), read() -> { catalog, rows },
  *       slipButtons(label, make, say), confirm(text), online().
  */
-export function mountOfflineSale(host, deps, { store, storage = globalThis.localStorage, now = () => Date.now(), uuid = uuid4 } = {}) {
+export function mountOfflineSale(host, deps, { store, storage = globalThis.localStorage, now = () => Date.now(), uuid = uuid4, restored = null, files = globalThis.caches } = {}) {
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn, cls = 'outline') => { const b = el('button', text, cls); b.type = 'button'; b.onclick = fn; return b; };
   const panel = el('section', undefined, 'card'); panel.id = 'ff360OfflineSale'; panel.dir = 'rtl'; panel.hidden = true; panel.dataset.ffMenuFold = '1'; // never folded: the unsent count must stay in sight
@@ -161,14 +176,22 @@ export function mountOfflineSale(host, deps, { store, storage = globalThis.local
   save.id = 'ff360OfflineSave'; sync.id = 'ff360OfflineSync'; prepare.id = 'ff360OfflinePrepare';
   pay.append(method, refLabel, save);
   const top = el('div', undefined, 'actions'); top.append(prepare, sync);
-  panel.append(el('h3', 'البيع عند انقطاع الإنترنت'), el('p', 'جهّزه والاتصال متاح وورديتك مفتوحة. البيع المحفوظ يُرسل مرة واحدة عند عودة الاتصال. لا تغلق التطبيق أثناء الانقطاع.', 'muted'), top, status, counts, items, cartBox, pay, list);
+  panel.append(el('h3', 'البيع عند انقطاع الإنترنت'), el('p', 'جهّزه والاتصال متاح وورديتك مفتوحة. البيع المحفوظ يُرسل مرة واحدة عند عودة الاتصال. إن أُغلق التطبيق أثناء الانقطاع فافتحه من جديد على الجهاز نفسه، ولا تسجّل الخروج ولا تمسح بياناته.', 'muted'), top, status, counts, items, cartBox, pay, list);
   host.append(panel);
 
   let prepared = null, cart = [], busy = false, actor = '', shift = null;
+  // Kept only after a complete preparation. A failure here leaves the open screen working and only loses the restart.
+  async function remember(c) {
+    try {
+      if (files) await (await files.open(SHELL)).addAll(SHELL_FILES.map(f => new Request(new URL(f, import.meta.url), { cache: 'reload' })));
+      if (keyOf(context()) !== prepared?.key || !shift) return;
+      storage.setItem(READY_KEY, JSON.stringify({ v: 1, employee: c.employee, session: c.session, branch_id: c.branch_id, branch: c.branch, desk: c.desk, shift_id: shift.id, prepared: { at: prepared.at, items: prepared.items, business_day: prepared.business_day, catalog_hash: prepared.catalog_hash } }));
+    } catch { /* the page must simply stay open, as before */ }
+  }
   const say = t => { status.textContent = t; };
   const context = () => { const c = deps.context(); return c && c.employee && c.session ? c : null; };
   const keyOf = c => (c ? JSON.stringify([c.employee, c.branch_id, c.desk]) : '');
-  const usable = () => { const c = context(); return !!c && !!prepared && prepared.key === keyOf(c) && now() - prepared.at < PREPARED_MS; };
+  const usable = () => { const c = context(); return !!c && !!prepared && prepared.key === keyOf(c) && now() - prepared.at < PREPARED_MS && prepared.at - now() < 300000; };
   const scope = () => { const c = context(); return c && shift && shift.key === keyOf(c) ? { employee_id: c.employee, branch_id: c.branch_id, shift_id: shift.id, desk_id: c.desk, session_id: c.session } : null; };
   const queue = createOfflineQueue({
     store: store || indexedDbStore(), deviceId: deviceId(storage), kinds: ['sale'], now, uuid,
@@ -179,7 +202,8 @@ export function mountOfflineSale(host, deps, { store, storage = globalThis.local
 
   function paint() {
     const c = context(), key = keyOf(c);
-    if (key !== actor) { actor = key; cart = []; prepared = null; shift = null; say(''); list.replaceChildren(); counts.textContent = ''; }
+    if (key !== actor) { actor = key; cart = []; prepared = null; shift = null; say(''); list.replaceChildren(); counts.textContent = '';
+      if (restored && c && c.employee === restored.employee) { prepared = Object.freeze({ key, ...restored.prepared }); shift = { key, id: restored.shift_id }; } }
     panel.hidden = !c;
     const can = usable();
     prepare.disabled = busy || !c; sync.disabled = busy || !scope();
@@ -231,7 +255,7 @@ export function mountOfflineSale(host, deps, { store, storage = globalThis.local
     try {
       const w = await deps.post({ action: 'cashier_sale', branch_id: c.branch_id, desk_code: c.desk, command: 'workspace', payload: {} });
       if (key !== keyOf(context())) return;
-      if (!w.gate_enabled || !w.workspace.shift) { prepared = null; say(!w.gate_enabled ? 'البيع التطويري مغلق حاليًا؛ لا يمكن التجهيز.' : 'لا توجد وردية مفتوحة لك على هذه الخزينة. يفتحها المدير.'); return; }
+      if (!w.gate_enabled || !w.workspace.shift) { prepared = null; forgetReady(storage); say(!w.gate_enabled ? 'البيع التطويري مغلق حاليًا؛ لا يمكن التجهيز.' : 'لا توجد وردية مفتوحة لك على هذه الخزينة. يفتحها المدير.'); return; }
       const { catalog, rows } = await deps.read(), list = offlineItems(catalog, rows), first = list[0];
       // A preview of one unit returns the server's catalog fingerprint; it saves nothing.
       const p = await deps.post({ action: 'cashier_pos_preview', branch_id: c.branch_id, desk_code: c.desk, business_day: w.business_date, rows: [{ name: first.name, qty: 1, price: first.price, item_notes: first.notes[0], ff360_option_id: first.option_id, ff360_sku: first.sku }], proposed: { cash: '0', wallet: '0', bank: '0' } });
@@ -240,6 +264,7 @@ export function mountOfflineSale(host, deps, { store, storage = globalThis.local
       if (prepared && prepared.catalog_hash !== p.catalog_hash) cart = [];
       prepared = Object.freeze({ key, at: now(), items: list, business_day: w.business_date, catalog_hash: p.catalog_hash }); shift = { key, id: w.workspace.shift.id };
       void globalThis.navigator?.storage?.persist?.();
+      void remember(c);
       say('جاهز للعمل دون إنترنت: ' + list.length + ' صنفًا، اليوم التشغيلي ' + w.business_date + '. الوجبات بإضافات تُباع عند توفر الاتصال.');
     } catch { if (key === keyOf(context())) say(usable() ? 'لا اتصال الآن؛ التجهيز السابق ما زال صالحًا.' : 'تعذر التجهيز. يلزم اتصال بالإنترنت مرة واحدة في بداية الوردية.'); }
   });
@@ -274,5 +299,10 @@ export function mountOfflineSale(host, deps, { store, storage = globalThis.local
   const timer = setInterval(tick, 60000);
   const refresh = () => { const was = actor; paint(); if (actor && actor !== was) tick(); };
   refresh();
+  if (restored) {
+    top.style.display = 'none';
+    say(usable() ? 'يعمل دون إنترنت. البيع يُحفظ على الجهاز باسم الكاشير الذي جهّزه، ويُرسل بعد فتح النظام والاتصال متاح.' : 'انتهت صلاحية التجهيز (12 ساعة) أو ساعة الجهاز غير صحيحة. لا بيع جديد قبل عودة الاتصال؛ المبيعات المحفوظة باقية.');
+    void draw().catch(() => say('تعذرت قراءة المبيعات المحفوظة على الجهاز؛ لا تمسح بيانات التطبيق وراجع المدير.'));
+  }
   return { sync: refresh, prepare: ready, send, queue, destroy() { clearInterval(timer); globalThis.removeEventListener?.('online', tick); panel.remove(); } };
 }
