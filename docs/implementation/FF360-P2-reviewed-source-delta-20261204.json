@@ -5,6 +5,41 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "f7_cashier_print_buttons",
+      "before": "a.dataset.ff360SaleInvoice=x.id;if(paid)continue;",
+      "after": "a.dataset.ff360SaleInvoice=x.id;a.append(actions(...[58,80].map(n=>{const b=button('طباعة نسخة '+n+' ملم','outline',()=>void printNativeSale(x.id,n));b.dataset.ff360SalePrint=String(n);return b;})));if(paid)continue;"
+    },
+    {
+      "id": "f7_cashier_print_run",
+      "before": "function askNativeSale(command,payload,text){",
+      "after": "const nativeSaleMinor=v=>{const [n,f='']=String(v).split('.');return BigInt(n)*100n+BigInt(f.padEnd(2,'0'));};\n// A copy of an issued invoice: the amounts are read again, and the lines come from the cashier's own saved draft. Nothing is issued or recorded.\nconst printNativeSale=(invoiceId,width)=>nativeSaleRun(async(send,current)=>{\n nativeSaleSay('جاري تجهيز نسخة الفاتورة…');\n const w=await send('workspace',{}),x=w.workspace.invoices.find(i=>i.id===invoiceId),ctx=nativeDraftScope()?.ctx;if(!current()||!x||!ctx)throw Error('unverified');\n const review=async id=>{const b={action:'cashier_pos_draft_review',branch_id:ctx.branchId,desk_code:ctx.desk,business_day:w.business_date,request_id:id},r=await nativeDraftTransport(client,b,current);if(!current()||!validNativeReview(r,b))throw Error('unverified');return r.records;};\n const draft=(await review(null)).find(d=>d.id===x.draft_id);if(!draft){nativeSaleSay('أصناف هذه الفاتورة ليست ضمن آخر 50 مسودة لليوم؛ اطلب نسختها من المدير.','unavailable');return;}\n const saved=(await review(draft.request_id))[0];if(saved?.id!==x.draft_id||nativeSaleMinor(saved.items_subtotal)!==nativeSaleMinor(x.total))throw Error('unverified');\n const paid=nativeSaleMinor(x.total)-nativeSaleMinor(x.remaining),amount=n=>String(n/100n)+(n%100n?'.'+String(n%100n).padStart(2,'0'):'');\n const sent=printSaleSheet(saved.lines,width,x.technical_number,(el,table)=>[el('h3','فاتورة تطويرية — ليست فاتورة رسمية'),el('p',x.technical_number),el('p','الفرع: '+ctx.branch),el('p','اليوم التشغيلي: '+w.business_date),el('p','وقت الإصدار: '+new Date(x.issued_at).toLocaleString('en-GB',{timeZone:'Asia/Aden',hour12:false})),table,el('p','الإجمالي: '+x.total+' ر.ي'),el('p','المحصل: '+amount(paid)+' ر.ي'),el('p','المتبقي: '+x.remaining+' ر.ي')]);\n nativeSaleSay(sent?'طُلبت الطباعة من المتصفح. تحقق من خروج الورقة؛ إعادة الطباعة لا تصدر فاتورة جديدة.':'تعذر فتح الطباعة؛ الفاتورة محفوظة كما هي.',sent?'printed':'unavailable');\n},()=>nativeSaleSay('تعذر تجهيز نسخة الفاتورة؛ الفاتورة محفوظة كما هي.','unavailable'));\nfunction askNativeSale(command,payload,text){"
+    },
+    {
+      "id": "f7_cashier_print_end",
+      "before": " }catch{clearSalePreviewPrint();return false;}\n};\nlet nativePosVerifyGeneration=0",
+      "after": " }catch{clearSalePreviewPrint();return false;}\n}\nlet nativePosVerifyGeneration=0"
+    },
+    {
+      "id": "f7_cashier_print_body",
+      "before": "  d.body.replaceChildren(el('h3','فريش فرايز | Fresh Fries'),el('h3','معاينة بيع تطويرية — ليست فاتورة'),el('p','الفرع: '+branch),el('p','اليوم التشغيلي: '+r.business_day),table,el('p','الإجمالي المتحقق: '+r.total+' ر.ي'),el('p','نقدي مقترح: '+r.proposed.cash+' ر.ي'),el('p','محفظة مقترحة: '+r.proposed.wallet+' ر.ي'),el('p','بنكي مقترح: '+r.proposed.bank+' ر.ي'),el('p','إجمالي التوزيع المقترح: '+r.allocated+' ر.ي'),el('p','المتبقي للتوزيع: '+r.remaining+' ر.ي'),el('h3','لم تحفظ مسودة، لم تصدر فاتورة، لم يسجل تحصيل'));\n",
+      "after": "  d.body.replaceChildren(el('h3','فريش فرايز | Fresh Fries'),...content(el,table));\n"
+    },
+    {
+      "id": "f7_cashier_print_lines",
+      "before": "const body=el('tbody');for(const x of r.lines){const row=el('tr'),name=el('td',x.name);if(x.notes)name.append(el('small',x.notes));",
+      "after": "const body=el('tbody');for(const x of lines){const row=el('tr'),name=el('td',x.name);if(x.notes)name.append(el('small',x.notes));"
+    },
+    {
+      "id": "f7_cashier_print_title",
+      "before": "d.title='Fresh Fries — معاينة بيع';",
+      "after": "d.title='Fresh Fries — '+title;"
+    },
+    {
+      "id": "f7_cashier_print_sheet",
+      "before": "window.ff360PrintSalePreview=function(r,branch,width){\n if(![58,80].includes(width)||!r||r.mode!=='pos_preview_only'||['financial_posting','draft_persisted','payment_confirmed','can_issue_invoice','commercial_activation'].some(k=>r[k]!==false)||!Array.isArray(r.lines)||r.lines.length<1||r.lines.length>100||typeof branch!=='string')return false;\n clearSalePreviewPrint();",
+      "after": "window.ff360PrintSalePreview=function(r,branch,width){\n if(!r||r.mode!=='pos_preview_only'||['financial_posting','draft_persisted','payment_confirmed','can_issue_invoice','commercial_activation'].some(k=>r[k]!==false)||typeof branch!=='string')return false;\n return printSaleSheet(r.lines,width,'معاينة بيع',(el,table)=>[el('h3','معاينة بيع تطويرية — ليست فاتورة'),el('p','الفرع: '+branch),el('p','اليوم التشغيلي: '+r.business_day),table,el('p','الإجمالي المتحقق: '+r.total+' ر.ي'),el('p','نقدي مقترح: '+r.proposed.cash+' ر.ي'),el('p','محفظة مقترحة: '+r.proposed.wallet+' ر.ي'),el('p','بنكي مقترح: '+r.proposed.bank+' ر.ي'),el('p','إجمالي التوزيع المقترح: '+r.allocated+' ر.ي'),el('p','المتبقي للتوزيع: '+r.remaining+' ر.ي'),el('h3','لم تحفظ مسودة، لم تصدر فاتورة، لم يسجل تحصيل')]);\n};\nfunction printSaleSheet(lines,width,title,content){\n if(![58,80].includes(width)||!Array.isArray(lines)||lines.length<1||lines.length>100)return false;\n clearSalePreviewPrint();"
+    },
+    {
       "id": "f7_cashier_sale_paint",
       "before": "function paintNativeDraftControls(){\n const scope=nativeDraftScope()",
       "after": "function paintNativeDraftControls(){\n paintNativeSale();\n const scope=nativeDraftScope()"
