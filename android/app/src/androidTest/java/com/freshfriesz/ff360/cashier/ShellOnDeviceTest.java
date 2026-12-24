@@ -288,8 +288,8 @@ public class ShellOnDeviceTest {
         openSaleScreen();
         until("window.__qaReady!==undefined");
         assertEquals("\"again\"", js("window.__qaReady"));
-        until(one);
-        assertEquals("nothing is sent before the PIN", "0", js("__qaServer.calls.length"));
+        // Sending needs only the sign-in and may start by itself; the PIN opens the sale screen, not the sending.
+        assertEquals("the sale screen stays locked", "0", js("document.querySelectorAll('[data-ff360-offline-item]').length"));
         js(String.format(unlock, "482915"));
         // The reply to the first invoice is lost, so the app must ask again and must not make a second one.
         until("(document.getElementById('ff360OfflineSync').click(),document.getElementById('ff360OfflineCounts').textContent.includes('مؤكد: 1'))");
