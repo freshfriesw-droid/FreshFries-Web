@@ -235,16 +235,20 @@ public class ShellOnDeviceTest {
         until("location.origin==='https://freshfriesz.com'&&!!document.getElementById('loginBtn')");
     }
 
+    private void openSaleScreen() throws Exception {
+        js("(()=>{const s=document.createElement('script');s.textContent=" + org.json.JSONObject.quote(asset("offline-prepare.js")) + ";document.body.append(s);return true})()");
+    }
+
     /**
      * The published sale code on a device prepared with synthetic answers: no account, no server call and no change
-     * to the switch, which stays off. Sending the sale later needs a signed-in cashier and is not covered here.
+     * to the switch, which stays off. The sale is sent later to answers made up in the test, not to the real server.
      */
     @Test
-    public void aSaleWithoutANetworkIsSavedAndSurvivesALostPageAndARestart() throws Exception {
+    public void aSaleWithoutANetworkSurvivesALostPageAndARestartAndIsSentOnce() throws Exception {
         InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission("com.freshfriesz.ff360.cashier", "android.permission.BLUETOOTH_CONNECT");
         js("(navigator.serviceWorker.register('./sw.js'),true)");
         until("!!navigator.serviceWorker.controller");
-        js("(()=>{const s=document.createElement('script');s.textContent=" + org.json.JSONObject.quote(asset("offline-prepare.js")) + ";document.body.append(s);return true})()");
+        openSaleScreen();
         until("window.__qaReady!==undefined");
         assertEquals("\"ready\"", js("window.__qaReady"));
         scenario.close();
@@ -278,6 +282,21 @@ public class ShellOnDeviceTest {
         } finally {
             network(true);
         }
+        scenario.close();
+        open();
+        // The network is back and the same cashier signs in with a new session.
+        openSaleScreen();
+        until("window.__qaReady!==undefined");
+        assertEquals("\"again\"", js("window.__qaReady"));
+        // Sending needs only the sign-in and may start by itself; the PIN opens the sale screen, not the sending.
+        assertEquals("the sale screen stays locked", "0", js("document.querySelectorAll('[data-ff360-offline-item]').length"));
+        js(String.format(unlock, "482915"));
+        // The reply to the first invoice is lost, so the app must ask again and must not make a second one.
+        until("(document.getElementById('ff360OfflineSync').click(),document.getElementById('ff360OfflineCounts').textContent.includes('مؤكد: 1'))");
+        assertEquals("\"draft,invoice_issue,draft,invoice_issue,collect\"", js("__qaServer.calls.join()"));
+        assertEquals("\"collect 1100\"", js("Object.entries(__qaServer.ids).filter(([k])=>!k.startsWith('draft')&&!k.startsWith('invoice')).map(([k,v])=>k.split(' ')[0]+' '+v.amount).join()"));
+        assertEquals("one draft, one invoice, one payment", "3", js("Object.keys(__qaServer.ids).length"));
+        // The open sale screen holds its store, so the page is opened anew before the test data is removed.
         scenario.close();
         open();
         js("(window.__qaClean=false,Object.keys(localStorage).filter(k=>k.startsWith('ff360-offline-')).forEach(k=>localStorage.removeItem(k)),caches.delete('ff360-offline-sale-v1').then(()=>{const d=indexedDB.deleteDatabase('ff360-offline-queue');d.onsuccess=()=>{window.__qaClean=true}}),true)");
