@@ -12,6 +12,7 @@ on:
       - 'qa/ff360-newer-page-ui.py'
       - 'qa/ff360-screen-awake-ui.py'
       - 'qa/ff360-phone-header-ui.py'
+      - 'qa/ff360-daily-screens-ui.py'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
@@ -26,6 +27,7 @@ on:
       - 'qa/ff360-newer-page-ui.py'
       - 'qa/ff360-screen-awake-ui.py'
       - 'qa/ff360-phone-header-ui.py'
+      - 'qa/ff360-daily-screens-ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,3 +68,5 @@ jobs:
         run: python qa/ff360-screen-awake-ui.py
       - name: A phone keeps its screen for the page, and long pages list their sections
         run: python qa/ff360-phone-header-ui.py
+      - name: Each account opens on its own work, and the manager home is ordered
+        run: python qa/ff360-daily-screens-ui.py
