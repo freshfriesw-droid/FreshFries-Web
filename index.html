@@ -10510,8 +10510,10 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
 <script id="ff360-newer-page">
 // F12: a screen that stays open for days keeps the code it was opened with. Say when a newer page is published; never reload by itself.
 (()=>{
- const EVERY=4*3600e3,LATER=3600e3,codeOf=d=>[...d.scripts].map(s=>s.getAttribute('src')||s.textContent),mine=new Set(codeOf(document));
- let next=Date.now()+EVERY,busy=false,bar=null;
+ const EVERY=4*3600e3,LATER=3600e3,codeOf=d=>[...d.scripts].map(s=>s.getAttribute('src')||s.textContent);
+ let next=Date.now()+EVERY,busy=false,bar=null,mine=null;
+ // Read once the whole page is here; scripts below this one belong to it too.
+ document.addEventListener('DOMContentLoaded',()=>{mine=new Set(codeOf(document));});
  // The page hides everything but the sign-in screen, or the customer's own page, while that is open.
  const place=()=>{if(!bar)return;const a=document.body.dataset.access,home=(a==='locked'?document.getElementById('loginOverlay'):a==='customer'||a==='applicant'?document.getElementById('ff28Portal'):null)||document.body;if(bar.parentNode!==home)home.append(bar);};
  const show=()=>{
@@ -10524,7 +10526,7 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
   bar.append(text,now,later);place();
  };
  const look=async()=>{
-  if(busy||bar||document.hidden||navigator.onLine===false||Date.now()<next)return;busy=true;next=Date.now()+EVERY;
+  if(!mine||busy||bar||document.hidden||navigator.onLine===false||Date.now()<next)return;busy=true;next=Date.now()+EVERY;
   try{
    const r=await fetch('/',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(60000)});if(!r.ok)return;
    const page=new DOMParser().parseFromString(await r.text(),'text/html');
@@ -10534,5 +10536,18 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
  };
  document.addEventListener('visibilitychange',()=>void look());setInterval(()=>void look(),60000);
  new MutationObserver(place).observe(document.body,{attributes:true,attributeFilter:['data-access']});
+})();
+</script>
+<script id="ff360-screen-awake">
+// F12: a kitchen, assembly or cashier screen rings only while it is in sight, so it must not go dark by itself.
+(()=>{
+ if(!navigator.wakeLock)return;let lock=null,asking=false;
+ const role=()=>typeof ffV12AssemblyActive!=='undefined'&&ffV12AssemblyActive?'assembly':window.ffBurgerActive?.()?'burger_kitchen':typeof data!=='undefined'?data?.role:null;
+ const wanted=()=>!document.hidden&&document.body.dataset.access==='staff'&&['assembly','burger_kitchen','cashier'].includes(role());
+ const sync=async()=>{
+  if(asking||(wanted()?lock&&!lock.released:!lock))return;asking=true;
+  try{if(lock){const l=lock;lock=null;await l.release();}else lock=await navigator.wakeLock.request('screen');}catch{/* a low battery or a device setting refuses it; asked again later */}finally{asking=false;}
+ };
+ document.addEventListener('visibilitychange',()=>void sync());setInterval(()=>void sync(),5000);
 })();
 </script></body></html>

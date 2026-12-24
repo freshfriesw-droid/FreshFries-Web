@@ -10,6 +10,7 @@ on:
       - 'index.html'
       - 'qa/ff360-offline*'
       - 'qa/ff360-newer-page-ui.py'
+      - 'qa/ff360-screen-awake-ui.py'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - 'index.html'
       - 'qa/ff360-offline*'
       - 'qa/ff360-newer-page-ui.py'
+      - 'qa/ff360-screen-awake-ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,3 +60,5 @@ jobs:
         run: python qa/ff360-offline-start-ui.py
       - name: A page left open says when a newer one is published
         run: python qa/ff360-newer-page-ui.py
+      - name: Kitchen, assembly and cashier screens stay on
+        run: python qa/ff360-screen-awake-ui.py
