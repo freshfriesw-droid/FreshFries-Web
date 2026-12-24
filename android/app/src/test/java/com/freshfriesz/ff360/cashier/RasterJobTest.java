@@ -105,4 +105,41 @@ public class RasterJobTest {
         out.write(second, 2, second.length - 2);
         return out.toByteArray();
     }
+
+    /** Picture bytes in order, without the band headers, from an accepted job. */
+    private static byte[] picture(byte[] b, int maxRows) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int o = 2;
+        while ((b[o] & 0xff) == 0x1d && b[o + 1] == 0x76) {
+            int rows = b[o + 6] & 0xff;
+            org.junit.Assert.assertTrue("rows " + rows, rows <= maxRows);
+            int n = (b[o + 4] & 0xff) * rows;
+            out.write(b, o + 8, n);
+            o += 8 + n;
+        }
+        out.write(b, o, b.length - o); // feed and cut
+        return out.toByteArray();
+    }
+
+    @Test
+    public void smallBandsKeepThePictureFeedAndCut() {
+        for (int[] c : new int[][] {{72, 750, 128, 0}, {48, 479, 255, 1}, {72, 24, 24, 1}, {72, 1, 1, 0}, {72, 25, 25, 0}}) {
+            byte[] b = job(c[0], c[1], c[2], c[3] == 1);
+            // Fill the picture with every byte value, including ones that look like commands.
+            for (int o = 2, i = 0; (b[o] & 0xff) == 0x1d && b[o + 1] == 0x76; ) {
+                int n = (b[o + 4] & 0xff) * (b[o + 6] & 0xff);
+                for (int k = 0; k < n; k++) b[o + 8 + k] = (byte) (i++ * 31 + i / 256);
+                o += 8 + n;
+            }
+            byte[] before = b.clone();
+            byte[] small = RasterJob.withBands(b, 24);
+            assertEquals(c[1], RasterJob.check(small));
+            org.junit.Assert.assertArrayEquals(picture(b, 255), picture(small, 24));
+            org.junit.Assert.assertArrayEquals(before, b);
+        }
+        byte[] good = job(72, 30, 24, false);
+        assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(good, 0));
+        assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(good, 256));
+        assertThrows(IllegalArgumentException.class, () -> RasterJob.withBands(java.util.Arrays.copyOf(good, good.length - 1), 24));
+    }
 }

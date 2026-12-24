@@ -22,8 +22,11 @@ import java.util.UUID;
 final class BluetoothPrinter {
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     // Field-test values for the Rongta RPP300; adjust only with a recorded printer test.
-    static final int CHUNK = 512;
-    static final int CHUNK_PAUSE_MS = 8;
+    // 2026-12-24: 512 bytes every 8 ms (about 60 KB/s) lost data on an old RPP300, and image bytes came out as text.
+    static final int CHUNK = 256;
+    static final int BYTES_PER_SECOND = 9000;
+    static final int BAND_ROWS = 24;
+    static final int DRAIN_MS = 2500;
 
     static final class Printer {
         final String name;
@@ -69,7 +72,12 @@ final class BluetoothPrinter {
         return out;
     }
 
-    /** Blocking; run on a background thread. Returns the number of bytes written. */
+    /** The pause after `bytes` bytes, rounded up. It follows every chunk, so a stalled link is never followed by a burst. */
+    static long pauseMillis(int bytes) {
+        return (bytes * 1000L + BYTES_PER_SECOND - 1) / BYTES_PER_SECOND;
+    }
+
+    /** Blocking; run on a background thread. Returns the length of the job it was given. */
     static int print(BluetoothAdapter adapter, String address, byte[] job) throws PrintError {
         if (adapter == null) throw new PrintError("bluetooth_unavailable");
         if (!adapter.isEnabled()) throw new PrintError("bluetooth_off");
@@ -89,13 +97,15 @@ final class BluetoothPrinter {
             }
             try {
                 OutputStream out = socket.getOutputStream();
-                for (int o = 0; o < job.length; o += CHUNK) {
-                    out.write(job, o, Math.min(CHUNK, job.length - o));
+                byte[] data = RasterJob.withBands(job, BAND_ROWS);
+                for (int o = 0; o < data.length; o += CHUNK) {
+                    int n = Math.min(CHUNK, data.length - o);
+                    out.write(data, o, n);
                     out.flush();
-                    Thread.sleep(CHUNK_PAUSE_MS);
+                    Thread.sleep(pauseMillis(n));
                 }
                 // Give the printer time to drain its buffer before the link closes.
-                Thread.sleep(Math.min(3000, 300 + job.length / 50));
+                Thread.sleep(DRAIN_MS);
             } catch (IOException e) {
                 throw new PrintError("write_failed");
             } catch (InterruptedException e) {
