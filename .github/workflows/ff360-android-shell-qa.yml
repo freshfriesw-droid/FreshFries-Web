@@ -106,6 +106,8 @@ jobs:
           done
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
+          # Written from here on, so a crash in the middle of the tests is still in the evidence.
+          adb logcat -b main,system,crash -v time '*:I' > logcat-tests.txt 2>&1 &
       - name: Sign-in form, bridge, confirmations and printer test inside the installed app
         working-directory: android
         run: gradle --no-daemon connectedDebugAndroidTest
@@ -118,6 +120,7 @@ jobs:
           sleep 20
           timeout 30 adb exec-out screencap -p > app-screen.png || true
           timeout 30 adb logcat -d -t 2000 > logcat.txt || true
+          grep -nE 'FATAL EXCEPTION|Fatal signal|ANR in|Force stopping com.freshfriesz|Killing .*com.freshfriesz|Process com.freshfriesz' logcat-tests.txt | head -40 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -125,6 +128,7 @@ jobs:
           path: |
             app-screen.png
             logcat.txt
+            logcat-tests.txt
             emulator.log
             android/app/build/reports/androidTests
           retention-days: 14
