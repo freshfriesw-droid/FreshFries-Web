@@ -99,7 +99,7 @@ with sync_playwright() as pw:
             ck(f'{width} the sale survives another restart', 'بانتظار الإرسال: 1' in page.locator('#ff360OfflineCounts').inner_text())
             ck(f'{width} no sideways overflow', page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth+1"))
 
-            page.evaluate("()=>{const r=JSON.parse(localStorage.getItem('ff360-offline-ready'));r.prepared.at-=13*3600e3;localStorage.setItem('ff360-offline-ready',JSON.stringify(r))}"); page.reload(); says('انتهت صلاحية التجهيز')
+            page.evaluate("()=>{const r=JSON.parse(localStorage.getItem('ff360-offline-ready'));r.prepared.at-=13*3600e3;localStorage.setItem('ff360-offline-ready',JSON.stringify(r))}"); page.reload(); says('انتهت صلاحية التجهيز'); page.wait_for_selector('[data-ff360-offline-record]', state='attached')
             ck(f'{width} an old preparation sells nothing but keeps the saved sale in sight', page.locator('[data-ff360-offline-item]').count() == 0 and page.locator('[data-ff360-offline-record]').count() == 1)
             page.evaluate("()=>localStorage.setItem('ff360-offline-ready','{\"v\":1,\"employee\":\"x\"}')"); page.reload(); page.wait_for_timeout(400)
             ck(f'{width} a damaged record shows the plain page', page.locator('#ff360OfflineSale').count() == 0 and page.locator('#ff360OfflineStart').count() == 0)
