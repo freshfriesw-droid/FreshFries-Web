@@ -361,28 +361,27 @@ with sync_playwright() as playwright:
                   };
                 }""")
                 page.locator("#ffx-menu").click()
-                # Decision 71: manager navigation groups are institutional modules.
-                # Empty modules are visible on the command center, not in the actionable drawer.
+                # Manager navigation follows the daily subjects; the 12 institutional modules stay on the command center.
                 # Keep the accordion, per-device preferences and real route checks.
                 nav_groups = page.locator("#ffx-nav [data-ffx-group-toggle]")
-                page.locator("#ffx-nav [data-ffx-group-toggle=governance]").wait_for(state="attached", timeout=20000)
+                page.locator("#ffx-nav [data-ffx-group-toggle=system]").wait_for(state="attached", timeout=20000)
                 actual_groups = set(nav_groups.evaluate_all("els=>els.map(e=>e.dataset.ffxGroupToggle)"))
                 # This particular fixture has no visible settlements, catalog or diagnostics launcher.
                 # Those modules remain in the 12-card directory, but the drawer must not bypass its gates.
-                expected_groups = {"home", "operations", "sales", "human_resources", "digital_management", "reports", "governance"}
+                expected_groups = {"home", "orders", "delivery", "clients", "menu_branches", "staff", "system"}
                 assert actual_groups == expected_groups, actual_groups
                 assert nav_groups.count() == len(expected_groups)
                 assert page.locator("#ff360-primary [data-module]").count() == 12
-                for route, group in (("orders", "operations"), ("new", "sales"), ("team", "human_resources"), ("reports", "reports"), ("studio", "governance"), ("data_center", "governance")):
+                for route, group in (("orders", "orders"), ("new", "orders"), ("team", "staff"), ("reports", "home"), ("studio", "home"), ("data_center", "system")):
                     assert page.locator(f"#ffx-nav [data-ffx-group={group}] [data-key={route}]").count() == 1, (route, group)
                 for gated in ("settlements", "catalog", "diagnostics"):
                     assert page.locator(f"#ffx-nav [data-key={gated}]").count() == 0, gated
-                system_group = page.locator("#ffx-nav [data-ffx-group-toggle=governance]")
+                system_group = page.locator("#ffx-nav [data-ffx-group-toggle=system]")
                 assert system_group.get_attribute("aria-expanded") == "false"
                 search = page.locator("#ffx-nav-search")
                 mode = page.get_by_role("combobox", name="طريقة عرض القائمة")
                 mode.select_option("flat")
-                assert page.locator("#ffx-group-links-governance").is_visible()
+                assert page.locator("#ffx-group-links-system").is_visible()
                 # Crossing the breakpoint in the same session must load each device's preference.
                 for viewport_width, expected_mode in [(1024, "default"), (390, "flat")]:
                     page.set_viewport_size({"width": viewport_width, "height": 800})
@@ -393,9 +392,9 @@ with sync_playwright() as playwright:
                     if page.locator("#ffx-sidebar").is_hidden():
                         page.locator("#ffx-menu").click()
                     # Default inherits accordion; a stored flat selection must remain open.
-                    assert page.locator("#ffx-group-links-governance").is_visible() == (expected_mode == "flat")
+                    assert page.locator("#ffx-group-links-system").is_visible() == (expected_mode == "flat")
                 mode.select_option("accordion")
-                assert page.locator("#ffx-group-links-governance").is_hidden()
+                assert page.locator("#ffx-group-links-system").is_hidden()
                 page.evaluate("""() => {
                   document.getElementById('staffView').classList.remove('hidden');
                   document.getElementById('staffAdminCard').hidden=false;
@@ -726,7 +725,7 @@ with sync_playwright() as playwright:
                 system_group.focus()
                 page.keyboard.press("Enter")
                 assert system_group.get_attribute("aria-expanded") == "true"
-                assert page.locator("#ffx-group-links-governance").is_visible()
+                assert page.locator("#ffx-group-links-system").is_visible()
                 entry = page.locator("#ffx-nav [data-key=data_center]")
                 entry.click()
                 dialog = page.locator("#ff62DataCenter")

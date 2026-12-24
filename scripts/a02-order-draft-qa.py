@@ -108,6 +108,8 @@ with sync_playwright() as pw:
         page.wait_for_function("typeof window.ffLuxeOrderText?.appendText==='function' && typeof window.ff360OfficialMenu?.convert==='function'")
         page.evaluate(fixture,rows)
         page.locator('#ffbTabMenu').evaluate('''b=>{const parents=[];for(let n=b;n;n=n.parentElement)parents.push(n);for(const n of parents.reverse()){if(n.matches('details'))n.open=true;if(n.matches('.ff-menu-closed,.ffl-collapsed'))n.querySelector(':scope > .ff-menu-toggle[aria-expanded=false],:scope > .ffl-fold-toggle[aria-expanded=false]')?.click();}b.click()}''')
+        # The form opens on the customer step; the picker is on the second.
+        page.evaluate('''()=>{document.querySelector('#ffx-nav [data-key="new"]')?.click();document.querySelector('[data-ff-order-step="2"]').click();}''')
         page.locator('#ff360MainPicker').wait_for(state='visible')
         assert page.locator('#ffbMenuGrid').is_hidden(), 'legacy picker must not be accessible'
         draft=page.locator('#newItems')

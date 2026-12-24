@@ -265,6 +265,14 @@ body.ff-v12-assembly-mode main > :not(#ffV12AssemblyWorkspace){display:none!impo
 body.ff-v12-assembly-mode #ffV12AssemblyWorkspace{display:block!important;max-width:1220px;margin:20px auto}
 body.ff-v12-assembly-mode .head .flex > :not(#logoutBtn):not(#identity){display:none!important}
 body.ff-v12-assembly-mode > button, body.ff-v12-assembly-mode #ff60-launch{display:none!important}
+/* The follow-up panels open from the side menu; their old floating launchers stay out of the way of the work. */
+body > :is(#ff2-launch,#ff3-launch,#ff4-launch,#ff5-launch,#ff60-launch){display:none!important}
+/* New order in three steps: every field stays in the page, only the current step is shown. */
+[data-ff-step="1"]>:is(.ff-step-2,.ff-step-2~*:not(#ffOrderBar):not(.ff-menu-inner-close)),[data-ff-step="2"]>:is(.ff-step-1,.ff-step-1~*:not(.ff-step-2):not(.ff-step-2~*)),[data-ff-step="2"]>:is(.ff-step-3,.ff-step-3~*:not(#ffOrderBar):not(.ff-menu-inner-close)),[data-ff-step="3"]>:is(.ff-step-1,.ff-step-1~*:not(.ff-step-3):not(.ff-step-3~*)),[data-ff-step]>.ff-step-label,[data-ff-step]>h2~p.muted,[data-ff-step]:not([data-ff-step="1"])>#ff65CentralScope{display:none!important}
+#ffOrderSteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}#ffOrderSteps button{min-height:44px;border:1px solid var(--ffb-line);border-radius:10px;background:var(--ffb-soft);color:var(--ffb-ink);font-weight:800}#ffOrderSteps button[aria-current]{background:var(--ffb-red);border-color:var(--ffb-red);color:#fff}
+#ffOrderBar{position:sticky;bottom:calc(var(--ff-a06-nav-height,0px) + 6px);z-index:5;margin-top:14px;padding:10px;border:1px solid var(--ffb-line);border-radius:12px;background:var(--ffb-surface);box-shadow:0 -4px 16px #0002}.ff-order-bar-row{display:flex;align-items:center;gap:8px}#ffOrderTotal{flex:1;font-weight:900}.ff-order-bar-row button{min-height:44px;min-width:76px}#ffOrderBar button[hidden]{display:none!important}
+/* A staff account opens on its own work; the general dashboard stays one menu entry away. */
+main[data-ff-work]>:is(#ffx-dashboard,#metrics,#ffF01Panel,#ffA05BranchCard),main[data-ff-work]:not([data-ff-work=history])>#ffHistoryPeriod,main[data-ff-work]:not([data-ff-work=new])>#staffView>#serviceOnly,main[data-ff-work=new]>#staffView>:not(#serviceOnly),main[data-ff-work]>#staffView>#auditCard,main[data-ff-work] .ff-work-open.ff-menu-fold:not(.ff-menu-closed)>:is(.ff-menu-toggle,.ff-menu-inner-close){display:none!important}
 body.ff-v12-assembly-mode #ffx-topbar,body.ff-v12-assembly-mode #ffx-sidebar,body.ff-v12-assembly-mode #ffx-mobile-nav,body.ff-v12-assembly-mode #ffx-dimmer,body.ff-v12-assembly-mode #ffx-preferences,body.ff-v12-assembly-mode #ffx-showcase{display:none!important}
 body.ff-v12-assembly-mode main{margin:0 auto!important;max-width:1250px!important;padding:12px!important}
 body.ff-v12-assembly-mode #ffx-toast{display:none!important}
@@ -416,9 +424,6 @@ window.FF_CONFIG={url:'https://api.freshfriesz.com',key:'sb_publishable_CJ8mR24m
   .ffx-panel-head { flex-wrap:wrap }
   .ffx-sidebar-scroll { overscroll-behavior:contain }
   body[data-access="staff"] { padding-bottom:calc(72px + env(safe-area-inset-bottom)) }
-  body :is(#ff2-launch,#ff3-launch,#ff4-launch,#ff5-launch,#ff60-launch) {
-    position:static !important; margin:4px; max-width:calc(100% - 8px)
-  }
 }
 @media (max-width:570px) {
   /* The title has its own row: beside six or seven buttons it was squeezed to one letter a line. */
@@ -500,7 +505,9 @@ body.ffx-menu-open .ffx-screen-dimmer{display:block!important}
 <style id="ff360-primary-css">/* Primary FF360 section — scope legacy work areas without changing their authorization state. */
 #ff360-primary{width:100%;max-width:none;max-height:none;border:0;border-radius:14px;overflow:visible;margin:0 0 16px;background:var(--ffx-bg,#f5f5f5)}
 #ff360-primary[hidden],#ff360-home-button[hidden]{display:none!important}
-#ff360-primary .ff360-header{position:relative;border-radius:14px 14px 0 0}
+#ff360-primary .ff360-waiting{display:grid;gap:8px}#ff360-primary .ff360-waiting b:not(:empty){margin-inline-start:8px;padding:0 8px;border-radius:99px;background:#fff;color:#b91c2c}
+#ff360-primary .ff360-home-modules{display:grid;gap:10px}#ff360-primary [data-ff360-branch]{width:auto;min-width:130px;min-height:44px;font-size:13px}
+@media(max-width:700px){#ff360-primary .ff360-body{padding:12px;gap:12px}#ff360-primary .ff360-home-modules>.ff360-grid:last-child{grid-template-columns:repeat(3,minmax(0,1fr))}#ff360-primary .ff360-search{width:100%}#ff360-primary .ff360-home-modules .ff360-module{padding:8px;gap:3px;min-height:84px}#ff360-primary .ff360-home-modules .ff360-module h3{font-size:12px;line-height:1.45}#ff360-primary .ff360-home-modules .ff360-symbol{font-size:18px;line-height:1}#ff360-primary .ff360-home-modules .ff360-state{font-size:11px}#ff360-primary .ff360-waiting .ff360-actions{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#ff360-primary .ff360-waiting .ff360-btn{flex:none}}
 #ff360-primary .ff360-module-link{color:inherit;text-align:right;cursor:pointer;min-height:90px;width:100%;align-items:flex-start;font:inherit}
 #ff360-primary .ff360-module-link:disabled{cursor:not-allowed;opacity:.65}
 main[data-ff360-view=directory]>:not(#ff360-primary),main[data-ff360-view=route]>:not(#ff360-primary):not([data-ff360-visible]),main[data-ff360-view=route]>#staffView>.split[data-ff360-visible]>.card:not([data-ff360-visible]),main[data-ff360-view=route]>#staffView>:not([data-ff360-visible]){display:none!important}
@@ -736,27 +743,30 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
 
  <div class="card" id="staffAdminCard" hidden><div class="sectionbar"><h2>👥 إدارة الموظفين والحسابات</h2><button id="ffEditMyAccount" class="primary" type="button">✏️ تعديل حساب المدير</button><button id="staffAdminRefresh" class="outline" type="button">تحديث الموظفين</button></div><p class="muted">المدير العام فقط. خدمة العملاء مركزية لجميع الفروع. لا يمكن تعطيل موصل لديه طلبات أو عروض نشطة. <b>في v38.16:</b> عند تغيير الدور الوظيفي تُحذف الاستثناءات الفردية القديمة ويعود الموظف إلى صلاحيات دوره الجديد، مع تسجيل العملية. تغيير الفرع وحده لا يغيّر الصلاحيات.</p><div class="ff61-management-entry"><h3>📨 طلبات الانضمام وصلاحيات التفويض وإدارة التجميع</h3><p class="muted">من شاشة الدخول يقدّم الموظف الطلب، ومن هنا تراجع الإدارة الطلب وتحدد الدور والفرع وتُنشئ كلمة مرور أولية. حسابات نقطة التجميع تُدار من قائمة الموظفين أدناه. يمكن للمدير تفويض موظف بالاطلاع أو القبول أو الرفض أو الإشعارات بشكل مستقل.</p><div id="ff61StaffControls" class="actions"></div></div><div class="row"><label>بحث الموظفين<input id="ffA05StaffSearch" type="search" placeholder="الاسم أو الدور أو الفرع"></label><label>الدور<select id="ffA05StaffRole"><option value="">جميع الأدوار</option><option value="manager">المدير</option><option value="supervisor">المشرف</option><option value="customer_service">خدمة العملاء</option><option value="cashier">الكاشير</option><option value="driver">الموصل</option><option value="assembly">نقطة التجميع</option><option value="burger_kitchen">مطبخ البرجر</option></select></label><label>الحالة<select id="ffA05StaffActive"><option value="">الجميع</option><option value="true">نشط</option><option value="false">معطل</option></select></label><label>الفرز<select id="ffA05StaffSort"><option value="name">الاسم أ–ي</option><option value="role">الدور</option><option value="active">النشط أولًا</option></select></label></div><p id="ffA05StaffCount" class="muted" role="status"></p><div id="staffAdminList" class="empty">اضغط تحديث الموظفين لعرض الحسابات.</div><div class="sectionbar"><h3>🔐 الصلاحيات التفصيلية</h3></div><p class="muted">اختر الموظف من القائمة، ثم حدد السماح أو المنع أو العودة لافتراضيات الدور. تُفرض الصلاحيات على الطلبات والإسناد والإضافات والتحكم برفض الموصل. بعض الصلاحيات الإدارية الأخرى لا تزال قيد التكامل.</p><div class="row"><div><label for="permissionEmployee">الموظف</label><select id="permissionEmployee"><option value="">اختر موظفًا</option></select></div><div style="align-self:end"><button id="permissionLoad" class="outline">عرض صلاحيات الموظف</button></div></div><div id="permissionMatrix"></div><div id="permissionAudit"></div><div class="sectionbar"><h3>📚 سجل تغييرات الموظفين</h3><button id="staffAuditRefresh" class="outline" type="button">عرض السجل</button></div><div id="staffAuditList"></div></div>
 <div id="serviceOnly" class="hidden"><div class="card ff-neworder-workspace"><h2>🍟 طلب جديد — خدمة العملاء</h2><p id="ff65CentralScope" class="ff65-central-scope" hidden>📍 خدمة العملاء مركزية: تستطيع اختيار القاهرة أو سام مول أو الخمسين من القائمة أدناه. اختر فرع الطلب الصحيح، وسيظل اختيارك محفوظًا على جهازك حتى تغييره.</p><p class="muted">أنشئ الطلب بخطوات واضحة: بيانات العميل ← اختيار الأصناف أو الكتابة السريعة ← معاينة دقيقة ← اعتماد وتوزيع تلقائي وفق الصلاحيات.</p>
- <div class="ff-step-label">01 <span>بيانات العميل</span></div>
+ <nav id="ffOrderSteps" aria-label="خطوات الطلب"><button type="button" data-ff-order-step="1">1 العميل</button><button type="button" data-ff-order-step="2">2 الأصناف</button><button type="button" data-ff-order-step="3">3 المراجعة</button></nav>
+ <div class="ff-step-label ff-step-1">01 <span>بيانات العميل</span></div>
  <div class="row"><div><label for="newBranch">الفرع</label><select id="newBranch"></select></div></div>
  <div id="ffbTextPanel" class="ff75-analyzer"><h3>🧠 محلّل بيانات الطلب</h3><p class="muted">كل صنف في سطر مستقل مع الكمية، مثل 1 تشكن أو 1 برجر اسمر دبل أو 1 جبن ذرة. يمكن كتابة ملاحظة الصنف بجانبه: 1 تشكن بدون شطة. رقم العميل والمنطقة وأجرة التوصيل واسم الموصل، كل معلومة في سطر مستقل، ثم الملاحظات بكلمة «ملاحظة» أو بدونها. لا تدمج صنفين في سطر واحد.</p><label for="ffbQuickInput">ألصق بيانات الطلب هنا ثم عاينها قبل الاعتماد</label><textarea id="ffbQuickInput" rows="8" placeholder="1 تشكن بدون شطة&#10;1 استربس&#10;رقم العميل 77xxxxxxx&#10;المنطقة شارع القاهرة&#10;أجرة التوصيل 500&#10;اسم الموصل أحمد&#10;ملاحظة الاتصال قبل الوصول"></textarea><div class="actions"><button id="ffbApplyText" type="button" class="primary">تحليل الأسطر ومعاينتها</button></div><div id="ffbQuickReview" class="ffb-v2-quickreview hidden" role="status"></div></div>
  <div class="row"><div><label for="newPhone">هاتف العميل</label><input id="newPhone" inputmode="tel" placeholder="77xxxxxxx"></div><div><label for="newArea">المنطقة</label><input id="newArea" placeholder="اسم المنطقة بالتحديد"></div></div>
- <div id="ff-fee-history" class="ff-fee-history hidden" role="status" aria-live="polite"></div><div id="ffA05FeeHint" class="muted hidden" role="status"></div>
- <div class="row"><div><label for="newFee">رسوم التوصيل</label><input id="newFee" type="number" min="0" step="0.01" placeholder="اكتب الأجرة أو 0 للمجاني"></div><div><label for="newNotes">ملاحظات الطلب</label><input id="newNotes" placeholder="ملاحظة العميل"></div></div>
- <div id="ffbRequiredMore">
+ <details id="ffOrderMore"><summary>تفاصيل إضافية (اختياري)</summary><div id="ffbRequiredMore">
   <div class="row"><div><label for="newCustomerName">اسم العميل (اختياري)</label><input id="newCustomerName" maxlength="100"></div>
   <div><label for="newChannel">مصدر الطلب</label><select id="newChannel"><option value="phone">اتصال هاتفي</option><option value="whatsapp">واتساب</option></select></div></div>
   <label for="newFullAddress">العنوان التفصيلي (اختياري)</label><input id="newFullAddress" maxlength="500">
- </div>
- <div class="ff-step-label">02 <span>أصناف الطلب</span></div><div class="ffb-order-tabs"><button type="button" class="primary" id="ffbTabMenu">🍟 المنيو التفاعلي</button><button type="button" class="outline" id="ffbTabText">🧠 الانتقال إلى المحلّل</button></div>
+ </div></details>
+ <div class="ff-step-label ff-step-2">02 <span>أصناف الطلب</span></div><div class="ffb-order-tabs"><button type="button" class="primary" id="ffbTabMenu">🍟 المنيو التفاعلي</button><button type="button" class="outline" id="ffbTabText">🧠 الانتقال إلى المحلّل</button></div>
  <div id="ffbMenuPanel"><div class="ffb-menu-head"><input id="ffbMenuSearch" placeholder="🔎 ابحث عن صنف أو عرض" aria-label="بحث في المنيو"><button type="button" id="ffbMenuReload" class="outline">تحديث المنيو</button></div><div id="ffbCategories" class="ffb-categories" aria-label="أقسام المنيو"></div><div class="ffb-order-layout"><div id="ffbMenuGrid" class="ffb-menu-grid"></div><div class="ffb-v2-cart"><h3>🧾 سلة الطلب</h3><div id="ffbCart"></div><p class="muted">اضغط الصنف لزيادة الكمية، واستخدم + أو − للتعديل. رفع الصور المركزي يعمل بعد تطبيق ملف ترقية الوسائط.</p></div></div></div>
- <div class="ff-step-label">03 <span>المراجعة والاعتماد</span></div><label for="newItems">الأصناف النهائية (يمكن تعديلها يدويًا)</label><textarea id="newItems" rows="4" placeholder="1 تشكن&#10;2 استربس&#10;ملاحظة بدون شطة"></textarea><div id="ffbParseStatus" class="muted" role="status"></div>
- <div class="actions"><button class="primary" id="createBtn">اعتماد الطلب وحفظه</button><button class="outline" id="ffA06DiscardDraft" type="button">بدء مسودة فارغة</button><button class="outline" id="ffReserveBottom" type="button">📅 حجز للاستلام</button><span class="muted">التوزيع التلقائي يبدأ بعد الحفظ، ويمكن إعادة المحاولة يدويًا إذا لم يوجد موصل.</span></div></div></div>
- <div class="split"><div class="card"><h2>🛵 الموصلون وحالاتهم</h2><div id="driversRoster"></div></div><div class="card"><h2>🔔 عروض بانتظار القبول</h2><div id="openOffers"></div></div></div>
+ <div class="ff-step-label ff-step-3">03 <span>المراجعة والاعتماد</span></div>
+ <div id="ff-fee-history" class="ff-fee-history hidden" role="status" aria-live="polite"></div><div id="ffA05FeeHint" class="muted hidden" role="status"></div>
+ <div class="row"><div><label for="newFee">رسوم التوصيل</label><input id="newFee" type="number" min="0" step="0.01" placeholder="اكتب الأجرة أو 0 للمجاني"></div><div><label for="newNotes">ملاحظات الطلب</label><input id="newNotes" placeholder="ملاحظة العميل"></div></div>
+ <label for="newItems">الأصناف النهائية (يمكن تعديلها يدويًا)</label><textarea id="newItems" rows="4" placeholder="1 تشكن&#10;2 استربس&#10;ملاحظة بدون شطة"></textarea>
+ <div class="actions"><button class="primary" id="createBtn">اعتماد الطلب وحفظه</button><button class="outline" id="ffA06DiscardDraft" type="button">بدء مسودة فارغة</button><button class="outline" id="ffReserveBottom" type="button">📅 حجز للاستلام</button><span class="muted">التوزيع التلقائي يبدأ بعد الحفظ، ويمكن إعادة المحاولة يدويًا إذا لم يوجد موصل.</span></div>
+ <div id="ffOrderBar"><div id="ffbParseStatus" class="muted" role="status"></div><div class="ff-order-bar-row"><span id="ffOrderTotal" role="status">لا أصناف بعد</span><button type="button" class="outline" id="ffOrderBack">السابق</button><button type="button" class="primary" id="ffOrderNext">التالي</button></div></div></div></div>
  <div class="card"><h2>🔎 البحث في الطلبات</h2><div class="row"><div><label for="orderSearch">رقم الطلب أو الهاتف أو اسم العميل أو المنطقة</label><input id="orderSearch" placeholder="ابحث في الطلبات الظاهرة"></div><div><label for="orderBranchFilter">الفرع</label><select id="orderBranchFilter"><option value="">كل الفروع</option></select></div><div><label for="orderStatusFilter">الحالة</label><select id="orderStatusFilter"><option value="">كل الحالات</option><option value="unassigned">بانتظار الإسناد</option><option value="assigned">بانتظار الاستلام</option><option value="on_way">في الطريق</option><option value="arrived">وصل للعميل</option></select></div></div></div>
  <div class="card"><h2>📋 متابعة طلبات التوصيل</h2><div id="staffOrders"></div></div>
+ <div class="split"><div class="card"><h2>🛵 الموصلون وحالاتهم</h2><div id="driversRoster"></div></div><div class="card"><h2>🔔 عروض بانتظار القبول</h2><div id="openOffers"></div></div></div>
  <div class="card" id="auditCard"><div class="sectionbar"><h2>📚 سجل التحكم برفض الموصل</h2><button id="auditRefreshBtn" class="outline" type="button">تحديث السجل</button></div><p class="muted">آخر 100 تغيير في صلاحية رفض عروض التوصيل. متاح للمدير وخدمة العملاء.</p><div id="auditHistory" class="empty">اضغط تحديث السجل لعرض العمليات.</div></div>
 </section>
-<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق خادمي من المعاينة</button><button type="button" class="outline" data-ff360-native-preview-print="58" disabled>طباعة معاينة 58 ملم</button><button type="button" class="outline" data-ff360-native-preview-print="80" disabled>طباعة معاينة 80 ملم</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p><div class="actions"><button type="button" class="primary" id="ff360NativeDraftSave" disabled>حفظ مسودة تطويرية</button><button type="button" class="outline" id="ff360NativeDraftCheck" disabled>استعلام عن نتيجة الحفظ</button></div><p id="ff360NativeDraftStatus" class="muted" role="status"></p></div><div id="ff360NativeDraftReview" hidden><h4>مسوداتي المحلية المحفوظة — مراجعة فقط</h4><p class="muted">حفظ الأصناف مستقل عن الدفع المقترح. لا فاتورة أو تحصيل أو ترحيل. بعد إعادة فتح الجلسة راجع المسودات قبل إنشاء مسودة بديلة.</p><div class="actions"><label>اليوم التشغيلي <input type="date" id="ff360NativeDraftDate"></label><button type="button" class="outline" id="ff360NativeDraftList" disabled>عرض المسودات المحفوظة</button></div><div id="ff360NativeDraftReviewResult" role="status"></div></div><div id="ff360NativeSale" hidden><h4>إصدار الفاتورة والتحصيل — تطويري</h4><p class="muted">من مسوداتك المحفوظة داخل ورديتك المفتوحة فقط. الخصم والإلغاء والمرتجع وتعديل السعر من صلاحية المدير.</p><div class="actions"><button type="button" class="outline" id="ff360NativeSaleRead" disabled>عرض مسودات الوردية وفواتيرها</button><button type="button" class="outline" id="ff360NativeSaleCheck" disabled>استعلام عن نتيجة العملية</button><button type="button" class="outline" id="ff360NativeSaleRetry" disabled>إعادة الإرسال بنفس المعرّف</button></div><p id="ff360NativeSaleStatus" role="status"></p><div id="ff360NativeSaleList"></div></div></section></section>
+<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق من المعاينة</button><button type="button" class="outline" data-ff360-native-preview-print="58" disabled>طباعة معاينة 58 ملم</button><button type="button" class="outline" data-ff360-native-preview-print="80" disabled>طباعة معاينة 80 ملم</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p><div class="actions"><button type="button" class="primary" id="ff360NativeDraftSave" disabled>حفظ مسودة (تجريبي)</button><button type="button" class="outline" id="ff360NativeDraftCheck" disabled>هل حُفظت المسودة؟</button></div><p id="ff360NativeDraftStatus" class="muted" role="status"></p></div><div id="ff360NativeDraftReview" hidden><h4>مسوداتي المحلية المحفوظة — مراجعة فقط</h4><p class="muted">حفظ الأصناف مستقل عن الدفع المقترح. لا فاتورة أو تحصيل أو ترحيل. بعد إعادة فتح الجلسة راجع المسودات قبل إنشاء مسودة بديلة.</p><div class="actions"><label>اليوم التشغيلي <input type="date" id="ff360NativeDraftDate"></label><button type="button" class="outline" id="ff360NativeDraftList" disabled>عرض المسودات المحفوظة</button></div><div id="ff360NativeDraftReviewResult" role="status"></div></div><div id="ff360NativeSale" hidden><h4>إصدار الفاتورة والتحصيل — تطويري</h4><p class="muted">من مسوداتك المحفوظة داخل ورديتك المفتوحة فقط. الخصم والإلغاء والمرتجع وتعديل السعر من صلاحية المدير.</p><div class="actions"><button type="button" class="outline" id="ff360NativeSaleRead" disabled>عرض مسودات الوردية وفواتيرها</button><button type="button" class="outline" id="ff360NativeSaleCheck" disabled>استعلام عن نتيجة العملية</button><button type="button" class="outline" id="ff360NativeSaleRetry" disabled>إعادة الإرسال بنفس المعرّف</button></div><p id="ff360NativeSaleStatus" role="status"></p><div id="ff360NativeSaleList"></div></div></section></section>
 
 <section id="ff51CatalogPanel" class="card hidden">
  <div class="sectionbar"><h2>🍟 إدارة المنيو والعروض</h2><div class="flex"><button id="ff51CatalogRefresh" class="outline">تحديث</button><button id="ff51CatalogClose" class="outline">إغلاق</button></div></div>
@@ -4107,7 +4117,7 @@ function setSidebarNav(){
    }
    matches+=count;
    section.hidden=count===0;
-   const expanded=saved[group.key]??['home','operations'].includes(group.key);
+   const expanded=saved[group.key]??['home','operations','orders'].includes(group.key);
    const open=Boolean(query)||effectiveMode()==='flat'||expanded;
    links.hidden=!open;
    title.setAttribute('aria-expanded',String(open));
@@ -4127,7 +4137,7 @@ function setSidebarNav(){
  navGroups.forEach(group=>{
   const shown=group.items.filter(item=>roleAllowed(item[2]));
   if(!shown.length)return;
-  const expanded=Object.prototype.hasOwnProperty.call(saved,group.key)?saved[group.key]===true:['home','operations'].includes(group.key);
+  const expanded=Object.prototype.hasOwnProperty.call(saved,group.key)?saved[group.key]===true:['home','operations','orders'].includes(group.key);
   const section=S('section',{class:'ffx-nav-group','data-ffx-group':group.key});
   const title=S('button',{class:'ffx-section-toggle',type:'button','data-ffx-group-toggle':group.key,'aria-expanded':String(expanded),'aria-controls':'ffx-group-links-'+group.key});
   title.append(S('span',{class:'ffx-section-toggle-label'}),S('span',{class:'ffx-accordion-arrow','aria-hidden':'true'}));
@@ -4165,6 +4175,13 @@ function setSidebarNav(){
   b.innerHTML=`${icon(ic)}<span>${txt}</span>`;
   b.onclick=()=>navigate(key);root.append(b);
  });
+ if(userLogged()){
+  const tools=S('div',{class:'ffx-section-label'});tools.textContent='أدوات المتابعة';footer.before(tools);
+  for(const [txt,ic,id] of [['دورة الطلب','orders','ff60-launch'],['غرفة العمليات','alert','ff5-launch'],['متابعة التشغيل','report','ff4-launch'],['شرح مراحل الطلب','folder','ff3-launch']]){
+   const b=S('button',{class:'ffx-side-link',type:'button','data-ffx-tool':id});b.innerHTML=`${icon(ic)}<span>${txt}</span>`;
+   b.onclick=()=>{closeNav();$x(id)?.click()};footer.before(b);
+  }
+ }
  updateNavAlertBadge();
  markActive();root.scrollTop=previousScroll;if(focused){search.focus({preventScroll:true});if(oldStart!==null)search.setSelectionRange(oldStart,oldEnd)}
 }
@@ -4175,8 +4192,32 @@ function updateNavAlertBadge(){
 }
 function userLogged(){return typeof user!=='undefined'&&!!user&&typeof data!=='undefined'&&!!data}
 function originalButton(key){const el=$x(targets[key]);return el&&roleAllowed(key)?el:null}
+// Each staff role starts on its work. Keys that need the general dashboard leave this view.
+const workHome={cashier:'cashier',driver:'driver',customer_service:'orders',supervisor:'orders'};
+let workActor='';
+function setWorkView(key){
+ const role=userLogged()?data.role:'';
+ if(!workHome[role]||['home','late'].includes(key)){main.removeAttribute('data-ff-work');return}
+ main.dataset.ffWork=key==='new'?'new':['archive','ratings','reports'].includes(key)?'history':'main';
+}
+function openWorkHome(){
+ const id=userLogged()?String(user.id)+':'+data.role:'';
+ if(id===workActor)return;
+ workActor=id;
+ const key=workHome[id?data.role:''];
+ if(!key||!roleAllowed(key)){main.removeAttribute('data-ff-work');return}
+ activeKey=key;setWorkView(key);
+ const lists={cashier:['cashierOrders'],driver:['clockInBtn','driverOffers','driverTasks'],orders:['staffOrders']}[key];
+ if(key==='cashier'){const live=$x('cashierOrders').closest('.card');if($x('cashierView').firstElementChild!==live)$x('cashierView').prepend(live)}
+ for(const list of lists){unfold($x(list));$x(list).closest('.card').classList.add('ff-work-open')}
+ markActive();window.scrollTo(0,0);
+}
 function scrollToEl(element){
  if(!element||element.closest('.hidden,[hidden]'))return;
+ unfold(element);
+ element.scrollIntoView({behavior:prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto',block:'start'});
+}
+function unfold(element){
  const ancestors=[];
  for(let node=element;node;node=node.parentElement)ancestors.push(node);
  for(const node of ancestors.reverse()){
@@ -4185,10 +4226,9 @@ function scrollToEl(element){
    node.querySelector(':scope > .ff-menu-toggle[aria-expanded="false"],:scope > .ffl-fold-toggle[aria-expanded="false"]')?.click();
   }
  }
- element.scrollIntoView({behavior:prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto',block:'start'});
 }
-function navigate(key){closeNav();if(!['home','refresh','logout','settings'].includes(key)&&!roleAllowed(key)){showToast('هذا القسم غير متاح لصلاحيات حسابك');return}if(!['refresh','logout','settings'].includes(key)){activeKey=key;markActive();drawMobile()}if(key==='home'){window.scrollTo({top:0,behavior:prefs.motion?'smooth':'auto'});return}if(key==='settings'){openPrefs();return}if(key==='refresh'){if(userLogged()){void reload(true);void updateOverdue(true)}else showToast('سجل الدخول للتحديث من قاعدة البيانات');return}if(key==='logout'){$x('logoutBtn')?.click();return}
-if(key==='new'){scrollToEl($x('ffbTextPanel')||$x('serviceOnly'));requestAnimationFrame(()=>$x('ffbQuickInput')?.focus({preventScroll:true}));window.dispatchEvent(new Event('ff:open-order'));return}if(key==='orders'){scrollToEl($x('staffOrders'));return}if(key==='offers'){scrollToEl($x(data.role==='driver'?'driverOffers':'openOffers'));return}if(key==='attendance'){scrollToEl($x('clockInBtn'));return}if(key==='burger'){const b=$x('ffBurgerPanelToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl($x('ffBurgerCashierPanel'));return}if(key==='cashier_finished'){const b=$x('fflCashierFinishedToggle')||$x('ffCompletedToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl(b);return}if(key==='branch_policy'){$x('ffA05BranchPolicyBtn')?.click();return}if(key==='staff_link'){scrollToEl($x('managerLinks'));return}if(key==='applications'||key==='application_alerts'){$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut')?.click();return}if(key==='drivers'){scrollToEl($x('driversRoster'));return}if(key==='cashier'){scrollToEl($x('cashierView'));return}if(key==='driver'){scrollToEl($x('driverView'));return}if(key==='studio'){window.ffDashboardStudio?.open();return}if(key==='data_center'){$x('ff62DataCenter').showModal();return}if(key==='team'){scrollToEl($x('staffAdminCard'));return}if(key==='rewards'){const codeArea=$x('ffRewardManager');if(codeArea){codeArea.hidden=false;scrollToEl(codeArea)}return}if(key==='assembly_admin'){scrollToEl($x('staffAdminList'));return}if(key==='late'){scrollToEl($x('ffx-overdue'));void updateOverdue(true);return}
+function navigate(key){closeNav();if(!['home','refresh','logout','settings'].includes(key)&&!roleAllowed(key)){showToast('هذا القسم غير متاح لصلاحيات حسابك');return}if(!['refresh','logout','settings'].includes(key)){activeKey=key;setWorkView(key);markActive();drawMobile()}if(key==='home'){window.scrollTo({top:0,behavior:prefs.motion?'smooth':'auto'});return}if(key==='settings'){openPrefs();return}if(key==='refresh'){if(userLogged()){void reload(true);void updateOverdue(true)}else showToast('سجل الدخول للتحديث من قاعدة البيانات');return}if(key==='logout'){$x('logoutBtn')?.click();return}
+if(key==='new'){unfold($x('ffbTextPanel'));$x('ffbTextPanel').closest('.card').classList.add('ff-work-open');scrollToEl($x('serviceOnly'));requestAnimationFrame(()=>$x('ffbQuickInput')?.focus({preventScroll:true}));window.dispatchEvent(new Event('ff:open-order'));return}if(key==='orders'){scrollToEl($x('staffOrders').closest('.card'));return}if(key==='offers'){scrollToEl($x(data.role==='driver'?'driverOffers':'openOffers'));return}if(key==='attendance'){scrollToEl($x('clockInBtn'));return}if(key==='burger'){const b=$x('ffBurgerPanelToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl($x('ffBurgerCashierPanel'));return}if(key==='cashier_finished'){const b=$x('fflCashierFinishedToggle')||$x('ffCompletedToggle');if(b?.getAttribute('aria-expanded')!=='true')b?.click();scrollToEl(b);return}if(key==='branch_policy'){$x('ffA05BranchPolicyBtn')?.click();return}if(key==='staff_link'){scrollToEl($x('managerLinks'));return}if(key==='applications'||key==='application_alerts'){$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut')?.click();return}if(key==='drivers'){scrollToEl($x('driversRoster'));return}if(key==='cashier'){scrollToEl($x('cashierOrders').closest('.card'));return}if(key==='driver'){unfold($x('driverOffers'));unfold($x('driverTasks'));scrollToEl($x('driverView'));return}if(key==='studio'){window.ffDashboardStudio?.open();return}if(key==='data_center'){$x('ff62DataCenter').showModal();return}if(key==='team'){scrollToEl($x('staffAdminCard'));return}if(key==='rewards'){const codeArea=$x('ffRewardManager');if(codeArea){codeArea.hidden=false;scrollToEl(codeArea)}return}if(key==='assembly_admin'){scrollToEl($x('staffAdminList'));return}if(key==='late'){scrollToEl($x('ffx-overdue'));void updateOverdue(true);return}
 if(key==='reports'){window.ff76OpenReports?.();return}const btn=originalButton(key);if(btn){btn.click();const panel=btn.id.replace('Btn','Panel');setTimeout(()=>{const id={catalog:'ff51CatalogPanel',customers:'ff51CustomersPanel',archive:'ff51ArchivePanel',ratings:'ff51RatingsPanel',changes:'ff50ChangesPanel',reservations:'ff49ReservationsPanel',transfer:'ff49TransferPanel',routes:'ff52RoutesPanel',reports:'ff40ReportsPanel',settlements:'ff42Panel',messages:'ff39Panel',cases:'ff41Panel',security:'ff43SecurityPanel',integrity:'ff44IntegrityPanel',access:'ff45AccessPanel',readiness:'ff46ReadinessPanel',qa:'ff47QAPanel',diagnostics:'ff48DiagnosticsPanel'}[key];scrollToEl($x(id)||$x(panel)||btn)},100)}}
 let ff360NavigationGroups=null;
 /* FF360 primary home and functional routing. Existing LUXE navigation/authorization retained. */
@@ -4211,7 +4251,19 @@ const MODULES=Object.freeze([
 const labels=new Map(groups.flatMap(g=>g.items).map(([label,ic,key])=>[key,[label,ic]]));labels.set('operations_overview',['لوحة التشغيل الحالية','home']);labels.set('settings',['إعدادات النظام','settings']);
 const routeModule=new Map(MODULES.flatMap(m=>m[3].map(k=>[k,m[0]])));
 const legacyNavigate=navigate;
-const managerGroups=[{key:'home',title:'الرئيسية',items:[['مركز القيادة','home','home']]},...MODULES.map(([key,title,,routes])=>({key,title,items:routes.filter(k=>labels.has(k)&&k!=='operations_overview'&&k!=='settings').map(k=>[...labels.get(k),k])}))];
+// Side menu by daily subject; a function added to a module and not listed here still appears, under the system tools.
+const managerMenu=[
+ ['home','الإدارة',['home','studio','reports']],
+ ['orders','الطلبات',['orders','late','new','changes','reservations','archive']],
+ ['delivery','التوصيل',['drivers','offers','transfer','settlements','routes','assembly_admin']],
+ ['clients','العملاء',['customers','cases','messages','ratings','rewards']],
+ ['menu_branches','المنيو والفروع',['catalog','branch_policy']],
+ ['staff','الموظفون',['team','applications','application_alerts','staff_link']],
+ ['system','أدوات النظام',['diagnostics','security','integrity','access','readiness','qa','data_center']]
+];
+const menuListed=new Set([...managerMenu.flatMap(g=>g[2]),'operations_overview','settings']);
+managerMenu.at(-1)[2].push(...MODULES.flatMap(m=>m[3]).filter(k=>labels.has(k)&&!menuListed.has(k)));
+const managerGroups=managerMenu.map(([key,title,routes])=>({key,title,items:routes.map(k=>k==='home'?['مركز القيادة','home','home']:[...labels.get(k),k])}));
 ff360NavigationGroups=managerGroups;
 const home=doc.createElement('section');home.id='ff360-primary';home.className='ff360-shell';home.lang='ar';home.dir='rtl';home.hidden=true;main.insertBefore(home,main.firstChild);
 const back=S('button',{type:'button',id:'ff360-home-button',class:'ffx-top-icon','aria-label':'العودة إلى الرئيسية',title:'الرئيسية'});back.innerHTML=icon('home');back.hidden=true;topbar.querySelector('.ffx-top-right').prepend(back);
@@ -5733,7 +5785,7 @@ function validFinancialResult(r,b){return b.action==='f8_expiry_review'?expiryRe
  const summary=create('p','ff360-muted','');summary.id='ff360F8Summary';summary.style.overflowWrap='anywhere';
  const form=create('div');form.id='ff360F8Fields';form.hidden=true;
  const confirm=input('ff360F8Confirm','تأكيد العملية التطويرية','checkbox');confirm.style.width='auto';const confirmation=labeled('أؤكد العملية التطويرية المحددة بعد مراجعة الأدلة، دون تفعيل التشغيل التجاري.',confirm);confirmation.hidden=true;
- const refresh=btn('قراءة حالة البوابة والبيانات',()=>void load()),submit=btn('تنفيذ العملية التطويرية المحددة',()=>void execute()),recover=btn('التحقق من نتيجة المعرّف السابق',()=>void lookup()),retry=btn('إعادة المحاولة بالطلب نفسه',()=>void repeat());
+ const refresh=btn('تحديث الحالة والبيانات',()=>void load()),submit=btn('حفظ (تجريبي)',()=>void execute()),recover=btn('هل حُفظت العملية السابقة؟',()=>void lookup()),retry=btn('إعادة المحاولة',()=>void repeat());
  refresh.id='ff360F8Refresh';submit.id='ff360F8Submit';recover.id='ff360F8Recover';retry.id='ff360F8Retry';
  const costBox=create('section','ff360-module');costBox.id='ff360F8Cost';costBox.hidden=module!=='inventory';
  const costStart=input('ff360F8CostStart','من تاريخ الاستلام','date'),costEnd=input('ff360F8CostEnd','إلى تاريخ الاستلام','date');
@@ -6635,7 +6687,7 @@ function validInspectionPreviewRequest(b){return exact(b,['action','branch_id','
  const scores=names.map((name,i)=>{const n=create('input','');n.type='number';n.min='0';n.max=String(INSPECTION_FORM.axes[i]);n.step='1';n.placeholder='غير مراجع';n.dataset.inspectionAxis=String(i);return [label(name+' — من '+INSPECTION_FORM.axes[i],n),n]});
  const findings=create('div','');findings.id='ff360InspectionFindings';findings.style.cssText='display:grid;gap:8px;min-width:0';
  const add=create('button','ff360-btn','إضافة مخالفة للمعاينة');add.type='button';add.id='ff360InspectionAdd';
- const submit=create('button','ff360-btn','احتساب المعاينة خادميًا');submit.type='submit';submit.id='ff360InspectionSubmit';
+ const submit=create('button','ff360-btn','احسب');submit.type='submit';submit.id='ff360InspectionSubmit';
  const exports=['csv','xlsx','pdf'].map(format=>{const x=create('button','ff360-btn','تصدير ملخص '+format.toUpperCase());x.type='button';x.id='ff360InspectionExport-'+format;x.onclick=()=>void exportPreview(format);return x});
  let version=0,busy=false,scopeKey='',ids=[],timer=null,snapshot=null,stamp=0;
  function clear(message='المدخلات غير مُعاينة.'){version++;busy=false;snapshot=null;stamp=0;if(timer!==null){clearTimeout(timer);timer=null}result.replaceChildren();status.textContent=message;delete status.dataset.status}
@@ -7018,7 +7070,7 @@ function validFinancialResult(r,b){
  const summary=create('p','ff360-muted','');summary.id='ff360FinSummary';summary.style.overflowWrap='anywhere';
  const form=create('div');form.id='ff360FinFields';form.hidden=true;
  const confirm=input('ff360FinConfirm','تأكيد تنفيذ العملية التطويرية','checkbox');confirm.style.width='auto';const confirmation=labeled('أؤكد تنفيذ العملية في نطاق التطوير فقط، دون ترحيل محاسبي أو مخزني.',confirm);confirmation.hidden=true;
- const refresh=btn('قراءة حالة البوابة والبيانات',()=>void load()),submit=btn('تنفيذ العملية التطويرية المحددة',()=>void execute()),recover=btn('التحقق من نتيجة المعرّف السابق',()=>void lookup()),retry=btn('إعادة المحاولة بالطلب نفسه',()=>void repeat());
+ const refresh=btn('تحديث الحالة والبيانات',()=>void load()),submit=btn('حفظ (تجريبي)',()=>void execute()),recover=btn('هل حُفظت العملية السابقة؟',()=>void lookup()),retry=btn('إعادة المحاولة',()=>void repeat());
  refresh.id='ff360FinRefresh';submit.id='ff360FinSubmit';recover.id='ff360FinRecover';retry.id='ff360FinRetry';
  let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={};
  const ctx=()=>{const v=centerRead(),selected=branch.value,scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(selected)&&v.branch_scope.some(x=>x.branch_id===selected)&&(!scope||scope===selected)?{branch_id:selected,business_date:v.business_day}:null;};
@@ -7143,9 +7195,9 @@ function appendManagerLinkedPreview(body){
  channel.append(new Option('طلب توصيل','delivery'),new Option('حجز استلام','reservation'));
  const status=create('p','ff360-muted','حدد الفرع ونوع المصدر ثم حدّث القائمة.');status.id='ff360LinkedStatus';status.setAttribute('role','status');
  const result=create('div');result.id='ff360LinkedResult';result.hidden=true;
- const refresh=btn('تحديث المصادر',()=>void load()),verify=btn('معاينة المصدر خادميًا',()=>void submit());refresh.id='ff360LinkedRefresh';verify.id='ff360LinkedVerify';
+ const refresh=btn('تحديث المصادر',()=>void load()),verify=btn('معاينة',()=>void submit());refresh.id='ff360LinkedRefresh';verify.id='ff360LinkedVerify';
  const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
- const save=btn('حفظ مسودة تطويرية مرتبطة',()=>void persist()),check=btn('استرجاع المسودة / التحقق من الحفظ',()=>void recoverDraft());
+ const save=btn('حفظ مسودة مرتبطة (تجريبي)',()=>void persist()),check=btn('فتح المسودة',()=>void recoverDraft());
  save.id='ff360LinkedSave';check.id='ff360LinkedCheck';
  const recover=create('input');recover.id='ff360LinkedRecoverSource';recover.type='text';recover.maxLength=36;recover.autocomplete='off';recover.setAttribute('aria-label','معرف المصدر لاسترجاع المسودة');recover.style.cssText='width:100%;min-width:0;max-width:100%';
  const saveStatus=create('p','ff360-muted','');saveStatus.id='ff360LinkedSaveStatus';saveStatus.setAttribute('role','status');
@@ -7270,10 +7322,10 @@ function appendManagerPosPreview(body){
  const payments=create('div','ff360-actions'),inputs={};for(const [key,label] of POS_RECEIPT_METHODS){const wrap=create('label','',label+' — مبلغ مقترح'),input=create('input');input.type='text';input.inputMode='decimal';input.maxLength=13;input.autocomplete='off';input.name=key;input.setAttribute('aria-label',label+' — مبلغ مقترح');input.style.cssText='display:block;width:100%;min-width:0;max-width:100%';wrap.style.minWidth='0';wrap.append(input);payments.append(wrap);inputs[key]=input;}
  const status=create('p','ff360-muted','حدد الفرع بعد تحقق بيانات اليوم التشغيلي.');status.setAttribute('role','status');status.id='ff360ManagerPosStatus';
  const result=create('div');result.id='ff360ManagerPosResult';result.hidden=true;
- const verify=btn('تحقق خادمي من المعاينة',()=>void submit());verify.id='ff360ManagerPosVerify';verify.disabled=true;
+ const verify=btn('تحقق من المعاينة',()=>void submit());verify.id='ff360ManagerPosVerify';verify.disabled=true;
  const printButtons=[58,80].map(width=>{const b=btn('طباعة معاينة '+width+' ملم',()=>void submit(width));b.dataset.ff360ManagerPreviewPrint=String(width);b.disabled=true;return b;});const printControls=create('div','ff360-actions');printControls.append(...printButtons);
- const saveBtn=btn('حفظ مسودة تطويرية',()=>void saveDraft());saveBtn.id='ff360ManagerDraftSave';saveBtn.disabled=true;
- const checkBtn=btn('استعلام عن نتيجة الحفظ',()=>void checkDraft());checkBtn.id='ff360ManagerDraftCheck';checkBtn.disabled=true;
+ const saveBtn=btn('حفظ مسودة (تجريبي)',()=>void saveDraft());saveBtn.id='ff360ManagerDraftSave';saveBtn.disabled=true;
+ const checkBtn=btn('هل حُفظت المسودة؟',()=>void checkDraft());checkBtn.id='ff360ManagerDraftCheck';checkBtn.disabled=true;
  const saveStatus=create('div');saveStatus.id='ff360ManagerDraftStatus';saveStatus.setAttribute('role','status');
  const reviewDate=create('input');reviewDate.type='date';reviewDate.id='ff360ManagerDraftDate';reviewDate.setAttribute('aria-label','يوم المسودات المحفوظة');reviewDate.style.cssText='width:100%;min-width:0;max-width:100%';
  const reviewBtn=btn('عرض المسودات المحفوظة',()=>void reviewDrafts(null));reviewBtn.id='ff360ManagerDraftReview';
@@ -7305,7 +7357,7 @@ function appendManagerPosPreview(body){
  function syncControls(){const ctx=currentContext(),valid=!!(ctx&&draft&&draft.key===JSON.stringify(ctx)),locked=Boolean(pendingSave||savedDraft||saveBusy);
  if(verifiedAt&&(!valid||Date.now()-verifiedAt>60000)){clearResult();if(!locked)say('انتهت صلاحية المعاينة؛ أعد التحقق الخادمي.');}
  pick.disabled=!ctx||locked;clearBtn.disabled=(!draft&&!busy)||Boolean(pendingSave||saveBusy);choose.disabled=!centerRead()||!!scopeValue()||Boolean(pendingSave||saveBusy);list.inert=locked;payments.hidden=!valid;payments.style.display=valid?'flex':'none';for(const x of Object.values(inputs))x.disabled=!valid||locked;verify.disabled=!valid||busy||locked||!proposed();for(const b of printButtons)b.disabled=verify.disabled||!verifiedAt;
- saveBtn.textContent=pendingSave?'إعادة الحفظ بنفس المعرّف':'حفظ مسودة تطويرية';saveBtn.disabled=!valid||busy||saveBusy||!!savedDraft||(!pendingSave&&(!verifiedProof||verifiedProof.draft!==draft||!verifiedAt))||!!pendingSave&&!pendingSave.canRetry;
+ saveBtn.textContent=pendingSave?'إعادة الحفظ':'حفظ مسودة (تجريبي)';saveBtn.disabled=!valid||busy||saveBusy||!!savedDraft||(!pendingSave&&(!verifiedProof||verifiedProof.draft!==draft||!verifiedAt))||!!pendingSave&&!pendingSave.canRetry;
  checkBtn.disabled=!valid||!pendingSave||saveBusy;reviewDate.disabled=!ctx||reviewBusy;reviewBtn.disabled=!ctx||reviewBusy||!reviewDay(ctx);
 }
  function syncScope(){
@@ -7399,10 +7451,29 @@ async function draftTransport(connection,p,current){
  }
  panel.append(create('h2','','معاينة البيع المحلي — المدير العام'),create('p','ff360-muted','تحقق من الأصناف والأسعار والدفع المقترح خادميًا. حفظ المسودة إجراء مستقل للأصناف فقط دون فاتورة أو تحصيل أو ترحيل.'),branchLabel,area,controls,list,total,payments,verify,printControls,status,result,saveControls,saveStatus,create('h3','','المسودات المحلية المحفوظة — مراجعة فقط'),reviewControls,reviewResult);body.append(panel);syncScope();
 }
-function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const header=create('header','ff360-header');const brand=create('div','ff360-brand');const logo=create('img','ff360-logo');logo.src=FF_OFFICIAL_LOGO;logo.alt='الشعار الرسمي لفريش فرايز';brand.append(logo,create('strong','','FRESH FRIES 360'));const controls=create('div','ff360-actions');if(view!=='home')controls.append(btn('الرئيسية',showHome));controls.append(btn('المظهر',()=>{$x('ffx-theme-toggle')?.click();schedule()}),btn('الإعدادات',()=>showRoute('settings')),btn('تبديل الحساب',()=>legacyNavigate('logout')),btn('خروج',()=>legacyNavigate('logout')));header.append(brand,controls);home.append(header);const body=create('div','ff360-body');home.append(body);
- if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;body.append(title,create('p','ff360-muted','منظومة واحدة لجميع الإدارات — وظائف قائمة بحسب الصلاحيات، ووحدات قيد التطوير.'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const comparison=create('section','ff360-module');comparison.dataset.ff360BranchComparison='';body.append(comparison);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';body.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;body.append(orderResults);const grid=create('div','ff360-grid');body.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
+// The branch chosen here is the one the whole page already uses; the select in the general dashboard stays the source.
+function branchPicker(){
+ const source=$x('ffx-branch'),pick=create('select','ffx-branch');pick.dataset.ff360Branch='';pick.setAttribute('aria-label','الفرع');
+ pick.onchange=()=>{if(!guard())return;source.value=pick.value;source.dispatchEvent(new Event('change',{bubbles:true}))};
+ return pick;
+}
+const WAITING=[['late','الطلبات المتأخرة'],['orders','طلبات بلا موصل'],['changes','تعديلات الطلبات'],['cases','الشكاوى والتظلمات'],['applications','طلبات الانضمام']];
+function waitingToday(){
+ const box=create('section','ff360-waiting');box.append(create('h2','','ما ينتظرني اليوم'));const row=create('div','ff360-actions');box.append(row);
+ for(const [key,label] of WAITING){if(!permitted(key))continue;const b=btn('',()=>showRoute(key));b.dataset.ff360Waiting=key;b.append(create('span','',label),create('b',''));row.append(b)}
+ return box;
+}
+// Counts only what this page has already read; the other entries open their list without a number.
+function paintHomeTop(){
+ const pick=home.querySelector('[data-ff360-branch]'),source=$x('ffx-branch');if(!pick||!source)return;
+ if(pick.innerHTML!==source.innerHTML)pick.innerHTML=source.innerHTML;if(pick.value!==source.value)pick.value=source.value;
+ const counts={late:Number($x('ffx-alert-num').textContent)||0,orders:visibleOrders().filter(o=>(o.phase||o.status)==='unassigned').length};
+ for(const b of home.querySelectorAll('[data-ff360-waiting]')){const n=counts[b.dataset.ff360Waiting],el=b.lastElementChild,next=n?String(n):'';if(el.textContent!==next)el.textContent=next;b.classList.toggle('ff360-primary',!!n)}
+}
+function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const body=create('div','ff360-body');home.append(body);
+ if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;const top=create('div','ff360-toolbar');top.append(title,branchPicker());const modulesAt=create('div','ff360-home-modules');body.append(top,waitingToday(),modulesAt,create('h2','','مؤشرات اليوم'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const comparison=create('section','ff360-module');comparison.dataset.ff360BranchComparison='';body.append(comparison);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';modulesAt.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;modulesAt.append(orderResults);const grid=create('div','ff360-grid');modulesAt.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
  const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
- const grid=create('div','ff360-grid');body.append(grid);for(const k of m[3]){const label=labels.get(k)?.[0]||k;const b=btn(label,()=>showRoute(k),'ff360-module ff360-module-link');b.dataset.route=k;b.disabled=!permitted(k);if(b.disabled)b.title='غير متاح للصلاحية الحالية';grid.append(b)}if(!m[3].length)body.append(create('p','ff360-notice','هذه الوحدة قيد التطوير، وأقسامها الجاهزة أدناه. الترحيل والتشغيل التجاري مغلقان.'));
+ const grid=create('div','ff360-grid');body.append(grid);for(const k of m[3]){const label=labels.get(k)?.[0]||k;const b=btn(label,()=>showRoute(k),'ff360-module ff360-module-link');b.dataset.route=k;b.disabled=!permitted(k);if(b.disabled)b.append(create('span','ff360-state','غير متاح لحسابك أو لم يُفعّل بعد'));grid.append(b)}if(!m[3].length)body.append(create('p','ff360-notice','هذه الوحدة قيد التطوير، وأقسامها الجاهزة أدناه. الترحيل والتشغيل التجاري مغلقان.'));
  // A long page: its own headings, read when the list is opened because some sections arrive later.
  const jump=create('details','ff360-module'),jumpTo=create('div','ff360-actions'),jumpName=create('summary','','الانتقال إلى قسم في هذه الصفحة');jump.dataset.ff360Sections='';jumpName.style.cssText='min-height:44px;display:flex;align-items:center;cursor:pointer';jump.append(jumpName,jumpTo);body.append(jump);
  jump.ontoggle=()=>{jumpTo.replaceChildren();if(!jump.open)return;for(const h of body.querySelectorAll('h2,h3')){const name=h.textContent.trim();if(!name||h.closest('article')||!h.getClientRects().length)continue;const go=btn(name,()=>{jump.open=false;h.tabIndex=-1;h.style.scrollMarginTop=(topbar.offsetHeight+12)+'px';h.scrollIntoView({block:'start'});h.focus({preventScroll:true})});go.style.textAlign='start';jumpTo.append(go);}};
@@ -7437,7 +7508,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   clearForm();
   async function request(body){const {data:session,error}=await client.auth.getSession();if(!alive()||error||!session?.session?.access_token)throw Error('session');const res=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+session.session.access_token},body:JSON.stringify(body)});const v=await res.json();if(!res.ok||!v.ok)throw Error(v.error||'unavailable');return v.result;}
   function locked(v){busy=v;load.disabled=v;add.disabled=v||!loaded;chooser.disabled=v||!loaded;save.disabled=v;for(const i of Object.values(inputs))i.disabled=v;}
-  const load=btn('قراءة / تحديث البيانات',async()=>{if(busy||!alive())return;locked(true);status.textContent='جاري القراءة…';try{const result=await request({action:'list',domain});if(!alive())return;if(!Array.isArray(result.rows)||result.source!=='knowledge_hub_mirror')throw Error('invalid');records=result.rows;chooser.replaceChildren(new Option('اختر سجلًا',''));for(const r of records)chooser.add(new Option(String(r.data?.name||r.record_key),String(r.record_key)));clearForm();loaded=true;status.textContent='عدد السجلات: '+records.length+' · نسخة '+result.revision;}catch(e){if(alive()){loaded=false;records=[];chooser.replaceChildren();clearForm();status.textContent='تعذر قراءة المصدر. تحقق من الجلسة والاتصال.';}}finally{if(alive())locked(false);}});
+  const load=btn('تحديث البيانات',async()=>{if(busy||!alive())return;locked(true);status.textContent='جاري القراءة…';try{const result=await request({action:'list',domain});if(!alive())return;if(!Array.isArray(result.rows)||result.source!=='knowledge_hub_mirror')throw Error('invalid');records=result.rows;chooser.replaceChildren(new Option('اختر سجلًا',''));for(const r of records)chooser.add(new Option(String(r.data?.name||r.record_key),String(r.record_key)));clearForm();loaded=true;status.textContent='عدد السجلات: '+records.length+' · نسخة '+result.revision;}catch(e){if(alive()){loaded=false;records=[];chooser.replaceChildren();clearForm();status.textContent='تعذر قراءة المصدر. تحقق من الجلسة والاتصال.';}}finally{if(alive())locked(false);}});
   const add=btn('إضافة سجل جديد',()=>{if(!busy&&loaded&&alive()){chooser.value='';show(null);}});add.disabled=true;
   chooser.onchange=()=>{if(!busy&&alive()){const r=records.find(x=>String(x.record_key)===chooser.value);if(r)show(r);else clearForm();}};
   form.onsubmit=async e=>{e.preventDefault();if(busy||!alive()||!form.reportValidity())return;const patch={};for(const [k] of fields){const val=inputs[k].value.trim();if(!selected||val!==String(selected.data?.[k]??''))patch[k]=val||null;}if(!Object.keys(patch).length){status.textContent='لا تغييرات للحفظ.';return;}
@@ -7609,7 +7680,7 @@ function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allo
   frame.src='https://menu.freshfriesz.com/?ff360=items';body.append(frame);
  }
 }
-function sync(){pending=false;const id=identity();if(!id){actor=null;navEpoch='';signature='';currentModule=currentRoute=null;view='home';clearScope();home.hidden=true;home.replaceChildren();back.hidden=true;return}if(id!==actor){actor=id;navEpoch=crypto.randomUUID?.()||String(Date.now())+Math.random();view='home';currentModule=currentRoute=null;signature='';recordCenterView(true);scope();navSig='';setSidebarNav();window.scrollTo(0,0)}if(view==='route'&&!permitted(currentRoute)){view='module';currentRoute=null;recordCenterView(true);scope();signature=''}render();paintCenter();}
+function sync(){pending=false;const id=identity();if(!id){actor=null;navEpoch='';signature='';currentModule=currentRoute=null;view='home';clearScope();home.hidden=true;home.replaceChildren();back.hidden=true;return}if(id!==actor){actor=id;navEpoch=crypto.randomUUID?.()||String(Date.now())+Math.random();view='home';currentModule=currentRoute=null;signature='';recordCenterView(true);scope();navSig='';setSidebarNav();window.scrollTo(0,0)}if(view==='route'&&!permitted(currentRoute)){view='module';currentRoute=null;recordCenterView(true);scope();signature=''}render();paintCenter();paintHomeTop();}
 function schedule(){if(!pending){pending=true;requestAnimationFrame(sync)}}
 back.onclick=showHome;
 navigate=function(key){if(!identity()){legacyNavigate(key);return}if(key==='home'){showHome();return}if(routeModule.has(key)){showRoute(key);return}legacyNavigate(key)};
@@ -7654,10 +7725,10 @@ let scSig='';function drawShortcuts(){
  if(!root.children.length)root.innerHTML='<div class="ffx-empty">لا تتوفر اختصارات ضمن صلاحياتك.</div>';
 }
 const mobileRoutes={
- manager:[['الرئيسية','home','home'],['التشغيل','orders','orders'],['التقارير','report','reports'],['تحكم المدير','grid','studio']],
- supervisor:[['الرئيسية','home','home'],['الطلبات','orders','orders'],['الموصلون','bike','drivers'],['التقارير','report','reports']],
- customer_service:[['وارد','orders','orders'],['طلب جديد','plus','new'],['المتأخرة','alert','late'],['العملاء','users','customers']],
- cashier:[['طلبات','orders','cashier'],['حجز','plus','reservations'],['البرجر','grid','burger'],['ملخص الوردية','report','reports']],
+ manager:[['الرئيسية','home','home'],['الطلبات','orders','orders'],['المتأخرة','alert','late'],['التقارير','report','reports']],
+ supervisor:[['الطلبات','orders','orders'],['المتأخرة','alert','late'],['الموصلون','bike','drivers'],['التقارير','report','reports']],
+ customer_service:[['الوارد','orders','orders'],['طلب جديد','plus','new'],['المتأخرة','alert','late'],['العملاء','users','customers']],
+ cashier:[['الكاشير','orders','cashier'],['البرجر','grid','burger'],['الحجوزات','calendar','reservations'],['الوردية','report','reports']],
  driver:[['طلباتي','bike','driver'],['العروض','bell','offers'],['دوامي','clock','attendance'],['التظلمات','message','cases']]
 };
 let mobSig='';function drawMobile(){
@@ -7744,7 +7815,7 @@ window.addEventListener('ff-luxe-session-reset',()=>{activeCardLayout=null;activ
 function paintOrders(){const container=$x('ffx-order-list');const active=visibleOrders().filter(o=>o.phase!=='delivered'&&!['cancelled','delivered'].includes(o.status));if(!userLogged()){container.innerHTML='<div class="ffx-empty">بعد تسجيل الدخول ستظهر الطلبات الحية المتاحة لحسابك.</div>';return}if(!active.length){container.innerHTML='<div class="ffx-empty">لا توجد طلبات مفتوحة ضمن الفرع المحدد.</div>';return}container.innerHTML=active.slice(0,5).map(o=>{const state=o.phase||'unassigned',tags={unassigned:'بانتظار الإسناد',assigned:'بانتظار الاستلام',on_way:'في الطريق',arrived:'وصل العميل'},status=tags[state]||String(o.status||'قيد التنفيذ'),cl=state==='unassigned'?'waiting':state==='arrived'?'good':'';return `<div class="ffx-order"><div class="ffx-order-main"><strong>طلب #${h(o.number)} <span class="ffx-status ${cl}">${h(status)}</span></strong><p>${h((data?.branches||[]).find(b=>b.id===o.branch_id)?.name||'الفرع')}${o.area?' • '+h(o.area):''} • ${h(window.ffContentStudio?.notice('notices.order_summary',o.driver_name||'موصل غير محدد',o.number,o.branch_id)??(o.driver_name||'موصل غير محدد'))}</p></div><button class="ffx-smallbtn" data-ffx-order="${h(o.number)}">متابعة ${icon('arrow','sm')}</button></div>`}).join('');container.querySelectorAll('[data-ffx-order]').forEach(b=>b.onclick=()=>focusOrder(b.dataset.ffxOrder))}
 function focusOrder(num){if(roleAllowed('orders')){const search=$x('orderSearch');if(search){search.value=num;search.dispatchEvent(new Event('input',{bubbles:true}))}navigate('orders')}else if(roleAllowed('driver'))navigate('driver');else if(roleAllowed('cashier'))navigate('cashier');else showToast('تفاصيل الطلب غير متاحة لهذا الدور')}
 function paintStatus(){const online=userLogged();$x('ffx-connection-state').textContent=online?'متصل بالحساب':'غير مسجل';$x('ffx-last-update').textContent=online?`تعرض هذه الصفحة بيانات الحساب الحالي. يتم تحديثها مع دورة النظام الأساسية.`:'تسجيل الدخول مطلوب لعرض البيانات الحية.';$x('ffx-live').innerHTML=`<i class="ffx-live-dot" style="background:${online?'#ff3b4a':'#8a8a90'}"></i> ${online?'بيانات حية':'غير متصل'}`;$x('ffx-profile-name').textContent=online?String(user?.email||user?.phone||'مستخدم'): 'نظام فريش فرايز';$x('ffx-profile-role').textContent=online?({manager:'المدير العام',driver:'بوابة الموصل',cashier:'الكاشير',customer_service:'خدمة العملاء',supervisor:'المشرف'}[data.role]||data.role):'لم يتم تسجيل الدخول';$x('ffx-hero-title').textContent=online?({manager:'إدارة ذكية، ورؤية أوضح لكل فرع',driver:'توصيلاتك... بوضوح وسرعة',cashier:'كل طلب في وقته الصحيح',customer_service:'خدمة سريعة، وتجربة عميل أجمل',supervisor:'متابعة دقيقة في كل لحظة'}[data.role]||'مساحة العمل الذكية'):'التحكم في كل التفاصيل، من شاشة واحدة';$x('ffx-hero-new').style.display=roleAllowed('new')?'':'none';$x('ffx-hero-reserve').style.display=roleAllowed('reservations')&&['manager','customer_service'].includes(data?.role)?'':'none';doc.querySelectorAll('[data-ffx-nav="orders"]').forEach(b=>b.hidden=!roleAllowed('orders'));$x('ffx-hero-overdue').style.display=roleAllowed('late')?'':'none';$x('ffx-overdue').style.display=roleAllowed('late')?'':'none'}
-function paintAll(){if(currentKey!==key()){currentKey=key();prefs=readPrefs();ff66Reset();applyPrefs()}setSidebarNav();drawMobile();setBranchOptions();ensureAlertScope();paintKpis();void refreshDailyKpi();paintOrders();drawShortcuts();paintStatus();window.ffDashboardStudio?.sync();window.ffContentStudio?.sync();window.ffContentDelegation?.sync();updateBadge()}
+function paintAll(){if(currentKey!==key()){currentKey=key();prefs=readPrefs();ff66Reset();applyPrefs()}openWorkHome();setSidebarNav();drawMobile();setBranchOptions();ensureAlertScope();paintKpis();void refreshDailyKpi();paintOrders();drawShortcuts();paintStatus();window.ffDashboardStudio?.sync();window.ffContentStudio?.sync();window.ffContentDelegation?.sync();updateBadge()}
 $x('ffx-branch').onchange=()=>{setSidebarNav();ensureAlertScope();paintKpis();drawShortcuts();void refreshDailyKpi();paintOrders();void updateOverdue(true)};
 $x('ffx-refresh').onclick=()=>navigate('refresh');$x('ffx-kpi-reload').onclick=()=>{void refreshDailyKpi(true);navigate('refresh')};$x('ffx-bell').onclick=()=>roleAllowed('late')?navigate('late'):roleAllowed('messages')?navigate('messages'):showToast('لا توجد تنبيهات متاحة لحسابك');
 $x('ffx-hero-new').onclick=()=>navigate('new');$x('ffx-hero-reserve').onclick=()=>{if(['manager','customer_service'].includes(data?.role))ff49OpenReservations();else showToast('الحجز متاح لخدمة العملاء والمدير فقط')};$x('ffx-hero-overdue').onclick=()=>navigate('late');$x('ffx-open-alerts').onclick=()=>{const b=originalButton('late');if($x('ff40AlertsBtn')&&!$x('ff40AlertsBtn').classList.contains('hidden'))$x('ff40AlertsBtn').click();setTimeout(()=>{const el=$x('ff40AlertsPanel');if(el&&!el.classList.contains('hidden'))scrollToEl(el)},120)};
@@ -7815,7 +7886,29 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
  function categoryOf(i){const c=normalized(i.category||'');if(i.kind==='offer'||i.type==='offer')return 'العروض';if(c){if(/رئيس|وجبات|مقبلات/.test(c))return 'الأصناف الرئيسية';if(/برجر|برغر/.test(c))return 'البرجر';if(/سمبوس/.test(c))return 'السمبوسة';if(/اضاف/.test(c))return 'الإضافات';if(/مشروب/.test(c))return 'المشروبات';if(/عروض/.test(c))return 'العروض'}return byName(i.name)}
  function status(s,isError=false){const el=$('ffbParseStatus');el.textContent=s;el.classList.toggle('ffb-error',isError)}
  function image(i){if(!i.image_path||typeof client==='undefined'||!client)return '';const path=String(i.image_path);if(!/^(menu|offer)\/[0-9a-f-]{36}\.(png|jpg|jpeg|webp)$/i.test(path))return '';try{const url=client.storage.from('ff_menu_media').getPublicUrl(path).data.publicUrl;return url+(i.image_version?'?v='+encodeURIComponent(i.image_version):'')}catch{return ''}}
- function showMode(m){mode=m;$('ffbMenuPanel').classList.toggle('hidden',m!=='menu');$('ffbTabMenu').className=m==='menu'?'primary':'outline';$('ffbTabText').className=m==='text'?'primary':'outline';if(m==='text'){$('ffbTextPanel').scrollIntoView({behavior:'smooth',block:'center'});$('ffbQuickInput').focus({preventScroll:true})}}
+ function showMode(m){mode=m;$('ffbMenuPanel').classList.toggle('hidden',m!=='menu');$('ffbTabMenu').className=m==='menu'?'primary':'outline';$('ffbTabText').className=m==='text'?'primary':'outline';if(m==='text'){orderStep(1,false);$('ffbTextPanel').scrollIntoView({behavior:'smooth',block:'center'});$('ffbQuickInput').focus({preventScroll:true})}}
+ // The step only chooses what is shown; saving still reads every field and checks it as before.
+ const orderCard=$('newItems').closest('.card');
+ function orderStep(n,move=true){
+  orderCard.dataset.ffStep=String(n);
+  const reward=$('ffRewardService');if(reward&&reward.previousElementSibling!==$('ffbMenuPanel'))$('ffbMenuPanel').after(reward);
+  for(const b of $('ffOrderSteps').children){if(b.dataset.ffOrderStep===String(n))b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}
+  $('ffOrderBack').hidden=n===1;$('ffOrderNext').hidden=n===3;
+  if(n===2)void load();
+  if(move&&orderCard.getClientRects().length)orderCard.scrollIntoView({block:'start'});
+ }
+ function nextStep(){
+  const n=Number(orderCard.dataset.ffStep);
+  if(n===1)for(const [id,text] of [['newBranch','اختر الفرع'],['newPhone','اكتب هاتف العميل'],['newArea','اكتب المنطقة']])if(!$(id).value.trim()){
+   const pasted=id!=='newBranch'&&$('ffbQuickInput').value.trim();
+   status(pasted?'اضغط «تحليل الأسطر ومعاينتها» لنقل البيانات الملصقة، أو '+text+'.':text+' للمتابعة.',true);
+   if(!pasted)$(id).focus();return;
+  }
+  if(n===2&&!$('newItems').value.trim())return status('اختر صنفًا واحدًا على الأقل للمتابعة.',true);
+  status('');orderStep(n+1);
+ }
+ $('ffOrderSteps').onclick=e=>{const b=e.target.closest('[data-ff-order-step]');if(b)orderStep(Number(b.dataset.ffOrderStep))};
+ $('ffOrderNext').onclick=nextStep;$('ffOrderBack').onclick=()=>orderStep(Number(orderCard.dataset.ffStep)-1);
  // A clean draft is started explicitly or only after successful server submission.
  function resetDraft(){
    for(const id of ['newPhone','newArea','newFee','newNotes','newItems','newCustomerName','newFullAddress','ffbQuickInput','ffbMenuSearch']){
@@ -7868,6 +7961,7 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
   }
   const total=document.createElement('div');total.className='ffb-v2-total';
   total.innerHTML='<span>الأصناف المختارة <b>'+count+'</b></span><strong>'+sum.toLocaleString('ar-YE')+' ريال</strong>';panel.append(total);
+  $('ffOrderTotal').textContent=count?count+' صنف · '+sum.toLocaleString('ar-YE')+' ريال':'لا أصناف بعد';
   if(!count){const note=document.createElement('div');note.className='ffb-v2-empty';note.textContent='اختر صنفًا من المنيو، أو انتقل إلى الكتابة السريعة';panel.prepend(note)}
   if(editor?.canUndo(area)){const undo=document.createElement('button');undo.id='ffbUndoCart';undo.type='button';undo.className='outline';undo.textContent='تراجع عن آخر تعديل للسلة';undo.onclick=()=>{editor.undo(area);renderCart();render()};panel.append(undo)}
  }
@@ -7892,7 +7986,7 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
    if(!parsed.errors.length){
     const buttons=document.createElement('div');buttons.className='actions ffb-quick-review-buttons';buttons.style.cssText='display:flex;flex-direction:column;align-items:stretch;gap:11px;margin-top:16px';
     const use=document.createElement('button');use.id='ffbQuickCommit';use.className='primary';use.type='button';use.textContent='نقل البيانات إلى الطلب';
-    use.onclick=()=>{if(!current())return;if(parsed.meta.kind==='reservation')return status('هذا حجز استلام وليس طلب توصيل',true);fillFromParsed(parsed);status('تم نقل الأصناف والملاحظات. راجع البيانات قبل الاعتماد.')};buttons.append(use);
+    use.onclick=()=>{if(!current())return;if(parsed.meta.kind==='reservation')return status('هذا حجز استلام وليس طلب توصيل',true);fillFromParsed(parsed);orderStep(3);status('تم نقل الأصناف والملاحظات. راجع البيانات قبل الاعتماد.')};buttons.append(use);
     if(parsed.meta.kind==='reservation'){const booking=document.createElement('button');booking.id='ffbQuickReservation';booking.className='outline';booking.type='button';booking.textContent='فتح حجز الكاشير';booking.onclick=()=>{if(!current())return;const trigger=$('ff49ReservationsBtn');if(!trigger||trigger.classList.contains('hidden'))return status('الحجوزات غير متاحة',true);trigger.click();setTimeout(()=>{const target=$('ff49ReserveItems');if(target&&current()){target.value=parsed.items.map(i=>i.qty+' '+i.name+(i.item_notes?' '+i.item_notes:'')+' | '+i.price).join('\n');$('ff49ReserveName').value=parsed.meta.customer||$('newCustomerName').value;$('ff49ReservePhone').value=parsed.meta.phone||$('newPhone').value;$('ff49ReserveBranch').value=$('newBranch').value;$('ff49ReserveNotes').value=parsed.notes}},50)};buttons.append(booking)}
     // New shortcuts remain in the exact same button group, immediately after Transfer.
     if(parsed.meta.kind!=='reservation'){
@@ -7958,8 +8052,8 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
   const input=ff49DeliveryInput(p);
   const {p_branch:branch,p_phone:phone,p_area:area,p_delivery_fee:fee,p_customer_name:name,p_full_address:address,p_notes:notes}=input;
   if(!branch||!data?.branches?.some(b=>b.id===branch))throw Error('اختر فرعًا مصرحًا به');
-  if(!phone){$('newPhone').focus();throw Error('هاتف العميل مطلوب')}
-  if(!area){$('newArea').focus();throw Error('المنطقة مطلوبة')}
+  if(!phone){orderStep(1);$('newPhone').focus();throw Error('هاتف العميل مطلوب')}
+  if(!area){orderStep(1);$('newArea').focus();throw Error('المنطقة مطلوبة')}
   const box=$('ffLuxeDriverCandidate');let candidate='🛵 الموصل المتوقع: لا يمكن تحديده';
   if(branch){
    box.textContent='🛵 جارٍ فحص الموصل المتوقع...';
@@ -7989,10 +8083,10 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
  };
  // Avoid reloading catalog repeatedly during a draft. A live forced refresh remains available.
  const originalReset=resetUI;resetUI=function(){originalReset();for(const id of ['newPhone','newArea','newFee','newNotes','newItems','newCustomerName','newFullAddress','ffbQuickInput','ffbMenuSearch'])$(id).value='';reviewSequence++;reviewedInput=null;cart.clear();catalog=[];loaded=false;category='الكل';autoNotes='';previewReady=false;layer.classList.add('hidden');renderCart()};
- renderCart();
+ renderCart();orderStep(1,false);
  // No background data mutation: loading is tied to entering the order screen.
  const triggerNew=document.getElementById('ffx-hero-new');triggerNew?.addEventListener('click',()=>void load());
- window.addEventListener('ff:open-order',()=>void load());
+ window.addEventListener('ff:open-order',()=>{orderStep(Number(orderCard.dataset.ffStep),false);void load()});
 })();
 
 </script>
@@ -8015,7 +8109,7 @@ opts.forEach(x=>{const b=document.createElement('button');b.className='ff2-actio
 function open(){prevFocus=document.activeElement;panel.classList.add('ff2-open');render();$('ff2-search').focus();}
 function close(){panel.classList.remove('ff2-open');prevFocus?.focus?.();}
 launch.addEventListener('click',open);$('ff2-close').addEventListener('click',close);panel.addEventListener('click',e=>{if(e.target===panel)close()});$('ff2-search').addEventListener('input',render);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('ff2-open')){close();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();panel.classList.contains('ff2-open')?close():open()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('ff2-open')){close();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const one=$('ffA06GlobalSearch');if(visible(one)&&!panel.classList.contains('ff2-open')){one.click();return}panel.classList.contains('ff2-open')?close():open()}});
 function net(){network.style.display=navigator.onLine?'none':'block'}window.addEventListener('online',net);window.addEventListener('offline',net);net();
 })();
 </script>
@@ -8147,7 +8241,7 @@ function net(){network.style.display=navigator.onLine?'none':'block'}window.addE
 </style>
 <button type="button" id="ff5-launch">🧭 غرفة العمليات</button>
 <div id="ff5-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="ff5-title"><div class="ff5-shell" tabindex="-1">
- <div class="ff5-head"><div><h2 id="ff5-title">غرفة العمليات الموحدة · المرحلة الخامسة</h2><small id="ff5-updated">متابعة الحالات حسب صلاحيات الحساب</small></div><div class="ff5-tools"><button id="ff5-refresh">تحديث مباشر</button><button id="ff5-export">تصدير المتابعة CSV</button><button id="ff5-close" class="outline">إغلاق</button></div></div>
+ <div class="ff5-head"><div><h2 id="ff5-title">غرفة العمليات الموحدة</h2><small id="ff5-updated">متابعة الحالات حسب صلاحيات الحساب</small></div><div class="ff5-tools"><button id="ff5-refresh">تحديث مباشر</button><button id="ff5-export">تصدير المتابعة CSV</button><button id="ff5-close" class="outline">إغلاق</button></div></div>
  <div class="ff5-banner">هذه اللوحة تعرض الطلبات التي أتاحتها قاعدة البيانات لحسابك، وتساعدك على الوصول إلى أزرار التشغيل الأصلية. لا تغيّر المراحل من تلقاء نفسها، ولا تُعتبر بديلًا عن صلاحيات Supabase. عداد العروض تقديري من وقت انتهاء العرض المسجل؛ ولا يعيد إسناد الطلب تلقائيًا.</div>
  <div id="ff5-summary" class="ff5-summary"></div>
  <div class="ff5-controls"><label>بحث الطلب / المنطقة<input id="ff5-search" autocomplete="off" placeholder="رقم الطلب أو المنطقة"></label><label>الفرع<select id="ff5-branch"><option value="">جميع الفروع المسموحة</option></select></label><label>أقدم من (دقيقة)<input id="ff5-age" type="number" min="30" max="30" value="30" readonly></label><label>الترتيب<select id="ff5-sort"><option value="priority">الأولوية التشغيلية</option><option value="old">الأقدم أولًا</option><option value="new">الأحدث أولًا</option></select></label></div>
@@ -9713,7 +9807,8 @@ function context(area,burger=false){
    orderId=area.id==='ff50RequestItems'?ff50RequestOrderId:area.id==='ff52LateItems'?ff52LateOrderId:activeAdditionForm;
    branch=(data?.orders||[]).find(x=>x.id===orderId)?.branch_id||'';
   }
-  if(!area.getClientRects().length)fail('افتح شاشة الأصناف أولًا');
+  // The new-order form shows one step at a time; its item text may be on another step of the same open form.
+  if(!(area.closest('#serviceOnly')||area).getClientRects().length)fail('افتح شاشة الأصناف أولًا');
  }
  const name=branchNameFor(branch,select);if(!branch||!name)fail('حدد فرعًا تشغيليًا مصرحًا به قبل اختيار الأصناف');
  return {actor,role:r,orderId,branchId:String(branch),branch:name,scope:burger?'burger':'order',target:burger?'burger':area.id};
