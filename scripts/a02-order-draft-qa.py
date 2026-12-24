@@ -192,7 +192,8 @@ with sync_playwright() as pw:
          const host=document.createElement('div');document.body.append(host);
          const messages=[],requests=[];let next=null,pending=null,refreshes=0;
          const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
-         rpc=async(name,args)=>{requests.push({name,args});if(pending)return await pending;return structuredClone(next)};
+         // The page's own background reads keep their fixture and are not counted.
+         rpc=async(name,args)=>{if(!['ff49_reservation_transition','ff52_late_driver_decide'].includes(name))return original.rpc(name,args);requests.push({name,args});if(pending)return await pending;return structuredClone(next)};
          toast=s=>messages.push(String(s));reload=async()=>{refreshes++};ff49RefreshReservations=async()=>{refreshes++};
          window.confirm=()=>true;window.prompt=()=> 'QA reason';
          const make=(key,value)=>{const b=document.createElement('button');b.dataset[key]=value;host.append(b);return b};

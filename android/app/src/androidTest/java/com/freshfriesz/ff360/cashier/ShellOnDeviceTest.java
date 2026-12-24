@@ -1,10 +1,18 @@
 package com.freshfriesz.ff360.cashier;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
@@ -14,6 +22,10 @@ import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -94,6 +106,142 @@ public class ShellOnDeviceTest {
         assertNotNull("no cancel button", cancel);
         cancel.click();
         until("window.__qaConfirm===false");
+    }
+
+    @Test
+    public void theOrderRingCanPlayBeforeAnyoneTouchesTheScreen() throws Exception {
+        assertEquals("nobody has touched the page", "false", js("navigator.userActivation.hasBeenActive"));
+        // One second of silence as a WAV file, played the way the page plays its ring: from a timer.
+        js("(()=>{const n=8000,b=new Uint8Array(44+n).fill(128),d=new DataView(b.buffer),t=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));t(0,'RIFF');d.setUint32(4,36+n,true);t(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,n,true);d.setUint32(28,n,true);d.setUint16(32,1,true);d.setUint16(34,8,true);t(36,'data');d.setUint32(40,n,true);const a=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));window.__qaAudio='waiting';setTimeout(()=>a.play().then(()=>{window.__qaAudio='played'},e=>{window.__qaAudio=e.name}),0);return true})()");
+        until("window.__qaAudio!=='waiting'");
+        assertEquals("\"played\"", js("window.__qaAudio"));
+        js("(window.__qaCtx=new AudioContext(),true)");
+        until("window.__qaCtx.state==='running'");
+    }
+
+    @Test
+    public void aBlankPrintWindowLeavesThePageAsItIs() throws Exception {
+        js("(window.__qaPage='same',setTimeout(()=>{window.__qaWindow=window.open('','_blank')},0),true)");
+        UiObject2 ok = device.wait(Until.findObject(By.res("android", "button1")), WAIT_MS);
+        assertNotNull("no message about printing", ok);
+        ok.click();
+        until("window.__qaWindow===null&&window.__qaPage==='same'&&!!document.getElementById('loginBtn')");
+    }
+
+    /** Answers one of Android's file screens in place of the user and keeps the request the app made. */
+    private static Instrumentation.ActivityMonitor answer(String action, Uri uri, AtomicReference<Intent> asked) {
+        Instrumentation.ActivityMonitor m = new Instrumentation.ActivityMonitor() {
+            @Override
+            public Instrumentation.ActivityResult onStartActivity(Intent intent) {
+                if (!action.equals(intent.getAction())) return null;
+                asked.set(intent);
+                return new Instrumentation.ActivityResult(uri == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK, uri == null ? null : new Intent().setData(uri));
+            }
+        };
+        InstrumentationRegistry.getInstrumentation().addMonitor(m);
+        return m;
+    }
+
+    private static Uri shared(Context app, String ending, String type) {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, "ff360-qa-" + System.nanoTime() + ending);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, type);
+        Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        assertNotNull(uri);
+        return uri;
+    }
+
+    private static byte[] read(Context app, Uri uri) throws Exception {
+        try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+            return in.readAllBytes();
+        } catch (java.io.FileNotFoundException e) {
+            return new byte[0]; // nothing written yet
+        }
+    }
+
+    @Test
+    public void aPlainPathFromTheSaveScreenIsRefused() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File mine = File.createTempFile("ff360-qa", ".csv", app.getCacheDir());
+        AtomicReference<Intent> asked = new AtomicReference<>();
+        Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(mine), asked);
+        try {
+            js(String.format(DOWNLOAD, "a.click()"));
+            for (long end = System.currentTimeMillis() + 20_000; asked.get() == null && System.currentTimeMillis() < end; ) Thread.sleep(200);
+            assertNotNull("no save screen", asked.get());
+            Thread.sleep(2000);
+            assertEquals(0, mine.length());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(m);
+            mine.delete();
+        }
+    }
+
+    private static final String DOWNLOAD = "(()=>{const u=URL.createObjectURL(new Blob(['\\ufeffصنف,1\\r\\n'],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download='FF360 QA.csv';%s;URL.revokeObjectURL(u);return true})()";
+
+    @Test
+    public void aReportDownloadIsSavedWhereTheUserChooses() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        // A detached link, as the reports page uses, then a link inside the page.
+        for (String press : new String[] {"a.click()", "document.body.append(a);a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));a.remove()"}) {
+            Uri chosen = shared(app, ".csv", "text/csv");
+            AtomicReference<Intent> asked = new AtomicReference<>();
+            Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, chosen, asked);
+            try {
+                assertEquals("true", js(String.format(DOWNLOAD, press)));
+                byte[] want = "\uFEFFصنف,1\r\n".getBytes(StandardCharsets.UTF_8);
+                for (long end = System.currentTimeMillis() + WAIT_MS; read(app, chosen).length < want.length && System.currentTimeMillis() < end; ) Thread.sleep(200);
+                assertNotNull("no save screen: " + press, asked.get());
+                assertEquals("text/csv", asked.get().getType());
+                assertEquals("FF360 QA.csv", asked.get().getStringExtra(Intent.EXTRA_TITLE));
+                assertArrayEquals(want, read(app, chosen));
+            } finally {
+                InstrumentationRegistry.getInstrumentation().removeMonitor(m);
+                app.getContentResolver().delete(chosen, null, null);
+            }
+        }
+    }
+
+    @Test
+    public void aClosedSaveScreenLeavesTheNextSaveWorking() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            AtomicReference<Intent> asked = new AtomicReference<>();
+            Instrumentation.ActivityMonitor m = answer(Intent.ACTION_CREATE_DOCUMENT, null, asked);
+            try {
+                js(String.format(DOWNLOAD, "a.click()"));
+                for (long end = System.currentTimeMillis() + 20_000; asked.get() == null && System.currentTimeMillis() < end; ) Thread.sleep(200);
+                assertNotNull("no save screen on attempt " + i, asked.get());
+                Thread.sleep(1000);
+            } finally {
+                InstrumentationRegistry.getInstrumentation().removeMonitor(m);
+            }
+        }
+    }
+
+    @Test
+    public void aPickedFileReachesThePage() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Uri uri = shared(app, ".png", "image/png");
+        AtomicReference<Intent> asked = new AtomicReference<>();
+        Instrumentation.ActivityMonitor m = answer(Intent.ACTION_GET_CONTENT, uri, asked);
+        try {
+            try (OutputStream out = app.getContentResolver().openOutputStream(uri)) {
+                out.write("QA picture".getBytes(StandardCharsets.UTF_8));
+            }
+            // A real touch anywhere on the page opens the field, as a button in the page would.
+            assertEquals("true", js("(()=>{const i=document.createElement('input');i.type='file';i.accept='.png,image/png,image/webp';i.onchange=async()=>{window.__qaFile=await i.files[0].text()};window.__qaTaps=0;window.addEventListener('click',e=>{if(e.target===i)return;window.__qaTaps++;e.preventDefault();e.stopImmediatePropagation();i.click()},true);return true})()"));
+            Thread.sleep(1000);
+            for (int i = 0; i < 5 && asked.get() == null; i++) {
+                device.click(device.getDisplayWidth() / 2, device.getDisplayHeight() / 2);
+                Thread.sleep(2000);
+            }
+            assertNotNull("no file screen after touches: " + js("window.__qaTaps"), asked.get());
+            assertArrayEquals(new String[] {"image/png", "image/webp"}, asked.get().getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
+            until("window.__qaFile==='QA picture'");
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(m);
+            app.getContentResolver().delete(uri, null, null);
+        }
     }
 
     /** Skipped until the site that serves the button is published. The session here is a stand-in: no server call succeeds with it. */

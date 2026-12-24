@@ -7,7 +7,7 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
 ## What it does and does not do
 
 - Loads only `https://freshfriesz.com` inside the app. Any other `https` link opens in the device's browser, and non-`https` navigations are dropped. Examples of links that leave the app: Google sign-in pages, which Google blocks inside WebViews; WhatsApp; maps.
-- Exposes one bridge object, `FF360NativePrinter`. It is injected through `WebViewCompat.addWebMessageListener` into **main-frame pages of exactly `https://freshfriesz.com`**, never into other origins or iframes.
+- Exposes one printer bridge object, `FF360NativePrinter`. It is injected through `WebViewCompat.addWebMessageListener` into **main-frame pages of exactly `https://freshfriesz.com`**, never into other origins or iframes.
 - The bridge can only:
   - **`list`** the devices already paired in Android's Bluetooth settings. It never scans, pairs or asks for location. Android does not say which paired devices are printers, so the page always asks the cashier to pick and confirm the device by name and address.
   - **`print`** a job to one of those paired devices. The job must be exactly the ESC/POS raster shape that `pos/print/escpos-raster.mjs` produces (`RasterJob.check`):
@@ -21,12 +21,13 @@ A thin Android app for the branch cashier tablets. It shows the existing web app
   - no cleartext traffic, no file or content access from the WebView, no mixed content, no pop-up windows;
   - app backup and device transfer are off;
   - WebView debugging is on only in debug builds.
-- **Dialogs:** the shell sets the default `WebChromeClient`, so the web app's own confirmations are shown. Without it Android answers every `confirm()` with "no" and shows nothing. Camera, microphone, location, file and new-window requests stay denied.
+- **Dialogs:** the shell sets the default `WebChromeClient`, so the web app's own confirmations are shown. Without it Android answers every `confirm()` with "no" and shows nothing. Camera, microphone, location and new-window requests stay denied.
+- **New-order ring (version 0.4.0):** the page may play its ring before anyone touches the screen, and the screen stays on while the app is open in front. The page rings only while it is visible; there are no notifications while the app is closed.
+- **Files (version 0.4.0):** a report the web app downloads (CSV, Excel, PDF or JSON, up to 16 MB) opens Android's own save screen, and the user chooses the place. A file field in the page opens Android's own file screen. The app reads and writes only the file the user chose and has no storage permission. `res/raw/page_files.js` hands the download to `FF360NativeFiles`, which exists only on the app's own origin; `PageFile` checks the name, type and size. The PDF preview inside a page is not shown by Android's WebView: save the PDF and open it. The orders report's A4 print window is not available in the app; a message says to use the device's browser.
 - **Sign-in:** staff sign in with user name, e-mail or phone number and password. That form works inside the app (checked on an emulator in CI). Google sign-in is not used for staff.
 - **Printing from the web app:** the printer test (below) for a signed-in manager or cashier, and the manager's development receipt review.
 - **Not included yet:**
   - offline sales (D2);
-  - downloads and file uploads inside the WebView;
   - a release signing key;
   - updates through a store.
 
