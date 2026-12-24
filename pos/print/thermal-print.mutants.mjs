@@ -11,10 +11,12 @@ const here = new URL('.', import.meta.url).pathname;
 const files = ['escpos-raster.mjs', 'receipt-render.mjs', 'receipt-model.mjs', 'printer-test.mjs', 'sheet-model.mjs', 'native-printer.mjs', 'thermal-print.mjs', 'build-runtime.mjs', 'thermal-print.test.mjs'];
 const mutants = {
   'sheet-model.mjs': {
-    'notes dropped': ["notes: [...(priced ? ['سعر الوحدة: ' + line.unit_price] : []), ...noteParts(line.notes, i)]", "notes: priced ? ['سعر الوحدة: ' + line.unit_price] : []"],
-    'long note cut': ["if (parts.length > MAX_NOTES) fail('line ' + i + ' note is too long to print whole');", 'parts.length = Math.min(parts.length, MAX_NOTES);'],
+    'notes dropped': ["notes: [...(priced ? ['سعر الوحدة: ' + line.unit_price] : []), ...noteParts(line.notes, 'line ' + i + ' note', MAX_NOTES)]", "notes: priced ? ['سعر الوحدة: ' + line.unit_price] : []"],
+    'long note cut': ["if (parts.length > max) fail(where + ' is too long to print whole');", 'parts.length = Math.min(parts.length, max);'],
     'unit price without total accepted': ["if ((line.unit_price === undefined) !== (line.line_total === undefined)) fail('line ' + i + ' needs both prices or neither');", ''],
     'fractional quantity accepted': ['!Number.isSafeInteger(line.quantity)', '!Number.isFinite(line.quantity)'],
+    'empty sheet accepted': ["if (!sheet.lines.length && !sheet.after?.length) fail('has nothing to print');", ''],
+    'closing lines dropped': ["[sheet.foot ?? []].flat()", "[sheet.foot ?? []].flat().slice(0, 1)"],
     'first total not marked': ['...(i === 0 ? { strong: true } : {})', ''],
   },
   'printer-test.mjs': {

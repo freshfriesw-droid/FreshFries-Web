@@ -6,7 +6,7 @@ import { PAPER_DOTS } from './escpos-raster.mjs';
 
 export const MAX_HEIGHT = 20000; // same limit as the encoder (checked by the tests)
 
-export const LIMITS = Object.freeze({ text: 160, meta: 12, lines: 200, notes: 6, totals: 12, footer: 6 });
+export const LIMITS = Object.freeze({ text: 160, meta: 12, lines: 200, notes: 6, totals: 12, footer: 16 });
 const MARGIN = 8;
 const FONT_FAMILY = '"Noto Naskh Arabic","Noto Sans Arabic","DejaVu Sans",Arial,sans-serif';
 const STYLES = Object.freeze({
@@ -79,7 +79,8 @@ export function validateReceipt(receipt) {
     }),
     footer: list(receipt.footer, LIMITS.footer, 'footer', true).map((f, i) => text(f, 'footer[' + i + ']')),
   };
-  if (out.lines.length < 1) fail('lines must have at least one entry');
+  // A slip may have no amounts and a shift report no item lines, but never neither.
+  if (out.lines.length < 1 && out.totals.length < 1) fail('must have lines or totals');
   return out;
 }
 
@@ -146,12 +147,12 @@ export function layoutReceipt(receipt, { paper = 80, measure } = {}) {
   centred('title', r.title);
   if (r.subtitle) centred('small', r.subtitle);
   if (r.meta.length) { rule(); for (const m of r.meta) pair('small', m.label, m.value); }
-  rule();
+  if (r.lines.length) rule();
   for (const l of r.lines) {
     pair('body', l.quantity + ' × ' + l.name, l.amount);
     for (const n of l.notes) for (const w of wrap('• ' + n, inner - 24, t => measure(t, 'small'))) row('small', [{ text: w, x: right - 24, align: 'right' }]);
   }
-  rule();
+  if (r.totals.length) rule();
   for (const t of r.totals) pair(t.strong ? 'strong' : 'body', t.label, t.value);
   if (r.footer.length) { rule(); for (const f of r.footer) centred('small', f); }
   const height = y + MARGIN;

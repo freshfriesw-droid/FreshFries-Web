@@ -190,6 +190,12 @@ test('a cashier sheet keeps every value, note and paper width', () => {
   slip.lines = [{ name: 'فرايز', quantity: 3 }];
   slip.after = [];
   assert.deepEqual(sheetModel(slip).lines, [{ name: 'فرايز', quantity: '3', amount: '—', notes: [] }]);
+  // A shift report or a voucher has no lines; every closing line is kept, long ones split.
+  const report = { ...sheet(), lines: [], foot: ['السبب: ' + 'سبب '.repeat(120).trim(), 'توقيع المستلم: ....'] };
+  assert.deepEqual(sheetModel(report).lines, []);
+  assert.equal(sheetModel(report).footer.join(' '), report.foot.join(' '));
+  assert.ok(sheetModel(report).footer.length > 2);
+  assert.equal(decodeRasterJob(sheetJob(report, { createCanvas })).dots, 384);
   for (const paper of [58, 80]) assert.equal(decodeRasterJob(sheetJob({ ...sheet(), paper }, { createCanvas })).dots, paper === 58 ? 384 : 576);
 });
 
@@ -199,7 +205,9 @@ test('a sheet that cannot be printed whole is refused before the bridge', async 
   const bad = [
     s => { s.paper = 76; },
     s => { s.heading = ''; },
-    s => { s.lines = []; },
+    s => { s.lines = []; s.after = []; },
+    s => { s.foot = ['كلمة '.repeat(600)]; },
+    s => { s.foot = [7]; },
     s => { s.lines[0].name = 'x\u202Ey'; },
     s => { s.lines[0].notes = 'x\u202Ey'; },
     s => { s.lines[0].notes = 'كلمة '.repeat(400); },
@@ -214,6 +222,7 @@ test('a sheet that cannot be printed whole is refused before the bridge', async 
     change(s);
     await assert.rejects(printer.printSheet(ADDR, s, { createCanvas }), TypeError, 'case ' + i);
   }
+  assert.throws(() => sheetModel({ ...sheet(), lines: [], after: [] }), /nothing to print/);
   assert.equal(scope.sent.length, 0);
   const expected = sheetJob(sheet(), { createCanvas });
   assert.equal(await printer.printSheet(ADDR, sheet(), { createCanvas }), expected.length);

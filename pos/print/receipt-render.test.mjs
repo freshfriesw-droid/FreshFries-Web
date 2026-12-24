@@ -33,7 +33,7 @@ test('validateReceipt rejects anything outside the contract', () => {
   const bad = [
     r => { r.extra = 1; },
     r => { delete r.title; },
-    r => { r.lines = []; },
+    r => { r.lines = []; r.totals = []; },
     r => { r.lines[0].amount = 4000; },
     r => { r.lines[0].price = '1'; },
     r => { r.title = ''; },

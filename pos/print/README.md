@@ -103,4 +103,5 @@ Inside the cashier Android shell, `window.print()` does nothing. There, `printSa
 - Input: `{ title, paper: 58|80, heading, before, lines, after, foot }`; `before`/`after` are `[label, value]` pairs. A line has both prices or neither (`—` is printed when a slip has no prices).
 - Values are printed as given. A long note is split between words, never cut; a sheet that cannot be printed whole is refused before the bridge.
 - The printer last confirmed for a sheet is remembered on the device and preselected for the next sheet only if it is still paired. Every sheet still needs the button and the confirmation naming the printer.
+- The same path prints the order preparation slip (cashier card: items, quantities and notes; no price, phone or address), the shift report and the receipt or payment voucher just confirmed by the server (manager screens). `window.ff360SheetButtons` makes the 80 and 58 mm buttons.
 - A copy records nothing: no reprint counter exists yet.
