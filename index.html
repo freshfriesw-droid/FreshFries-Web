@@ -751,7 +751,7 @@ main[data-ff360-view=route] #ff360-primary .ff360-body{padding-block:10px;gap:8p
  <div class="card"><h2>📋 متابعة طلبات التوصيل</h2><div id="staffOrders"></div></div>
  <div class="card" id="auditCard"><div class="sectionbar"><h2>📚 سجل التحكم برفض الموصل</h2><button id="auditRefreshBtn" class="outline" type="button">تحديث السجل</button></div><p class="muted">آخر 100 تغيير في صلاحية رفض عروض التوصيل. متاح للمدير وخدمة العملاء.</p><div id="auditHistory" class="empty">اضغط تحديث السجل لعرض العمليات.</div></div>
 </section>
-<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق خادمي من المعاينة</button><button type="button" class="outline" data-ff360-native-preview-print="58" disabled>طباعة معاينة 58 ملم</button><button type="button" class="outline" data-ff360-native-preview-print="80" disabled>طباعة معاينة 80 ملم</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p><div class="actions"><button type="button" class="primary" id="ff360NativeDraftSave" disabled>حفظ مسودة تطويرية</button><button type="button" class="outline" id="ff360NativeDraftCheck" disabled>استعلام عن نتيجة الحفظ</button></div><p id="ff360NativeDraftStatus" class="muted" role="status"></p></div><div id="ff360NativeDraftReview" hidden><h4>مسوداتي المحلية المحفوظة — مراجعة فقط</h4><p class="muted">حفظ الأصناف مستقل عن الدفع المقترح. لا فاتورة أو تحصيل أو ترحيل. بعد إعادة فتح الجلسة راجع المسودات قبل إنشاء مسودة بديلة.</p><div class="actions"><label>اليوم التشغيلي <input type="date" id="ff360NativeDraftDate"></label><button type="button" class="outline" id="ff360NativeDraftList" disabled>عرض المسودات المحفوظة</button></div><div id="ff360NativeDraftReviewResult" role="status"></div></div></section></section>
+<section id="cashierView" class="hidden"><div class="card"><h2>🧾 شاشة الكاشير — طلبات التوصيل</h2><p class="muted">يصل الطلب بعد قبول الموصل أو إسناده تراكميًا أثناء الضغط. أكد الاستلام أولًا. توثيق مرجع الفاتورة الحالي مسار مؤقت لحين اعتماد إصدار الفواتير من نقطة البيع الداخلية.</p><div id="cashierOrders"></div></div><section id="ff360NativePos" class="card hidden" hidden dir="rtl"><h3>نقطة البيع الداخلية — معاينة البيع المحلي</h3><p class="muted" id="ff360NativePosScope"></p><p class="muted" id="ff360NativePosReadiness" role="status">جاهزية الوردية غير متاحة</p><p class="muted">معاينة تطويرية للأصناف والأسعار المعتمدة دون إصدار فاتورة أو تحصيل أو ترحيل.</p><input type="hidden" id="ff360NativePosRows"><div class="actions"><button type="button" class="primary" data-ff360-official="ff360NativePosRows">اختيار الأصناف من المنيو الرسمي</button><button type="button" class="outline" id="ff360NativePosClear">مسح المعاينة</button></div><div id="ff360NativePosItems"></div><p role="status">إجمالي المعاينة: <strong id="ff360NativePosTotal">0 ر.ي</strong></p><div id="ff360NativePosPayment" hidden><h4>توزيع الدفع المقترح — معاينة فقط</h4><p class="muted">لا يؤكد إدخال المبالغ استلام النقد أو التحويل ولا ينشئ أي حركة مالية.</p><div class="actions"><label>نقدي <input id="ff360NativePosCash" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ نقدي مقترح"></label><label>محفظة <input id="ff360NativePosWallet" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ محفظة مقترح"></label><label>بنك <input id="ff360NativePosBank" type="text" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" aria-label="مبلغ بنكي مقترح"></label></div><p id="ff360NativePosPaymentStatus" role="status"></p><div class="actions"><button type="button" class="outline" id="ff360NativePosVerify" disabled>تحقق خادمي من المعاينة</button><button type="button" class="outline" data-ff360-native-preview-print="58" disabled>طباعة معاينة 58 ملم</button><button type="button" class="outline" data-ff360-native-preview-print="80" disabled>طباعة معاينة 80 ملم</button></div><p id="ff360NativePosVerifyStatus" class="muted" role="status"></p><div class="actions"><button type="button" class="primary" id="ff360NativeDraftSave" disabled>حفظ مسودة تطويرية</button><button type="button" class="outline" id="ff360NativeDraftCheck" disabled>استعلام عن نتيجة الحفظ</button></div><p id="ff360NativeDraftStatus" class="muted" role="status"></p></div><div id="ff360NativeDraftReview" hidden><h4>مسوداتي المحلية المحفوظة — مراجعة فقط</h4><p class="muted">حفظ الأصناف مستقل عن الدفع المقترح. لا فاتورة أو تحصيل أو ترحيل. بعد إعادة فتح الجلسة راجع المسودات قبل إنشاء مسودة بديلة.</p><div class="actions"><label>اليوم التشغيلي <input type="date" id="ff360NativeDraftDate"></label><button type="button" class="outline" id="ff360NativeDraftList" disabled>عرض المسودات المحفوظة</button></div><div id="ff360NativeDraftReviewResult" role="status"></div></div><div id="ff360NativeSale" hidden><h4>إصدار الفاتورة والتحصيل — تطويري</h4><p class="muted">من مسوداتك المحفوظة داخل ورديتك المفتوحة فقط. الخصم والإلغاء والمرتجع وتعديل السعر من صلاحية المدير.</p><div class="actions"><button type="button" class="outline" id="ff360NativeSaleRead" disabled>عرض مسودات الوردية وفواتيرها</button><button type="button" class="outline" id="ff360NativeSaleCheck" disabled>استعلام عن نتيجة العملية</button><button type="button" class="outline" id="ff360NativeSaleRetry" disabled>إعادة الإرسال بنفس المعرّف</button></div><p id="ff360NativeSaleStatus" role="status"></p><div id="ff360NativeSaleList"></div></div></section></section>
 
 <section id="ff51CatalogPanel" class="card hidden">
  <div class="sectionbar"><h2>🍟 إدارة المنيو والعروض</h2><div class="flex"><button id="ff51CatalogRefresh" class="outline">تحديث</button><button id="ff51CatalogClose" class="outline">إغلاق</button></div></div>
@@ -9439,6 +9439,7 @@ function resetNativeDraftState(){
  const day=$('ff360NativeDraftDate');if(day)day.value='';
 }
 function paintNativeDraftControls(){
+ paintNativeSale();
  const scope=nativeDraftScope(),locked=nativeDraftLocked(),proof=nativePosVerified,p=nativePosVerifyRequest();
  const save=$('ff360NativeDraftSave'),check=$('ff360NativeDraftCheck'),clear=$('ff360NativePosClear'),pick=document.querySelector('[data-ff360-official="ff360NativePosRows"]');
  if(!save||!check)return;
@@ -9503,6 +9504,128 @@ async function listNativeDrafts(id=null){
  }catch{if(current())out.textContent='تعذر التحقق من المسودات المحفوظة؛ لا يعني ذلك عدم وجودها.';}
  finally{if(nativeReviewTicket===ticket){nativeReviewBusy=false;paintNativeDraftControls();}}
 }
+const nativeSaleContract=(()=>{
+// The assigned cashier issues an invoice from an own desk draft and collects on it. Nothing else is reachable here.
+const exact=(v,ks)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const desk=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(v);
+const money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(v);
+const positive=v=>money(v)&&/[1-9]/.test(v);
+const cents=v=>{const [a,b='']=v.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'))};
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
+const method=v=>['cash','wallet','bank'].includes(v);
+const ref=v=>typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=160&&!/[\x00-\x1f\x7f]/.test(v);
+const targets=['invoice_issue','collect'];
+const rules={
+ workspace:{},
+ lookup:{target:v=>targets.includes(v),reference_id:uuid},
+ invoice_issue:{request_id:uuid,draft_id:uuid,shift_id:uuid},
+ collect:{request_id:uuid,invoice_id:uuid,shift_id:uuid,method,amount:positive,external_ref:v=>v===null||ref(v)}
+};
+function validCashierSaleRequest(b){
+ if(!exact(b,['action','branch_id','desk_code','command','payload'])||b.action!=='cashier_sale'||!uuid(b.branch_id)||!desk(b.desk_code)||typeof b.command!=='string'||!Object.hasOwn(rules,b.command))return false;
+ const p=b.payload,r=rules[b.command];
+ return exact(p,Object.keys(r))&&Object.entries(r).every(([k,f])=>f(p[k]))&&(b.command!=='collect'||(p.method==='cash')===(p.external_ref===null));
+}
+const common=['mode','branch_id','desk_code','command','gate_enabled','commercial_activation','ledger_posting','inventory_posting'];
+const unique=v=>new Set(v.map(x=>x?.id)).size===v.length;
+// Expected cash is never part of the answer: the cashier counts the drawer without seeing the figure.
+const draft=x=>exact(x,['id','request_id','item_count','total','created_at'])&&uuid(x.id)&&uuid(x.request_id)&&Number.isSafeInteger(x.item_count)&&x.item_count>=1&&x.item_count<=100&&money(x.total)&&stamp(x.created_at);
+const invoice=x=>exact(x,['id','draft_id','technical_number','issued_at','total','remaining'])&&uuid(x.id)&&uuid(x.draft_id)&&x.technical_number==='DEV-'+x.id&&stamp(x.issued_at)&&money(x.total)&&money(x.remaining)&&cents(x.remaining)<=cents(x.total);
+function validCashierSaleResult(r,b){
+ if(!validCashierSaleRequest(b)||!exact(r,[...common,...(b.command==='workspace'?['business_date','workspace']:b.command==='lookup'?['target','reference_id','found','id']:['id','request_id'])])||r.mode!=='cashier_sale_development_only'||r.branch_id!==b.branch_id||r.desk_code!==b.desk_code||r.command!==b.command||typeof r.gate_enabled!=='boolean'||['commercial_activation','ledger_posting','inventory_posting'].some(k=>r[k]!==false))return false;
+ if(b.command==='lookup')return r.gate_enabled&&r.target===b.payload.target&&r.reference_id===b.payload.reference_id&&typeof r.found==='boolean'&&(r.found?uuid(r.id):r.id===null);
+ if(b.command!=='workspace')return r.gate_enabled&&uuid(r.id)&&r.request_id===b.payload.request_id;
+ const w=r.workspace;
+ if(!day(r.business_date)||!exact(w,['shift','drafts','invoices'])||!Array.isArray(w.drafts)||!Array.isArray(w.invoices)||w.drafts.length>100||w.invoices.length>100)return false;
+ if(w.shift===null)return w.drafts.length===0&&w.invoices.length===0;
+ return r.gate_enabled&&exact(w.shift,['id','opened_at'])&&uuid(w.shift.id)&&stamp(w.shift.opened_at)&&w.drafts.every(draft)&&w.invoices.every(invoice)&&unique(w.drafts)&&unique(w.invoices);
+}
+return {validCashierSaleRequest,validCashierSaleResult};
+})();
+// The pending command survives a cleared preview or a brief loss of scope; another cashier, desk or branch drops it.
+let nativeSaleKey='',nativeSalePending=null,nativeSaleAsk=null,nativeSaleData=null,nativeSaleBusy=false,nativeSaleTicket=0;
+const nativeSaleSay=(message,state='')=>{const n=$('ff360NativeSaleStatus');if(!n)return;n.textContent=message;if(state)n.dataset.status=state;else delete n.dataset.status;};
+const nativeSaleKind=b=>b.command==='collect'?'التحصيل':'إصدار الفاتورة';
+function resetNativeSale(){nativeSaleTicket++;nativeSaleKey='';nativeSalePending=null;nativeSaleAsk=null;nativeSaleData=null;nativeSaleBusy=false;nativeSaleSay('');$('ff360NativeSaleList')?.replaceChildren();}
+function paintNativeSale(){
+ const panel=$('ff360NativeSale');if(!panel)return;
+ const c=nativeDraftScope()?.ctx,key=c?JSON.stringify(c):'',set=(id,v)=>{const n=$(id);if(n&&n.disabled!==v)n.disabled=v;};
+ if(key&&nativeSaleKey!==key){resetNativeSale();nativeSaleKey=key;}
+ if(panel.hidden!==!key)panel.hidden=!key;
+ set('ff360NativeSaleRead',!key||nativeSaleBusy||Boolean(nativeSalePending));set('ff360NativeSaleCheck',!key||nativeSaleBusy||!nativeSalePending);set('ff360NativeSaleRetry',!key||nativeSaleBusy||!nativeSalePending?.canRetry);
+ const locked=!key||nativeSaleBusy||Boolean(nativeSalePending);for(const n of $('ff360NativeSaleList').querySelectorAll('button,input,select'))if(n.disabled!==locked)n.disabled=locked;
+}
+// Throws 'refused' only for a definite answer from the server; every other failure leaves the outcome unknown.
+async function nativeSaleSend(command,payload,current,connection,ctx){
+ const body={action:'cashier_sale',branch_id:ctx.branchId,desk_code:ctx.desk,command,payload};if(!nativeSaleContract.validCashierSaleRequest(body))throw Error('refused');
+ const {data:s,error}=await connection.auth.getSession(),token=s?.session?.access_token;if(!current()||error||!token)throw Error('session');
+ const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+ const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('session');
+ if([400,403,409].includes(response.status)&&v?.ok===false)throw Error('refused');
+ if(!response.ok||v?.ok!==true||!nativeSaleContract.validCashierSaleResult(v.result,body))throw Error('unverified');return v.result;
+}
+async function nativeSaleRun(work,failed){
+ const sc=nativeDraftScope();if(!sc||nativeSaleBusy)return;const key=JSON.stringify(sc.ctx),ticket=++nativeSaleTicket,current=()=>{const n=nativeDraftScope();return nativeSaleTicket===ticket&&Boolean(n)&&JSON.stringify(n.ctx)===key&&n.connection===sc.connection;};
+ nativeSaleBusy=true;paintNativeSale();
+ try{await work((command,payload)=>nativeSaleSend(command,payload,current,sc.connection,sc.ctx),current);}
+ catch(e){if(nativeSaleTicket===ticket)failed(e?.message==='refused');}
+ finally{if(nativeSaleTicket===ticket){nativeSaleBusy=false;paintNativeSale();}}
+}
+async function nativeSaleLoad(send,current,done=''){
+ const r=await send('workspace',{});if(!current())throw Error('session');const w=r.workspace,lead=done?done+' ':'';nativeSaleAsk=null;nativeSaleData=w;drawNativeSale();
+ nativeSaleSay(lead+(!r.gate_enabled?'البيع التطويري مغلق حاليًا؛ لا يمكن إصدار فاتورة أو تحصيل.':!w.shift?'لا توجد وردية مفتوحة لك على هذه الخزينة. يفتحها المدير.':'اليوم التشغيلي '+r.business_date+' · مسودات لم تصدر: '+w.drafts.length+(w.drafts.length===100?' (آخر 100)':'')+' · فواتير: '+w.invoices.length+(w.invoices.length===100?' (آخر 100)':'')),done?'done':'ready');
+}
+const readNativeSale=()=>nativeSaleRun((send,current)=>{nativeSaleSay('جاري قراءة مسودات الوردية وفواتيرها…');return nativeSaleLoad(send,current);},()=>{nativeSaleData=null;nativeSaleAsk=null;drawNativeSale();nativeSaleSay('تعذرت قراءة الوردية؛ لا يعني ذلك عدم وجود مسودات أو فواتير.','unavailable');});
+async function sendNativeSale(item){
+ if(nativeSaleBusy||nativeSalePending&&(nativeSalePending!==item||!item.canRetry))return;
+ await nativeSaleRun(async(send,current)=>{
+  nativeSalePending=item;item.canRetry=false;item.sent=(item.sent||0)+1;nativeSaleSay('جاري '+nativeSaleKind(item)+'…','saving');
+  const r=await send(item.command,item.payload);nativeSalePending=null;await nativeSaleDone(send,current,item,r.id);
+ },refused=>{
+  if(refused&&nativeSalePending===item&&item.sent===1){nativeSalePending=null;nativeSaleData=null;nativeSaleAsk=null;drawNativeSale();nativeSaleSay('رفض الخادم '+nativeSaleKind(item)+' ولم يُسجل شيء. اعرض الوردية من جديد قبل المحاولة.','refused');}
+  else if(nativeSalePending===item){item.refused=refused;nativeSaleSay('نتيجة '+nativeSaleKind(item)+' غير مؤكدة. استعلم أولًا ولا تكرر العملية ولا تستلم المبلغ مرتين.','uncertain');}
+ });
+}
+// The command is confirmed before the list is read again, so a failed reading never turns it back into doubt.
+async function nativeSaleDone(send,current,item,id){
+ const ticket=nativeSaleTicket,done=item.command==='collect'?'سُجل التحصيل '+item.payload.amount+' ر.ي.':'صدرت الفاتورة التطويرية DEV-'+id+'.';
+ try{await nativeSaleLoad(send,current,done);}catch{if(ticket!==nativeSaleTicket)return;nativeSaleData=null;nativeSaleAsk=null;drawNativeSale();nativeSaleSay(done+' تعذر تحديث القائمة؛ اعرضها من جديد.','done');}
+}
+const checkNativeSale=()=>{const item=nativeSalePending;if(!item||nativeSaleBusy)return;return nativeSaleRun(async(send,current)=>{
+ item.canRetry=false;nativeSaleSay('جاري الاستعلام عن النتيجة…','checking');const r=await send('lookup',{target:item.command,reference_id:item.payload.request_id});
+ if(r.found){nativeSalePending=null;await nativeSaleDone(send,current,item,r.id);}
+ else if(item.refused){nativeSalePending=null;nativeSaleData=null;nativeSaleAsk=null;drawNativeSale();nativeSaleSay('رفض الخادم العملية ولم يُسجل شيء. اعرض الوردية من جديد قبل المحاولة.','refused');}
+ else{item.canRetry=true;nativeSaleSay('لم تُسجل العملية بعد؛ يمكنك إعادة الإرسال بنفس المعرّف فقط.','retry');}
+},()=>nativeSaleSay('تعذر تأكيد النتيجة؛ أعد الاستعلام قبل أي عملية أخرى.','uncertain'));};
+function askNativeSale(command,payload,text){
+ let id;try{id=nativeDraftUuid();}catch{}if(!nativeUuid(id)){nativeSaleSay('تعذر إنشاء معرف آمن؛ لم يُرسل الطلب.','unavailable');return;}
+ nativeSaleAsk={item:{command,payload:Object.freeze({request_id:id,...payload}),canRetry:true},text};drawNativeSale();$('ff360NativeSaleConfirm')?.focus();
+}
+function drawNativeSale(){
+ const out=$('ff360NativeSaleList'),w=nativeSaleData;if(!out)return;out.replaceChildren();if(!w?.shift)return;
+ const button=(text,cls,fn)=>{const b=node('button',text);b.type='button';b.className=cls;b.onclick=()=>{if(!nativeSaleBusy&&!nativeSalePending&&nativeSaleData===w)fn();};return b;},card=(...x)=>{const a=node('div');a.className='item';a.append(...x);out.append(a);return a;},actions=(...x)=>{const a=node('div');a.className='actions';a.append(...x);return a;};
+ if(nativeSaleAsk){const {item,text}=nativeSaleAsk,ok=button('تأكيد','primary',()=>void sendNativeSale(item));ok.id='ff360NativeSaleConfirm';card(node('p',text),actions(ok,button('رجوع','outline',()=>{nativeSaleAsk=null;drawNativeSale();}))).dataset.ff360SaleAsk=item.command;paintNativeSale();return;}
+ for(const x of w.drafts){const a=card(node('p','مسودة '+x.id.slice(0,8)+' · '+x.item_count+' سطر · '+x.total+' ر.ي'),actions(button('إصدار الفاتورة','primary',()=>askNativeSale('invoice_issue',{draft_id:x.id,shift_id:w.shift.id},'إصدار فاتورة تطويرية من المسودة '+x.id.slice(0,8)+' بمبلغ '+x.total+' ر.ي؟ لا تُعدل بعد الإصدار.'))));a.dataset.ff360SaleDraft=x.id;}
+ for(const x of w.invoices){
+  const paid=/^0(?:\.0{1,2})?$/.test(x.remaining),a=card(node('p',x.technical_number.slice(0,12)+' · الإجمالي '+x.total+' ر.ي · '+(paid?'مسددة':'المتبقي '+x.remaining+' ر.ي')));a.dataset.ff360SaleInvoice=x.id;if(paid)continue;
+  const method=document.createElement('select'),amount=document.createElement('input'),ref=document.createElement('input'),refLabel=node('label','مرجع التحويل ');for(const [v,t] of [['cash','نقدي'],['wallet','محفظة'],['bank','بنك']])method.append(new Option(t,v));
+  amount.type=ref.type='text';amount.inputMode='decimal';amount.autocomplete=ref.autocomplete='off';amount.maxLength=19;ref.maxLength=160;amount.value=x.remaining;amount.dataset.ff360SaleField='amount';method.dataset.ff360SaleField='method';ref.dataset.ff360SaleField='ref';
+  const methodLabel=node('label','طريقة الدفع '),amountLabel=node('label','المبلغ ');refLabel.append(ref);method.onchange=()=>{ref.value='';if(method.value==='cash')refLabel.remove();else amountLabel.after(refLabel);};methodLabel.append(method);amountLabel.append(amount);
+  a.append(actions(methodLabel,amountLabel,button('تسجيل التحصيل','primary',()=>{
+   const cash=method.value==='cash',value=amount.value.trim(),reference=cash?null:ref.value.trim(),minor=v=>{const [n,f='']=v.split('.');return BigInt(n)*100n+BigInt(f.padEnd(2,'0'));};
+   if(!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(value)||minor(value)<=0n||minor(value)>minor(x.remaining)){nativeSaleSay('أدخل مبلغًا أكبر من صفر ولا يتجاوز المتبقي '+x.remaining+' ر.ي.','invalid');amount.focus();return;}
+   if(!cash&&!reference){nativeSaleSay('أدخل مرجع التحويل كما ظهر في المحفظة أو البنك.','invalid');ref.focus();return;}
+   askNativeSale('collect',{invoice_id:x.id,shift_id:w.shift.id,method:method.value,amount:value,external_ref:reference},'استلمت '+value+' ر.ي '+method.selectedOptions[0].text+(reference?' بمرجع '+reference:'')+' للفاتورة '+x.technical_number.slice(0,12)+'؟');
+  })));
+ }
+ if(!out.childElementCount)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));paintNativeSale();
+}
+$('ff360NativeSaleRead')?.addEventListener('click',()=>void readNativeSale());
+$('ff360NativeSaleCheck')?.addEventListener('click',()=>void checkNativeSale());
+$('ff360NativeSaleRetry')?.addEventListener('click',()=>{if(nativeSalePending?.canRetry)void sendNativeSale(nativeSalePending);});
+window.addEventListener('ff-luxe-session-reset',()=>{resetNativeSale();const n=$('ff360NativeSale');if(n)n.hidden=true;});
 $('ff360NativeDraftSave')?.addEventListener('click',()=>void saveNativeDraft());
 $('ff360NativeDraftCheck')?.addEventListener('click',()=>void checkNativeDraft());
 $('ff360NativeDraftList')?.addEventListener('click',()=>void listNativeDrafts());
@@ -9584,7 +9707,7 @@ function syncNativePos(){
  const scope=$('ff360NativePosScope'),label=ctx?'الفرع: '+ctx.branch+' — نقطة الكاشير المعينة':'';
  if(scope&&scope.textContent!==label)scope.textContent=label;
  const r=nativePosReadiness(ctx),readiness=$('ff360NativePosReadiness');
- const shift=r?({not_open:'لا توجد وردية تطويرية مفتوحة',open:'الوردية التطويرية مفتوحة',review_required:'تعارض الوردية يتطلب المراجعة'})[r.shift_status]+' — '+(r.financial_gate_enabled?'بوابة الاختبار مفعلة':'بوابة التنفيذ المالي مغلقة')+' — إصدار الفواتير غير متاح':'جاهزية الوردية غير متاحة — لا يعني ذلك عدم فتح وردية';
+ const shift=r?({not_open:'لا توجد وردية تطويرية مفتوحة',open:'الوردية التطويرية مفتوحة',review_required:'تعارض الوردية يتطلب المراجعة'})[r.shift_status]+' — '+(r.financial_gate_enabled?'بوابة الاختبار مفعلة — لا إصدار إلا بتأكيد وتحقق الخادم':'بوابة التنفيذ المالي مغلقة — إصدار الفواتير غير متاح'):'جاهزية الوردية غير متاحة — لا يعني ذلك عدم فتح وردية';
  if(readiness&&readiness.textContent!==shift)readiness.textContent=shift;
  paintNativePosVerification();
 }
