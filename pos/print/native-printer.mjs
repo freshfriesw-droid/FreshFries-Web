@@ -24,8 +24,19 @@ export function toBase64(bytes) {
   return btoa(bin);
 }
 
+// The shell sends at most 9000 bytes per second to spare old printers. A print waits longer than that takes,
+// so a sheet that is still coming out is never reported as failed and printed twice.
+export const PRINT_SETUP_MS = 25000;
+export const PRINT_BYTES_PER_MS = 6;
+
+/** The shortest wait for the reply to a job of `bytes` bytes. */
+export function printWaitMs(bytes) {
+  return PRINT_SETUP_MS + Math.ceil(bytes / PRINT_BYTES_PER_MS);
+}
+
 /**
  * A small client: one outstanding request per id, replies matched by id, a timeout per call.
+ * A print waits `timeoutMs` or as long as its size needs, whichever is longer.
  * `newId` and `timeoutMs` are injectable for tests.
  */
 export function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs = 30000, newId } = {}) {
@@ -43,10 +54,10 @@ export function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs 
     if (reply.ok === true) resolve(reply);
     else reject(Object.assign(new Error('printer: ' + (typeof reply.error === 'string' ? reply.error : 'unknown')), { code: typeof reply.error === 'string' ? reply.error : 'unknown' }));
   });
-  const call = body => new Promise((resolve, reject) => {
+  const call = (body, waitMs = timeoutMs) => new Promise((resolve, reject) => {
     const id = makeId();
     if (!ID.test(id) || pending.has(id)) { reject(new TypeError('native printer: bad request id')); return; }
-    const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('printer: timeout'), { code: 'timeout' })); }, timeoutMs);
+    const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('printer: timeout'), { code: 'timeout' })); }, waitMs);
     pending.set(id, { resolve, reject, timer });
     bridge.postMessage(JSON.stringify({ v: 1, id, ...body }));
   });
@@ -61,7 +72,7 @@ export function createNativePrinter({ bridge = nativePrinterBridge(), timeoutMs 
     async print(address, job) {
       if (typeof address !== 'string' || !ADDRESS.test(address)) fail('address must be a paired device address');
       if (!(job instanceof Uint8Array) || job.length < 2 || job[0] !== 0x1b || job[1] !== 0x40 || job.length > MAX_JOB_BYTES) fail('job must come from buildReceiptJob');
-      const r = await call({ op: 'print', address, job: toBase64(job) });
+      const r = await call({ op: 'print', address, job: toBase64(job) }, Math.max(timeoutMs, printWaitMs(job.length)));
       if (r.printed !== job.length) fail('printer reported a different length');
       return r.printed;
     },

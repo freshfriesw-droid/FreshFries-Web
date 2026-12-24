@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createNativePrinter, nativePrinterBridge, toBase64 } from './native-printer.mjs';
+import { createNativePrinter, nativePrinterBridge, printWaitMs, toBase64 } from './native-printer.mjs';
 import { encodeRasterJob } from './escpos-raster.mjs';
 
 // Fake of the object the Android shell injects (postMessage + message events), answering like MainActivity.
@@ -48,6 +48,39 @@ test('errors, foreign replies and timeouts reject; nothing else resolves a call'
   }
   const short = fakeBridge(m => ({ v: 1, id: m.id, ok: true, printed: 3 }));
   await assert.rejects(createNativePrinter({ bridge: short }).print(ADDR, job), /different length/);
+});
+
+test('a print waits as long as the slow sending takes; reading the devices does not', async t => {
+  const java = readFileSync(new URL('../../android/app/src/main/java/com/freshfriesz/ff360/cashier/BluetoothPrinter.java', import.meta.url), 'utf8');
+  const value = name => Number(java.match(new RegExp('static final int ' + name + ' = (\\d+);'))[1]);
+  for (const bytes of [300, 43000, 205000, 2 + 20000 * 8 + 72 * 20000 + 7]) {
+    // What the shell needs: 24-row bands add headers, every chunk is followed by a pause rounded up, then the drain.
+    const sent = bytes * 1.02 + 16, chunk = value('CHUNK');
+    const needed = Math.ceil(sent / chunk) * (Math.ceil(chunk * 1000 / value('BYTES_PER_SECOND')) + 2) + value('DRAIN_MS');
+    assert.ok(printWaitMs(bytes) >= needed + 12000, bytes + ': ' + printWaitMs(bytes) + ' < ' + needed + ' + connection');
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let state = 'waiting';
+  const p = createNativePrinter({ bridge: fakeBridge(() => undefined), timeoutMs: 10 });
+  const tall = encodeRasterJob({ width: 576, height: 2800, bits: new Uint8Array(576 * 2800) }, { paper: 80 });
+  const print = p.print(ADDR, tall).catch(e => { state = e.code; });
+  t.mock.timers.tick(printWaitMs(tall.length) - 1);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(state, 'waiting');
+  t.mock.timers.tick(1);
+  await print;
+  assert.equal(state, 'timeout');
+  const long = createNativePrinter({ bridge: fakeBridge(() => undefined), timeoutMs: 90000 });
+  state = 'waiting';
+  const slow = long.print(ADDR, job).catch(e => { state = e.code; });
+  t.mock.timers.tick(89999);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(state, 'waiting');
+  t.mock.timers.tick(1);
+  await slow;
+  const list = p.list();
+  t.mock.timers.tick(10);
+  await assert.rejects(list, e => e.code === 'timeout');
 });
 
 test('only addresses and raster jobs are sent', async () => {
