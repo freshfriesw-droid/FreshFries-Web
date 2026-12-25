@@ -376,7 +376,7 @@ step03_scripts={'scripts/luxe-a07-elements.js','scripts/luxe-a07-design.js','scr
 if os.environ.get('P2_FF360_REGRESSION')=='1':
  # The exact bytes were reverse-normalized and compared above. This secondary
  # inventory must contain exactly the three byte-verified assets, never a wildcard.
- assert changed=={asset,report_asset,preview_asset,branch_hours_asset,rewards_asset,messages_asset,staff_asset},changed
+ assert changed=={asset,report_asset,preview_asset,branch_hours_asset,rewards_asset,messages_asset,staff_asset,pinned_asset},changed
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # No unrelated scripts changed; keep all visual/focus/pixel comparisons intact.
  assert changed==step03_scripts|{'scripts/luxe-a08-dashboard.js','scripts/luxe-shared-photo-menu-20261123.js','scripts/luxe-report-center-20261123.js','scripts/luxe-content-delegation.js','scripts/luxe-a11-communications.js'},changed
