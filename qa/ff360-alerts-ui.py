@@ -48,6 +48,8 @@ with sync_playwright() as pw:
       window.reply={ff40_operations_alerts:()=>({items:cfg.full?Array.from({length:50},(_,i)=>a('waiting',2,i+10,'2026-12-24T08:00:00Z')):items,count:4}),
         ff41_case_list:()=>({items:[{id:'c1',subject:'<img src=x onerror=alert(1)>',status:'open',priority:'normal',branch_id:b,created_at:'2026-12-20T09:00:00Z'},{id:'c2',subject:'شكوى عاجلة',status:'open',priority:'high',branch_id:b,created_at:'2026-12-24T09:00:00Z'}],open_count:3,review_count:1}),
         ff39_inbox:()=>({items:[{id:'m',title:'رسالة',body:'نص سري',sender:'مرسل',created_at:'2026-12-24T09:00:00Z',requires_ack:true,priority:'normal'}],unread_count:1,pending_ack_count:1})};
+      const task=(number,more)=>({id:'t'+number,number,title:'مهمة '+number,state:'working',branch_id:b,assignee_name:'سالم',due_at:'2026-12-24T09:00:00Z',overdue:false,blocked:null,priority:'T3',...more});
+      reply.ff360_tasks_read=()=>({tasks:[task(1,{}),task(2,{overdue:true}),task(3,{blocked:'نقص مادة'})],total:3,manager:true});
       rpc=async(name,args={})=>{asked.push([name,args]);if(name===cfg.fail)throw Error('offline');return reply[name]?reply[name](args):[]};0
     }"""
     box = lambda page, key: page.locator(f'[data-ff360-approvals="{key}"]')
@@ -66,7 +68,8 @@ with sync_playwright() as pw:
         ck(f'{width} text from people is text', page.locator('#ff360-primary img[src=x]').count() == 0)
         ck(f'{width} a cut list says so', 'مختصرة' in box(page, 'cases').inner_text())
         ck(f'{width} message body is not shown', 'نص سري' not in page.locator('#ff360-primary').inner_text())
-        ck(f'{width} total', 'المجموع: 8' in total(page), total(page))
+        ck(f'{width} total', 'المجموع: 10' in total(page), total(page))
+        ck(f'{width} only late or stopped tasks', box(page, 'tasks').locator('strong').inner_text() == '2' and 'نقص مادة' in box(page, 'tasks').inner_text())
         reads = {a[0] for a in page.evaluate('asked')}
         ck(f'{width} nothing is written or marked read', not [n for n in reads if any(w in n for w in ('mark', 'send', 'save', 'transition', 'confirm'))], reads)
         ck(f'{width} no sideways scroll', page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))

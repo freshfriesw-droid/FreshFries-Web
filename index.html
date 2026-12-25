@@ -3757,13 +3757,13 @@ const icons={menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',home:'<path d="m3 11 9-8
 function icon(name,cls=''){return `<svg class="ffx-icon ${cls}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${icons[name]||icons.grid}</svg>`}
 const groups=[
  {key:'home',title:'الرئيسية',items:[['لوحة التحكم','home','home'],['طلب جديد','plus','new'],['الطلبات والمتابعة','orders','orders'],['الطلبات المتأخرة','alert','late']]},
- {key:'operations',title:'التشغيل',items:[['الموصلون','bike','drivers'],['بوابة الموصل','bike','driver'],['شاشة الكاشير','wallet','cashier'],['الحجوزات','calendar','reservations'],['نقل الموصل','refresh','transfer'],['توجيه مناطق الجامعات','filter','routes'],['الرسائل','message','messages'],['الشكاوى والتظلمات','message','cases'],['عروض الإسناد','bell','offers'],['دوامي','clock','attendance'],['أوامر البرجر','grid','burger'],['الطلبات المنتهية','check','cashier_finished']]},
+ {key:'operations',title:'التشغيل',items:[['المهام','check','tasks'],['الموصلون','bike','drivers'],['بوابة الموصل','bike','driver'],['شاشة الكاشير','wallet','cashier'],['الحجوزات','calendar','reservations'],['نقل الموصل','refresh','transfer'],['توجيه مناطق الجامعات','filter','routes'],['الرسائل','message','messages'],['الشكاوى والتظلمات','message','cases'],['عروض الإسناد','bell','offers'],['دوامي','clock','attendance'],['أوامر البرجر','grid','burger'],['الطلبات المنتهية','check','cashier_finished']]},
  {key:'reports',title:'التقارير',items:[['مركز التقارير الإداري','report','reports'],['الأرشيف','folder','archive'],['التقييمات','star','ratings']]},
  {key:'finance',title:'المالية',items:[['تسويات الموصلين','wallet','settlements'],['🎟️ أكواد التعويض والجوائز','star','rewards']]},
  {key:'management',title:'الإدارة',items:[['المنيو والعروض','grid','catalog'],['العملاء','users','customers'],['تعديل الطلبات','orders','changes'],['الموظفون والصلاحيات','shield','team'],['إدارة نقطة التجميع','grid','assembly_admin'],['طلبات الانضمام','users','applications'],['إشعارات الانضمام','bell','application_alerts'],['الفروع وساعات العمل والرسوم','calendar','branch_policy'],['إعادة ربط موظف معتمد','user','staff_link']]},
  {key:'system',title:'النظام',items:[['شاشة تحكم المدير العام','grid','studio'],['إدارة البيانات والتصفير','folder','data_center'],['أمان النظام','shield','security'],['تدقيق سلامة البيانات','check','integrity'],['عزل الفروع','shield','access'],['جاهزية الإطلاق','check','readiness'],['الاختبار الشامل','check','qa'],['تشخيص النسخة','settings','diagnostics']]}
 ];
-const targets={catalog:'ff51CatalogBtn',customers:'ff51CustomersBtn',archive:'ff51ArchiveBtn',ratings:'ff51RatingsBtn',changes:'ff50ChangesBtn',reservations:'ff49ReservationsBtn',transfer:'ff49TransferBtn',routes:'ff52RoutesBtn',reports:'ff40ReportsBtn',settlements:'ff42SettlementsBtn',messages:'ff39InboxBtn',cases:'ff41CasesBtn',security:'ff43SecurityBtn',integrity:'ff44IntegrityBtn',access:'ff45AccessBtn',readiness:'ff46ReadinessBtn',qa:'ff47QABtn',diagnostics:'ff48DiagnosticsBtn'};
+const targets={catalog:'ff51CatalogBtn',customers:'ff51CustomersBtn',archive:'ff51ArchiveBtn',ratings:'ff51RatingsBtn',changes:'ff50ChangesBtn',reservations:'ff49ReservationsBtn',transfer:'ff49TransferBtn',routes:'ff52RoutesBtn',reports:'ff40ReportsBtn',settlements:'ff42SettlementsBtn',messages:'ff39InboxBtn',cases:'ff41CasesBtn',security:'ff43SecurityBtn',integrity:'ff44IntegrityBtn',access:'ff45AccessBtn',readiness:'ff46ReadinessBtn',qa:'ff47QABtn',diagnostics:'ff48DiagnosticsBtn',tasks:'ff360TasksOpen'};
 const roleAllowed=(key)=>{const role=typeof data!=='undefined'&&data?.role||'';if(!role)return false;if(['home','settings'].includes(key))return true;if(key==='reports')return !['customer_service','supervisor'].includes(role)||canAction('view_reports');if(key==='offers')return ['manager','customer_service','supervisor','driver'].includes(role);if(key==='attendance')return role==='driver';if(['burger','cashier_finished'].includes(key))return role==='cashier';if(key==='branch_policy')return ['manager','customer_service','cashier','supervisor'].includes(role);if(key==='staff_link')return role==='manager'&&!$x('managerLinks')?.hidden;if(key==='applications'||key==='application_alerts'){const el=$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut');return !!el&&!el.hidden&&!el.classList.contains('hidden')}if(key==='new')return ['manager','customer_service'].includes(role)&&(typeof canAction==='function'?canAction('create_order'):true);if(['orders','drivers'].includes(key))return ['manager','customer_service','supervisor'].includes(role);if(key==='driver')return role==='driver';if(key==='cashier')return role==='cashier';if(key==='approvals'||key==='alerts'||key==='studio'||key==='team'||key==='assembly_admin'||key==='data_center'||key==='rewards')return role==='manager';if(key==='late')return !!($x('ff40AlertsBtn')&&!$x('ff40AlertsBtn').classList.contains('hidden'));
  const target=$x(targets[key]);return !!(target&&!target.classList.contains('hidden')&&!target.hidden)};
 const oldHeader=doc.querySelector('.head');
@@ -4246,14 +4246,14 @@ const MODULES=Object.freeze([
  ['digital_management','الإدارة الرقمية والتسويق','star',['customers','rewards']],
  ['reports','التقارير والرقابة','report',['reports','archive','ratings']],
  ['integration','التكاملات والمزامنة','refresh',['diagnostics']],
- ['governance','الإدارة والحوكمة','shield',['approvals','alerts','branch_policy','studio','security','integrity','access','readiness','qa','data_center','settings']]
+ ['governance','الإدارة والحوكمة','shield',['approvals','alerts','tasks','branch_policy','studio','security','integrity','access','readiness','qa','data_center','settings']]
 ].map(Object.freeze));
 const labels=new Map(groups.flatMap(g=>g.items).map(([label,ic,key])=>[key,[label,ic]]));labels.set('operations_overview',['لوحة التشغيل الحالية','home']);labels.set('settings',['إعدادات النظام','settings']);labels.set('approvals',['الاعتمادات المعلقة','check']);labels.set('alerts',['مركز التنبيهات','bell']);
 const routeModule=new Map(MODULES.flatMap(m=>m[3].map(k=>[k,m[0]])));
 const legacyNavigate=navigate;
 // Side menu by daily subject; a function added to a module and not listed here still appears, under the system tools.
 const managerMenu=[
- ['home','الإدارة',['home','alerts','approvals','studio','reports']],
+ ['home','الإدارة',['home','alerts','approvals','tasks','studio','reports']],
  ['orders','الطلبات',['orders','late','new','changes','reservations','archive']],
  ['delivery','التوصيل',['drivers','offers','transfer','settlements','routes','assembly_admin']],
  ['clients','العملاء',['customers','cases','messages','ratings','rewards']],
@@ -7509,6 +7509,7 @@ function appendApprovals(body,alerts=false){
   ['late','التجهيز والإسناد',operations(['waiting','cashier','addition']),'operations'],
   ['late','التوصيل والموصلون',operations(['delivery','driver_offline']),'delivery'],
   ['cases','الشكاوى المفتوحة',async()=>{const got=await rpc('ff41_case_list',{p_status:'open',p_kind:null,p_limit:100}),rows=listed(got?.items),count=got.open_count;if(!safeCount(count))throw Error('contract');return {rows:rows.map(c=>({title:c.subject,place:branch(c.branch_id),text:(c.priority==='high'?'عاجلة · ':'')+'لم تبدأ مراجعتها',at:c.created_at,urgent:c.priority==='high'})),count,partial:rows.length<count}}],
+  ['tasks','المهام المتأخرة أو المتوقفة',async()=>{const got=await rpc('ff360_tasks_read',{p_view:'open',p_task:null}),all=listed(got?.tasks),rows=all.filter(t=>t.overdue||t.blocked);return {rows:rows.map(t=>({title:'#'+t.number+' — '+t.title,place:branch(t.branch_id),text:(t.overdue?'تجاوزت موعدها ':'')+(t.blocked?'متوقفة: '+t.blocked:'')+' · المكلف: '+(t.assignee_name||'—'),at:t.due_at,urgent:t.priority==='T0'||t.priority==='T1'})),count:rows.length,atLeast:got.total>all.length}}],
   ['messages','الرسائل غير المقروءة',async()=>{const got=await rpc('ff39_inbox',{p_limit:60,p_unread_only:true}),rows=listed(got?.items),count=got.unread_count;if(!safeCount(count))throw Error('contract');return {rows:rows.map(m=>({title:m.title,place:'',text:'من '+(m.sender||'—')+(m.requires_ack?' · يلزم تأكيد الاطلاع':''),at:m.created_at,urgent:m.priority==='urgent'})),count,partial:rows.length<count}}]
  ];
  const sources=(alerts?alertSources:[
@@ -7516,6 +7517,7 @@ function appendApprovals(body,alerts=false){
   ['transfer','نقل الطلب بين الموصلين',async()=>{const all=listed(await rpc('ff49_visible_transfers'));return {rows:all.map(t=>({title:orderName(t.order_id),place:branch(orderOf(t.order_id)?.branch_id),text:'من '+driverName(t.original_driver_id)+' إلى '+driverName(t.new_driver_id)+' · السبب: '+(t.reason||'—'),at:t.requested_at})),count:all.length,atLeast:all.length>=50}}],
   ['cases','الشكاوى والتظلمات',async()=>{const [open,review]=await Promise.all(['open','in_review'].map(s=>rpc('ff41_case_list',{p_status:s,p_kind:null,p_limit:100})));const rows=[...listed(open?.items),...listed(review?.items)],count=open.open_count+review.review_count;if(!safeCount(count))throw Error('contract');
    return {rows:rows.map(c=>({title:c.subject,place:branch(c.branch_id),text:(c.status==='open'?'جديدة':'تحت المراجعة')+(c.priority==='high'?' · عاجلة':'')+(c.order_number?' · طلب #'+c.order_number:''),at:c.created_at})),count,partial:rows.length<count}}],
+  ['tasks','المهام',async()=>{const all=listed(await window.ff360TasksWaiting());return {rows:all.map(t=>({title:'#'+t.number+' — '+t.title,place:branch(t.branch_id),text:(t.state==='submitted'?'بانتظار قبول النتيجة':'طلب تمديد إلى '+time(t.asked_due))+' · المكلف: '+(t.assignee_name||'—'),at:t.submitted_at||t.created_at})),count:all.length}}],
   ['applications','طلبات الانضمام',async()=>{const badge=$x('ff61PendingBadge'),count=badge&&'read' in badge.dataset?Number(badge.textContent):NaN;if(!safeCount(count))throw Error('contract');return {rows:[],count}}]
  ]).filter(([key])=>permitted(key));
  const read=async()=>{
@@ -10639,6 +10641,124 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
  function sync(){const who=actor();open.hidden=!who;if(who!==owner){owner='';if(dialog.open)dialog.close();if(!busy)reset();}}
  function start(){const bar=document.querySelector('#ffx-topbar .ffx-top-right')||document.querySelector('#ffx-topbar');if(!bar)return;bar.append(open);document.body.append(dialog);
   new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['data-access']});window.addEventListener('ff-luxe-session-reset',sync);window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));sync();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
+<script id="ff360-tasks">
+// Tasks centre: assigned work with acceptance criteria. Every rule is checked again by the server.
+(()=>{'use strict';
+ const KINDS={TK01:'إدارية',TK02:'تشغيلية',TK03:'دورية',TK04:'تصحيحية',TK05:'رقابية',TK06:'مالية',TK07:'تطويرية',TK08:'استراتيجية',TK09:'طارئة',TK10:'تحقق وقبول'};
+ const PRIORITY={T0:'حرجة',T1:'عاجلة',T2:'مرتفعة',T3:'عادية',T4:'مخططة'};
+ const STATE={assigned:'بانتظار الاستلام',accepted:'مستلمة',working:'قيد التنفيذ',submitted:'بانتظار القبول',returned:'أعيدت للمعالجة',closed:'مغلقة',cancelled:'ملغاة'};
+ const DONE={create:'أُنشئت',accept:'استُلمت',start:'بدأ التنفيذ',progress:'تحديث التقدم',block:'سُجل عائق',unblock:'زال العائق',extend:'طلب تمديد',move:'تعديل الموعد',refuse_extension:'رُفض التمديد',reassign:'تغيير المكلف',submit:'قُدم الإنجاز',return:'أعيدت للمعالجة',close:'أُغلقت',cancel:'أُلغيت',reopen:'أُعيد فتحها'};
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const button=(text,fn,cls='outline')=>{const b=make('button',text,cls);b.type='button';b.onclick=fn;return b;};
+ let fieldNo=0;const field=(text,input)=>{const l=make('label',text);input.id='ff360TaskField'+(++fieldNo);l.htmlFor=input.id;const d=make('div');d.append(l,input);return d;};
+ const pick=(options,value)=>{const s=make('select');for(const [v,t] of options){const o=make('option',t);o.value=v;s.append(o);}if(value!==undefined)s.value=value;return s;};
+ const text=(max,rows)=>{const t=make(rows?'textarea':'input');if(rows)t.rows=rows;t.maxLength=max;return t;};
+ const actor=()=>typeof user!=='undefined'&&typeof data!=='undefined'&&document.body.dataset.access==='staff'&&data?.role&&typeof user?.id==='string'?data.role+':'+user.id:'';
+ const open=make('button','المهام');open.type='button';open.id='ff360TasksOpen';open.hidden=true;
+ const alertButton=make('button','','ffx-top-icon');alertButton.type='button';alertButton.id='ff360TasksAlert';alertButton.hidden=true;alertButton.style.cssText='width:auto;flex:0 0 auto;padding:0 10px;white-space:nowrap';
+ const dialog=make('dialog');dialog.id='ff360Tasks';dialog.dir='rtl';dialog.className='card';dialog.setAttribute('aria-labelledby','ff360TasksTitle');dialog.style.cssText='width:min(760px,96vw);max-height:92vh;overflow:auto';
+ const title=make('h2');title.id='ff360TasksTitle';title.tabIndex=-1;const status=make('p','','muted');status.setAttribute('role','status');const tools=make('div',undefined,'actions'),body=make('div');
+ dialog.append(title,tools,status,body);
+ let owner='',ticket=0,busy=false,view='open',people=[],branches=[],pending=null,showing=null,dirty=false;
+ const now=()=>{const who=owner,n=++ticket;return ()=>n===ticket&&who===owner&&who===actor()&&dialog.open;};
+ const boss=()=>typeof data!=='undefined'&&data?.role==='manager',mine=t=>t.assignee===user?.id,judge=t=>boss()||t.verifier===user?.id;
+ const waits=t=>!t.ended_at&&(mine(t)&&['assigned','accepted','working','returned'].includes(t.state)||judge(t)&&t.state==='submitted'||boss()&&!!t.asked_due);
+ const leave=()=>!dirty||window.confirm('لم تُحفظ البيانات المكتوبة. هل تريد تركها؟');
+ function top(name,...buttons){title.textContent=name;tools.replaceChildren(...buttons,button('إغلاق',()=>{if(leave())dialog.close();}));body.replaceChildren();status.textContent='';dirty=false;}
+ function line(t){const d=make('div',undefined,'item');d.dataset.ff360Task=t.id;d.style.overflowWrap='anywhere';
+  const head=make('b','#'+t.number+' — '+t.title),meta=make('p',PRIORITY[t.priority]+' · '+KINDS[t.kind]+' · المكلف: '+(t.assignee_name||'—')+' · الموعد: '+time(t.due_at),'muted'),tag=make('span',STATE[t.state],'tag');
+  d.append(head,' ',tag);if(t.overdue)d.append(' ',make('span','متأخرة','tag offline'));if(t.blocked)d.append(' ',make('span','عائق','tag offline'));if(t.asked_due)d.append(' ',make('span','طلب تمديد','tag'));
+  d.append(meta,make('p','الشروط المكتملة: '+t.met+' من '+t.total+(t.waits_for.length?' · تنتظر المهمة '+t.waits_for.map(x=>'#'+x.number).join('، '):''),'muted'),button('فتح',()=>void detail(t.id)));return d;}
+ async function list(next=view){
+  if(busy)return;view=next;showing=null;const live=now();
+  top('المهام',button('المفتوحة',()=>void list('open'),view==='open'?'primary':'outline'),button('المنتهية',()=>void list('ended'),view==='ended'?'primary':'outline'),button('تحديث',()=>void list()),...(boss()?[button('مهمة جديدة',()=>form())]:[]));
+  status.textContent='جارٍ القراءة…';
+  try{const r=await rpc('ff360_tasks_read',{p_view:view,p_task:null});if(!live())return;people=r.people||[];branches=r.branches||[];if(view==='open')count(r.tasks);
+   const rows=r.tasks.slice().sort((a,b)=>Number(waits(b))-Number(waits(a)));body.replaceChildren(...rows.map(line));
+   status.textContent=r.total?'العدد: '+r.total+(r.total>r.tasks.length?' · يظهر أول '+r.tasks.length:''):view==='open'?'لا توجد مهام مفتوحة.':'لا توجد مهام منتهية.';
+  }catch(e){if(live())status.textContent='تعذرت قراءة المهام؛ لا يعني ذلك أنها غير موجودة. '+(e?.message||'');}
+ }
+ async function send(command,t,input,after){
+  if(busy)return;const who=owner,key=JSON.stringify([command,t?.id,t?.version,input]);if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
+  const all=[...dialog.querySelectorAll('button,input,select,textarea')].filter(b=>!b.disabled);busy=true;all.forEach(b=>b.disabled=true);status.textContent='جارٍ الحفظ…';
+  try{const r=await rpc('ff360_task_command',{p_request:pending.id,p_command:command,p_task:t?.id??null,p_version:t?.version??null,p_input:input});if(r?.saved!==true)throw Error('لم يصل تأكيد الحفظ');
+   pending=null;busy=false;if(who!==owner||!dialog.open)return;dirty=false;after(r);
+  }catch(e){busy=false;all.forEach(b=>b.disabled=false);if(e?.code)pending=null;if(who===owner&&dialog.open){status.textContent=e?.code?e.message:'لم يصل تأكيد الحفظ؛ ما كتبته باقٍ. أعد المحاولة ولن تتكرر العملية.';status.scrollIntoView({block:'nearest'});}}
+ }
+ // The assembly and burger screens have no menu, so a task sent there would not be seen.
+ const people2=(first)=>[...(first?[['',first]]:[]),...people.filter(p=>!['assembly','burger_kitchen'].includes(p.role)).map(p=>[p.id,p.name+' — '+(ROLES[p.role]||p.role)])];
+ const ROLES={manager:'المدير العام',supervisor:'مشرف',customer_service:'خدمة العملاء',cashier:'كاشير',driver:'موصل'};
+ const when=value=>value?value+':00+03:00':'',local=at=>new Date(Date.parse(at)+3*36e5).toISOString().slice(0,16);
+ const dateInput=()=>{const i=make('input');i.type='datetime-local';i.min=local(new Date().toISOString());return i;};
+ function form(){
+  if(busy)return;ticket++;showing=null;top('مهمة جديدة',button('رجوع',()=>{if(leave())void list();}));
+  const f={title:text(140),description:text(4000,3),kind:pick(Object.entries(KINDS),'TK02'),priority:pick(Object.entries(PRIORITY),'T3'),branch:pick([['','كل الفروع'],...branches.map(b=>[b.id,b.name])]),assignee:pick(people2('اختر المكلف…')),verifier:pick(people2('المدير العام')),due:dateInput(),criteria:text(6000,4),source:text(200),needs:text(100),parent:text(12)};
+  f.needs.inputMode=f.parent.inputMode='numeric';
+  body.append(field('العنوان',f.title),field('المطلوب بالتفصيل',f.description),field('شروط القبول، كل شرط في سطر',f.criteria),field('المكلف بالتنفيذ',f.assignee),field('من يقبل النتيجة',f.verifier),field('الموعد النهائي (بتوقيت صنعاء)',f.due),field('الأولوية',f.priority),field('النوع',f.kind),field('الفرع',f.branch),field('المصدر، مثل رقم القرار (اختياري)',f.source),field('لا تبدأ قبل انتهاء المهام رقم (اختياري، افصل بفاصلة)',f.needs),field('جزء من المهمة رقم (اختياري)',f.parent));
+  body.oninput=()=>{dirty=true;};
+  body.append(button('إسناد المهمة',async()=>{
+   const criteria=f.criteria.value.split('\n').map(x=>x.trim()).filter(Boolean),numbers=v=>v.split(/[,،\s]+/).filter(Boolean);
+   const wrong=f.title.value.trim().length<4?'اكتب عنوانًا من 4 أحرف على الأقل.':!criteria.length||criteria.length>20||criteria.some(x=>x.length<3||x.length>300)?'اكتب من شرط إلى 20 شرطًا للقبول، كل شرط في سطر من 3 إلى 300 حرف.':!f.assignee.value?'اختر المكلف بالتنفيذ.':f.assignee.value===f.verifier.value?'من يقبل النتيجة غير المكلف بالتنفيذ.':!f.due.value?'حدد الموعد النهائي.':'';
+   if(wrong){status.textContent=wrong;status.scrollIntoView({block:'nearest'});return;}
+   let needs=[],parent=[];
+   if(f.needs.value.trim()||f.parent.value.trim()){const live=now();try{const [a,b]=await Promise.all(['open','ended'].map(v=>rpc('ff360_tasks_read',{p_view:v,p_task:null})));if(!live())return;
+     const known=new Map([...a.tasks,...b.tasks].map(t=>[String(t.number),t.id])),find=v=>numbers(v).map(n=>known.get(n));needs=find(f.needs.value);parent=find(f.parent.value);if([...needs,...parent].includes(undefined)||parent.length>1){status.textContent='رقم مهمة مرتبطة غير موجود. راجع الأرقام.';status.scrollIntoView({block:'nearest'});return;}
+    }catch(e){if(live())status.textContent='تعذر التحقق من المهام المرتبطة. '+(e?.message||'');return;}}
+   void send('create',null,{title:f.title.value.trim(),description:f.description.value.trim(),kind:f.kind.value,priority:f.priority.value,source:f.source.value.trim(),branch_id:f.branch.value||null,assignee:f.assignee.value,verifier:f.verifier.value||null,due_at:when(f.due.value),parent_id:parent[0]??null,criteria,needs:[...new Set(needs)]},r=>void detail(r.id,'أُسندت المهمة رقم '+r.number+'.'));
+  },'primary'));f.title.focus();
+ }
+ async function detail(id,said=''){
+  if(busy)return;const live=now();showing=id;top('المهمة',button('رجوع',()=>{if(leave())void list();}));status.textContent='جارٍ القراءة…';let t;
+  try{t=(await rpc('ff360_tasks_read',{p_view:'open',p_task:id})).task;if(!live())return;}catch(e){if(live())status.textContent='تعذرت قراءة المهمة. '+(e?.message||'');return;}
+  title.textContent='#'+t.number+' — '+t.title;status.textContent=said;void refreshCount();const again=text=>()=>void detail(id,text||'حُفظ.');
+  const place=t.branch_id?(data?.branches||[]).find(b=>b.id===t.branch_id)?.name||'—':'كل الفروع',facts=[['الحالة',STATE[t.state]+(t.overdue?' — متأخرة':'')],['المكلف',t.assignee_name||'—'],['من يقبل النتيجة',t.verifier_name||'المدير العام'],['الموعد النهائي',time(t.due_at)],['الأولوية والنوع',PRIORITY[t.priority]+' · '+KINDS[t.kind]],['الفرع',place]];
+  if(t.source)facts.push(['المصدر',t.source]);if(t.parent)facts.push(['جزء من','#'+t.parent.number]);if(t.waits_for.length)facts.push(['لا تبدأ قبل انتهاء',t.waits_for.map(x=>'#'+x.number).join('، ')]);if(t.blocked)facts.push(['العائق',t.blocked]);if(t.asked_due)facts.push(['طُلب التمديد إلى',time(t.asked_due)]);
+  body.oninput=()=>{dirty=true;};
+  for(const [k,v] of facts){const p=make('p');p.style.overflowWrap='anywhere';p.append(make('b',k+': '),v);body.append(p);}
+  if(t.description){const p=make('p',t.description,'note');p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';body.append(p);}
+  const doer=mine(t)&&!t.ended_at,working=doer&&t.state==='working',boxes=[];body.append(make('h3','شروط القبول ('+t.met+' من '+t.total+')'));
+  t.criteria.forEach((c,i)=>{const l=make('label'),x=make('input');x.type='checkbox';x.checked=t.met_list.includes(i+1);x.disabled=!working;x.style.cssText='width:auto;margin-inline-end:8px';l.style.cssText='display:block;padding:6px 0;overflow-wrap:anywhere';l.append(x,c);boxes.push(x);body.append(l);});
+  const chosen=()=>boxes.flatMap((x,i)=>x.checked?[i+1]:[]),row=make('div',undefined,'actions');body.append(row);
+  if(doer&&t.state==='assigned')row.append(button('استلمت المهمة',()=>void send('accept',t,{},again()),'primary'));
+  if(doer&&['accepted','returned'].includes(t.state)&&!t.waits_for.length)row.append(button(t.state==='returned'?'استئناف التنفيذ':'بدء التنفيذ',()=>void send('start',t,{},again()),'primary'));
+  if(doer&&t.blocked)row.append(button('زال العائق',()=>void send('unblock',t,{},again())));
+  const others=[];
+  if(working)others.push(['progress','حفظ التقدم']);if(working&&!t.blocked)others.push(['submit','تقديم الإنجاز للقبول']);
+  if(judge(t)&&t.state==='submitted')others.push(['close','قبول النتيجة وإغلاق المهمة'],['return','إعادة للمعالجة']);
+  if(boss()&&t.asked_due)others.push(['refuse_extension','رفض التمديد']);
+  if(doer&&!t.blocked&&['accepted','working','returned'].includes(t.state))others.push(['block','تسجيل عائق']);
+  if(doer&&!t.asked_due&&t.state!=='submitted')others.push(['extend','طلب تمديد الموعد']);
+  if(boss())others.push(...(t.ended_at?[['reopen','إعادة فتح المهمة']]:[['move','تعديل الموعد'],['reassign','تغيير المكلف أو من يقبل النتيجة'],['cancel','إلغاء المهمة']]));
+  if(others.length){
+   const what=pick(others),date=dateInput(),who=pick(people2('اختر المكلف…'),t.assignee),check=pick(people2('المدير العام'),t.verifier||''),note=text(1000,2),dates=field('الموعد الجديد (بتوقيت صنعاء)',date),persons=make('div'),noted=field('',note),act=make('div');act.className='note';persons.append(field('المكلف بالتنفيذ',who),field('من يقبل النتيجة',check));
+   if(t.asked_due&&boss())date.value=local(t.asked_due);
+   const paint=()=>{const c=what.value;dates.hidden=!['move','extend'].includes(c);persons.hidden=c!=='reassign';noted.querySelector('label').textContent=c==='progress'?'ملاحظة (اختيارية)':['submit','close'].includes(c)?'النتيجة':'السبب';};what.onchange=paint;paint();
+   act.append(field('الإجراء',what),dates,persons,noted,button('تنفيذ',()=>{
+    const c=what.value,n=note.value.trim(),say=x=>{status.textContent=x;status.scrollIntoView({block:'nearest'});};
+    if(c!=='progress'&&!n)return say(['submit','close'].includes(c)?'اكتب النتيجة أولًا.':'اكتب السبب أولًا.');
+    if(c==='submit'){if(chosen().length!==t.total)return say('أكمل شروط القبول كلها قبل التقديم.');if(t.met!==t.total)return say('احفظ التقدم أولًا، ثم قدّم الإنجاز.');}
+    if(['move','extend'].includes(c)&&!date.value)return say('حدد الموعد الجديد.');
+    if(c==='reassign'&&(!who.value||who.value===check.value))return say(who.value?'من يقبل النتيجة غير المكلف بالتنفيذ.':'اختر المكلف بالتنفيذ.');
+    void send(c,t,{note:n,...(c==='progress'?{met:chosen()}:{}),...(['move','extend'].includes(c)?{due_at:when(date.value)}:{}),...(c==='reassign'?{assignee:who.value,verifier:check.value||null}:{})},again(DONE[c]+'.'));
+   },'primary'));body.append(act);
+  }
+  body.append(make('h3','سجل المهمة'));
+  for(const h of t.history.slice().reverse()){const p=make('p',DONE[h.command]+' · '+(h.by||'—')+' · '+time(h.at)+(['move','extend'].includes(h.command)?' · '+time(h.after.due_at||h.after.asked_due):'')+(h.note?' · '+h.note:''),'muted');p.style.overflowWrap='anywhere';body.append(p);}
+  title.focus();
+ }
+ // The top button appears only when something waits for this account.
+ function count(tasks){const n=tasks.filter(waits).length;alertButton.textContent='المهام: '+n;alertButton.hidden=!n||!actor();}
+ let counting=false;
+ async function refreshCount(){const who=actor();if(!who||counting||document.hidden)return;counting=true;try{const r=await rpc('ff360_tasks_read',{p_view:'open',p_task:null});if(who===actor())count(r.tasks);}catch{}finally{counting=false;}}
+ window.ff360TasksWaiting=async()=>(await rpc('ff360_tasks_read',{p_view:'open',p_task:null})).tasks.filter(t=>t.state==='submitted'||t.asked_due);
+ function show(){if(!actor()||dialog.open)return;dialog.showModal();void list('open');}
+ open.onclick=alertButton.onclick=show;dialog.addEventListener('cancel',e=>{if(busy||!leave())e.preventDefault();});dialog.addEventListener('close',()=>{ticket++;dirty=false;body.replaceChildren();});
+ function sync(){const who=actor();open.hidden=!who;if(who===owner)return;owner=who;ticket++;pending=null;people=[];branches=[];dirty=false;alertButton.hidden=true;if(dialog.open)dialog.close();if(who)void refreshCount();}
+ function start(){document.querySelector('.head .flex')?.append(open);(document.querySelector('#ffx-topbar .ffx-top-right')||document.body).append(alertButton);document.body.append(dialog);
+  new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['data-access']});window.addEventListener('ff-luxe-session-reset',()=>setTimeout(sync));window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));setInterval(()=>void refreshCount(),300000);sync();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
 </script>

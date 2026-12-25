@@ -43,6 +43,19 @@
       ]
     },
     {
+      "group": "التشغيل",
+      "label": "المهام",
+      "key": "tasks",
+      "handler": "navigate(tasks)",
+      "target": "ff360TasksOpen",
+      "visibility": "كل حساب له دور",
+      "branch": "Authorized snapshot / guarded RPC; no new permission from UI",
+      "alternative": [
+        "sidebar search (when permitted)",
+        "governance module"
+      ]
+    },
+    {
       "group": "الرئيسية",
       "label": "طلب جديد",
       "key": "new",
