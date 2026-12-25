@@ -48,6 +48,7 @@ with sync_playwright() as pw:
         ff50_visible_order_changes:()=>[change('new','requested','2026-12-24T10:00:00Z'),change('old','service_confirmed','2026-12-23T10:00:00Z'),change('done','completed','2026-12-22T10:00:00Z')],
         ff49_visible_transfers:()=>[],
         ff41_case_list:a=>a.p_status==='open'?{items:[{id:'c1',subject:'<img src=x onerror=alert(1)>',status:'open',priority:'high',branch_id:b,created_at:'2026-12-24T09:00:00Z'}],open_count:1,review_count:0}:{items:[],open_count:1,review_count:0}};
+      window.ff360TasksWaiting=async()=>{asked.push('ff360_tasks_read');if(cfg.fail==='ff360_tasks_read')throw Error('offline');return []};
       rpc=async(name,args={})=>{asked.push(name);if(name===cfg.fail)throw Error('offline');if(cfg.slow)await new Promise(r=>setTimeout(r,cfg.slow));if(reply[name])return reply[name](args);return []};
       const badge=document.getElementById('ff61PendingBadge');ff61ManageShortcut.hidden=false;badge.textContent='2';
       if(cfg.badge===false)delete badge.dataset.read;else badge.dataset.read='';
