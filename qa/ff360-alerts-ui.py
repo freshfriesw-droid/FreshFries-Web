@@ -46,7 +46,7 @@ with sync_playwright() as pw:
       const a=(kind,severity,n,at)=>({kind,severity,order_id:'o'+n,order_number:'D-'+n,branch_id:b,title:'نوع '+kind,description:'وصف',since_at:at,age_minutes:40});
       const items=[a('delivery',3,1,'2026-12-24T10:00:00Z'),a('driver_offline',3,2,'2026-12-24T09:00:00Z'),a('waiting',2,3,'2026-12-24T08:00:00Z'),a('addition',2,4,'2026-12-24T07:00:00Z')];
       window.reply={ff40_operations_alerts:()=>({items:cfg.full?Array.from({length:50},(_,i)=>a('waiting',2,i+10,'2026-12-24T08:00:00Z')):items,count:4}),
-        ff41_case_list:()=>({items:[{id:'c1',subject:'<img src=x onerror=alert(1)>',status:'open',priority:'normal',branch_id:b,created_at:'2026-12-20T09:00:00Z'},{id:'c2',subject:'شكوى عاجلة',status:'open',priority:'high',branch_id:b,created_at:'2026-12-24T09:00:00Z'}],open_count:3,review_count:1}),
+        ff41_case_list:a=>a.p_status==='in_review'?{items:[{id:'c3',kind:'customer_complaint',subject:'شكوى أمس',status:'in_review',priority:'normal',branch_id:b,created_at:'2026-12-24T10:00:00Z'},{id:'c4',kind:'customer_complaint',subject:'شكوى الآن',status:'in_review',priority:'normal',branch_id:b,created_at:new Date().toISOString()}],open_count:3,review_count:2}:({items:[{id:'c1',subject:'<img src=x onerror=alert(1)>',status:'open',priority:'normal',branch_id:b,created_at:'2026-12-20T09:00:00Z'},{id:'c2',subject:'شكوى عاجلة',status:'open',priority:'high',branch_id:b,created_at:'2026-12-24T09:00:00Z'}],open_count:3,review_count:1}),
         ff39_inbox:()=>({items:[{id:'m',title:'رسالة',body:'نص سري',sender:'مرسل',created_at:'2026-12-24T09:00:00Z',requires_ack:true,priority:'normal'}],unread_count:1,pending_ack_count:1})};
       const task=(number,more)=>({id:'t'+number,number,title:'مهمة '+number,state:'working',branch_id:b,assignee_name:'سالم',due_at:'2026-12-24T09:00:00Z',overdue:false,blocked:null,priority:'T3',...more});
       reply.ff360_tasks_read=()=>({tasks:[task(1,{}),task(2,{overdue:true}),task(3,{blocked:'نقص مادة'})],total:3,manager:true});
@@ -61,14 +61,16 @@ with sync_playwright() as pw:
         page = enter('manager', width); page.evaluate(answers, {}); bell(page)
         ck(f'{width} the bell leads to the page', page.locator('#ff360-primary h1').inner_text() == 'مركز التنبيهات')
         ck(f'{width} the menu marks it', page.locator('#ffx-nav [aria-current]').evaluate_all('l=>l.map(e=>e.dataset.key)') == ['alerts'])
-        ck(f'{width} orders split in two groups', [box(page, k).locator('strong').inner_text() for k in ('operations', 'delivery', 'cases', 'messages')] == ['2', '2', '3', '1'])
+        ck(f'{width} orders split in two groups', [box(page, k).locator('strong').inner_text() for k in ('operations', 'delivery', 'cases', 'messages')] == ['2', '2', '4', '1'])
+        said = box(page, 'cases').inner_text()
+        ck(f'{width} a complaint not solved in its working day is late, a new one is not', 'شكوى أمس' in said and 'تجاوزت يوم العمل' in said and 'شكوى الآن' not in said, said)
         ck(f'{width} one read for both groups', [a[0] for a in page.evaluate('asked')].count('ff40_operations_alerts') == 1)
         rows = box(page, 'cases').locator('[data-ff360-approval-row]').all_inner_texts()
-        ck(f'{width} urgent first, then the oldest', 'شكوى عاجلة' in rows[0] and '⚠️' in rows[0] and '<img' in rows[1], rows)
+        ck(f'{width} urgent first, then the oldest', 'شكوى عاجلة' in rows[0] and '⚠️' in rows[0] and 'شكوى أمس' in rows[1] and '<img' in rows[2], rows)
         ck(f'{width} text from people is text', page.locator('#ff360-primary img[src=x]').count() == 0)
         ck(f'{width} a cut list says so', 'مختصرة' in box(page, 'cases').inner_text())
         ck(f'{width} message body is not shown', 'نص سري' not in page.locator('#ff360-primary').inner_text())
-        ck(f'{width} total', 'المجموع: 10' in total(page), total(page))
+        ck(f'{width} total', 'المجموع: 11' in total(page), total(page))
         ck(f'{width} only late or stopped tasks', box(page, 'tasks').locator('strong').inner_text() == '2' and 'نقص مادة' in box(page, 'tasks').inner_text())
         reads = {a[0] for a in page.evaluate('asked')}
         ck(f'{width} nothing is written or marked read', not [n for n in reads if any(w in n for w in ('mark', 'send', 'save', 'transition', 'confirm'))], reads)
