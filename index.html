@@ -5986,7 +5986,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   }catch{if(run.current())recipeSay(hash&&b?'تعذر تأكيد الطلب '+b.request_id+'؛ أعد المحاولة بنفس البيانات أو اقرأ أحدث إصدار.':'تعذر التحقق من المدخلات أو علامة الاسترجاع.','uncertain')}finally{run.finish()}
  }
 
- let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;
+ let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,refused=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;
  function costClear(msg='',state=''){costRows.replaceChildren();costStamp=0;costSnapshot=null;costStatus.textContent=msg;if(state)costStatus.dataset.status=state;else delete costStatus.dataset.status}
  function costRequest(){const c=ctx();if(!c||module!=='inventory')return null;const b={action:'f8_cost_evidence',branch_id:c.branch_id,start:costStart.value,end:costEnd.value};return costContract.validF8CostRequest(b)?b:null}
  costStart.oninput=costStart.onchange=costEnd.oninput=costEnd.onchange=()=>{costClear();controls()};
@@ -6007,7 +6007,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
   if(k!==scopeKey){scopeKey=k;generation++;busy=false;retryAllowed=false;resetWorkspace();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(branchName(b.branch_id),b.branch_id)));branch.value=scope&&bs.some(b=>b.branch_id===scope)?scope:'';costStart.value=costEnd.value=ctx()?.business_date||'';marker=readMarker(ctx());say(marker?'توجد عملية سابقة غير مؤكدة. تحقق من المعرّف: '+marker.reference_id:'حدد الفرع ثم اقرأ حالة البوابة من الخادم.',marker?'uncertain':'');}
-  if(workspace&&Date.now()-stamp>60000&&!busy){resetWorkspace();say(marker?'انتهت صلاحية البيانات؛ تحقق من العملية السابقة.':'انتهت صلاحية القراءة؛ حدّث البيانات.',marker?'uncertain':'stale');}
+  if(workspace&&Date.now()-stamp>600000&&!busy){resetWorkspace();say(marker?'انتهت صلاحية البيانات؛ تحقق من العملية السابقة.':'انتهت صلاحية القراءة؛ حدّث البيانات.',marker?'uncertain':'stale');}
   if(costStamp&&Date.now()-costStamp>60000)costClear('انتهت صلاحية القراءة؛ حدّث الأدلة.','stale');
   controls();
  }
@@ -6031,7 +6031,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  else if(a==='journal_reverse'){choice('entry_id','القيد الأصلي',w.journals.filter(x=>x.can_reverse),x=>x.business_date+' · '+x.description+' · '+x.amount+' ر.ي');common(['business_date','reason','approval_ref'])}
  else if(a==='stock_issue'||a==='stock_waste'){wchoose();mat();field('quantity','الكمية الأساسية',20);common(['reference','reason','approval_ref'])}
  else if(a==='stock_count'){const wh=wchoose(),m=mat(),book=create('p','ff360-muted');book.id='ff360F8Book';const update=()=>{const b=w.balances.find(x=>x.warehouse_id===wh.value&&x.material_id===m.value);book.textContent=b?'الرصيد الدفتري: '+b.quantity+' · النسخة '+b.updated_at:'لا يوجد رصيد دفتري متحقق';changed()};wh.onchange=m.onchange=update;form.append(book);choice('kind','نوع الجرد',[{id:'daily',name:'يومي'},{id:'periodic',name:'دوري'},{id:'surprise',name:'مفاجئ'}]);field('actual','الكمية المعدودة',20);common(['reference','evidence_ref','authorization_ref']);update()}
- else if(a==='stock_count_adjust'){choice('count_id','فرق الجرد غير المسوى',w.counts,x=>x.reference+' · '+named(w.materials,x.material_id)+' · '+x.difference);common(['reason','approval_ref'])}
+ else if(a==='stock_count_adjust'){choice('count_id','فرق الجرد غير المسوى',w.counts,x=>x.reference+' · '+named(w.materials,x.material_id)+' · '+x.difference);common(['reason','approval_ref']);form.append(create('p','ff360-muted','مرجع الاعتماد هنا يجب أن يختلف عن مرجع تفويض الجرد نفسه.'))}
  else if(a==='purchase_order'){sup();wchoose();common(['reference','approval_ref']);rows('p',1,(row,p)=>{const m=mat(p+'material_id',row),u=choice(p+'unit','وحدة الشراء المعتمدة',[],x=>x.unit,x=>x.unit,row);m.onchange=()=>{u.replaceChildren(new Option('اختر',''),...w.conversions.filter(x=>x.material_id===m.value).map(x=>new Option(x.unit+' · '+x.mode,x.unit)));changed()};field(p+'qty','كمية الشراء',20,'text',row);field(p+'unit_price','سعر الوحدة (ر.ي)',16,'text',row);return ()=>({material_id:val(p+'material_id'),unit:val(p+'unit'),qty:val(p+'qty'),unit_price:val(p+'unit_price')})})}
  else if(a==='purchase_receive'){const l=choice('line_id','بند الشراء',w.purchase_lines,x=>x.reference+' · '+named(w.materials,x.material_id)+' · متبقي '+x.remaining+' '+x.unit);field('quantity','كمية الشراء المستلمة',20);const m=field('measurements','قياس كل عبوة (افصل بفاصلة)',15000);const update=()=>{const x=selected(w.purchase_lines,'line_id');m.parentElement.hidden=!x||x.mode==='fixed';m.value='';changed()};l.onchange=update;common(['reference','evidence_ref','approval_ref']);update()}
  else if(a==='purchase_lots'){choice('receipt_id','سجل الاستلام',w.receipts,x=>x.reference+' · '+named(w.materials,x.material_id)+' · '+x.base_quantity);common(['evidence_ref','approval_ref']);rows('l',1,(row,p)=>{field(p+'lot_code','رمز الدفعة',120,'text',row);field(p+'quantity','الكمية الأساسية',20,'text',row);field(p+'expiry_on','تاريخ الصلاحية',10,'date',row);field(p+'production_on','تاريخ الإنتاج (اختياري)',10,'date',row);return ()=>({lot_code:val(p+'lot_code'),quantity:val(p+'quantity'),expiry_on:val(p+'expiry_on'),production_on:val(p+'production_on')||null})})}
@@ -6101,7 +6101,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  const req={action:'f8_dev',branch_id:c.branch_id,command:a,payload:p};return validFinancialRequest(req)?req:null
  }
  function controls(){
-  const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=60000,mem=c&&ff360F8Pending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null&&targets.includes(marker.target);
+  const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=600000,mem=c&&ff360F8Pending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null&&targets.includes(marker.target);
   branch.disabled=busy||!centerRead()||!!($x('ffx-branch')?.value);
   expiryStore.disabled=expiryDays.disabled=!c||busy||!workspace?.gate_enabled;expiryRead.disabled=busy||!workspace?.gate_enabled||!expiryRequest();
   costStart.disabled=costEnd.disabled=!c||busy;costButton.disabled=!c||busy||!costRequest();
@@ -6117,7 +6117,7 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
  async function transport(b,current,connection){
   const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token)throw Error('session');
   const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
-  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validFinancialResult(v.result,b))throw Error('unverified');
+  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('unverified');if([400,403,409].includes(response.status)&&v?.ok===false)throw Error('refused');if(!response.ok||v?.ok!==true||!validFinancialResult(v.result,b))throw Error('unverified');
   return v.result;
  }
  function begin(c){const ticket=++generation,connection=client,key=JSON.stringify(c);busy=true;controls();return {connection,current:()=>alive()&&client===connection&&generation===ticket&&JSON.stringify(ctx())===key,finish:()=>{if(alive()&&generation===ticket){busy=false;loadScope();}}};}
@@ -6178,24 +6178,27 @@ return {validRecipeScenarioRequest,validRecipeScenarioResult};})();
   return {title:kind+' '+(p.reference||short(id)),heading:kind+' تطويري — دون ترحيل محاسبي',before:[['الفرع',branchName(b.branch_id)],['اليوم التشغيلي',date],...(p.reference?[['المرجع',p.reference]]:[]),['السند',id],...moves,['المادة',material.code+' · '+material.name]],lines:[],after:[['الكمية',p.quantity+' '+unit],...(p.measurements?[['أوزان العبوات ('+material.base_unit+')',p.measurements.join(' + ')]]:[])],foot:[...(p.reason?['السبب: '+p.reason]:[]),...(p.evidence_ref?['مرجع الدليل: '+p.evidence_ref]:[]),'مرجع الاعتماد: '+p.approval_ref,...signs.map(x=>x+': ....................')]};
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}const sent=ff360F8Pending.get(memoryKey(c));let sheet=null;try{sheet=sent&&workspace?stockSheet(sent,id,c.business_date,workspace):null;}catch{}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا تفعيل تجاري. حدّث البيانات قبل العملية التالية.','saved');if(sheet){const said=create('p','ff360-muted','');said.setAttribute('role','status');slip.append(...window.ff360SheetButtons(sheet.heading.split(' تطويري')[0],()=>alive()&&slip.isConnected?sheet:null,t=>{said.textContent=t}),said);}}
- async function send(b,c,run){
+ // A refusal of the first sending means nothing was saved: the typed values stay for correction under a new identity.
+ function refusedClear(c){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;}ff360F8Pending.delete(memoryKey(c));marker=null;retryAllowed=false;refused=false;confirm.checked=false;controls();say('رفض الخادم العملية ولم يُسجل شيء. راجع القيم (الكمية أو المبلغ المتاح، والسبب، ومرجع الاعتماد) ثم أكد وأعد الحفظ.','refused');}
+ async function send(b,c,run,first=false){
   try{const r=await transport(b,run.current,run.connection);if(run.current())finishSaved(c,r.id);}
-  catch{if(run.current()){retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}
+  catch(e){if(run.current()){refused=e?.message==='refused';if(refused&&first)refusedClear(c);else{retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}}
  }
  async function execute(){
   loadScope();const c=ctx();if(!c||busy||submit.disabled||storageBlocked)return;
   let id;try{id=marker?.reference_id||requestId();}catch{return;}
   const b=build(id);if(!b)return;const run=begin(c);
-  try{const hash=await digest(b);if(!run.current())return;
+  try{const first=!marker,hash=await digest(b);if(!run.current())return;
    if(marker){if(!retryAllowed||marker.target!==b.command||marker.reference_id!==(b.payload.request_id||b.payload.opening_id)||!marker.digest||marker.digest!==hash){say('البيانات لا تطابق العملية السابقة؛ لم يُرسل طلب جديد.','mismatch');return;}}
    else{const next={target:b.command,reference_id:b.payload.request_id||b.payload.opening_id,digest:hash};sessionStorage.setItem(storageKey(c),JSON.stringify(next));marker=next;}
-   ff360F8Pending.set(memoryKey(c),Object.freeze(b));retryAllowed=false;confirm.checked=false;controls();say('جاري تنفيذ العملية التطويرية…','saving');await send(b,c,run);
+   ff360F8Pending.set(memoryKey(c),Object.freeze(b));retryAllowed=false;confirm.checked=false;controls();say('جاري تنفيذ العملية التطويرية…','saving');await send(b,c,run,first);
   }catch{if(run.current())say('تعذر حفظ هوية العملية أو التحقق منها؛ لم تُنشأ هوية أخرى.','unavailable');}finally{run.finish();}
  }
  async function lookup(){
   loadScope();const c=ctx(),m=marker;if(!c||busy||!m||storageBlocked)return;retryAllowed=false;const run=begin(c);say('جاري التحقق من المعرّف السابق…','checking');
   try{const b={action:'f8_review',branch_id:c.branch_id,review:'lookup',target:m.target,request_id:m.reference_id},r=await transport(b,run.current,run.connection);if(!run.current()||marker!==m)return;
    if(r.found)finishSaved(c,r.id);
+   else if(refused)refusedClear(c);
    else{retryAllowed=true;const mem=ff360F8Pending.get(memoryKey(c));if(!mem&&workspace?.gate_enabled&&m.digest&&targets.includes(m.target)){action.value=m.target;draw();}say(mem?'لم يظهر سجل لهذا المعرّف؛ يمكن إعادة إرسال الطلب نفسه فقط.':m.digest?'لم يظهر سجل؛ أعد قراءة البيانات وإدخال القيم الأصلية نفسها للتحقق من تطابقها قبل الإرسال.':'لا توجد نتيجة مؤكدة والطلب الأصلي غير متاح؛ يلزم التحقق الإداري ولا يسمح بطلب جديد في هذا النطاق.','retry');}
   }catch{if(run.current())say('تعذر التحقق؛ لا يعني ذلك عدم وجود العملية.','uncertain');}finally{run.finish();}
  }
@@ -7110,7 +7113,7 @@ function validFinancialResult(r,b){
  const confirm=input('ff360FinConfirm','تأكيد تنفيذ العملية التطويرية','checkbox');confirm.style.width='auto';const confirmation=labeled('أؤكد تنفيذ العملية في نطاق التطوير فقط، دون ترحيل محاسبي أو مخزني.',confirm);confirmation.hidden=true;
  const refresh=btn('تحديث الحالة والبيانات',()=>void load()),submit=btn('حفظ (تجريبي)',()=>void execute()),recover=btn('هل حُفظت العملية السابقة؟',()=>void lookup()),retry=btn('إعادة المحاولة',()=>void repeat());
  refresh.id='ff360FinRefresh';submit.id='ff360FinSubmit';recover.id='ff360FinRecover';retry.id='ff360FinRetry';
- let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={};
+ let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,refused=false,fields={};
  const ctx=()=>{const v=centerRead(),selected=branch.value,scope=$x('ffx-branch')?.value||null;return alive()&&v&&uuid(selected)&&v.branch_scope.some(x=>x.branch_id===selected)&&(!scope||scope===selected)?{branch_id:selected,business_date:v.business_day}:null;};
  const storageKey=c=>'ff360-financial-pending-v1:'+owner+':'+c.branch_id;
  const memoryKey=c=>storageKey(c);
@@ -7128,7 +7131,7 @@ function validFinancialResult(r,b){
   const v=centerRead(),scope=$x('ffx-branch')?.value||null,bs=v?v.branch_scope.filter(x=>uuid(x.branch_id)&&(!scope||scope===x.branch_id)):[];
   const k=JSON.stringify([scope,v?.business_day||null,bs.map(x=>x.branch_id)]);
   if(k!==scopeKey){scopeKey=k;generation++;busy=false;retryAllowed=false;resetWorkspace();branch.replaceChildren(new Option('اختر الفرع',''),...bs.map(b=>new Option(branchName(b.branch_id),b.branch_id)));branch.value=scope&&bs.some(b=>b.branch_id===scope)?scope:'';marker=readMarker(ctx());say(marker?'توجد عملية سابقة غير مؤكدة. تحقق من المعرّف: '+marker.reference_id:'حدد الفرع ثم اقرأ حالة البوابة من الخادم.',marker?'uncertain':'');}
-  if(workspace&&Date.now()-stamp>60000&&!busy){resetWorkspace();say(marker?'انتهت صلاحية البيانات؛ تحقق من العملية السابقة.':'انتهت صلاحية القراءة؛ حدّث البيانات.',marker?'uncertain':'stale');}
+  if(workspace&&Date.now()-stamp>600000&&!busy){resetWorkspace();say(marker?'انتهت صلاحية البيانات؛ تحقق من العملية السابقة.':'انتهت صلاحية القراءة؛ حدّث البيانات.',marker?'uncertain':'stale');}
   controls();
  }
  panel.ff360FinancialScopeReset=loadScope;
@@ -7170,7 +7173,7 @@ function validFinancialResult(r,b){
   return validFinancialRequest(b)?b:null;
  }
  function controls(){
-  const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=60000,mem=c&&ff360FinancialPending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null;
+  const c=ctx(),fresh=!!workspace&&Date.now()-stamp<=600000,mem=c&&ff360FinancialPending.get(memoryKey(c)),reentry=!!marker&&retryAllowed&&!mem&&marker.digest!==null;
   branch.disabled=busy||!centerRead()||!!($x('ffx-branch')?.value);
   refresh.disabled=!c||busy;recover.disabled=!c||busy||!marker||storageBlocked;
   retry.disabled=!c||busy||!marker||!retryAllowed||!mem||storageBlocked;
@@ -7183,7 +7186,7 @@ function validFinancialResult(r,b){
  async function transport(b,current,connection){
   const s=await connection.auth.getSession(),token=s.data?.session?.access_token;if(!current()||s.error||!token)throw Error('session');
   const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify(b),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
-  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token||!response.ok||v?.ok!==true||!validFinancialResult(v.result,b))throw Error('unverified');
+  const v=await response.json(),again=await connection.auth.getSession();if(!current()||again.error||again.data?.session?.access_token!==token)throw Error('unverified');if([400,403,409].includes(response.status)&&v?.ok===false)throw Error('refused');if(!response.ok||v?.ok!==true||!validFinancialResult(v.result,b))throw Error('unverified');
   return v.result;
  }
  function begin(c){const ticket=++generation,connection=client,key=JSON.stringify(c);busy=true;controls();return {connection,current:()=>alive()&&client===connection&&generation===ticket&&JSON.stringify(ctx())===key,finish:()=>{if(alive()&&generation===ticket){busy=false;loadScope();}}};}
@@ -7196,24 +7199,27 @@ function validFinancialResult(r,b){
   }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}const sent=ff360FinancialPending.get(memoryKey(c));ff360FinancialPending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا ترحيل محاسبي أو مخزني. حدّث البيانات قبل العملية التالية.','saved');if(sent?.command==='voucher'){const said=create('p','ff360-muted','');said.setAttribute('role','status');slip.append(...window.ff360SheetButtons(sent.payload.direction==='in'?'سند القبض':'سند الصرف',()=>alive()&&slip.isConnected?voucherSheet(sent,id,c.business_date):null,t=>{said.textContent=t}),said);}}
- async function send(b,c,run){
+ // A refusal of the first sending means nothing was saved: the typed values stay for correction under a new identity.
+ function refusedClear(c){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;}ff360FinancialPending.delete(memoryKey(c));marker=null;retryAllowed=false;refused=false;confirm.checked=false;controls();say('رفض الخادم العملية ولم يُسجل شيء. راجع القيم (الكمية أو المبلغ المتاح، والسبب، ومرجع الاعتماد) ثم أكد وأعد الحفظ.','refused');}
+ async function send(b,c,run,first=false){
   try{const r=await transport(b,run.current,run.connection);if(run.current())finishSaved(c,r.id);}
-  catch{if(run.current()){retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}
+  catch(e){if(run.current()){refused=e?.message==='refused';if(refused&&first)refusedClear(c);else{retryAllowed=false;confirm.checked=false;say('نتيجة العملية غير مؤكدة. تحقق من المعرّف نفسه: '+marker.reference_id,'uncertain');}}}
  }
  async function execute(){
   loadScope();const c=ctx();if(!c||busy||submit.disabled||storageBlocked)return;
   let id;try{id=marker?.reference_id||requestId();}catch{return;}
   const b=build(id);if(!b)return;const run=begin(c);
-  try{const hash=await digest(b);if(!run.current())return;
+  try{const first=!marker,hash=await digest(b);if(!run.current())return;
    if(marker){if(!retryAllowed||marker.target!==b.command||marker.reference_id!==(b.payload.request_id||b.payload.opening_id)||!marker.digest||marker.digest!==hash){say('البيانات لا تطابق العملية السابقة؛ لم يُرسل طلب جديد.','mismatch');return;}}
    else{const next={target:b.command,reference_id:b.payload.request_id||b.payload.opening_id,digest:hash};sessionStorage.setItem(storageKey(c),JSON.stringify(next));marker=next;}
-   ff360FinancialPending.set(memoryKey(c),Object.freeze(b));retryAllowed=false;confirm.checked=false;controls();say('جاري تنفيذ العملية التطويرية…','saving');await send(b,c,run);
+   ff360FinancialPending.set(memoryKey(c),Object.freeze(b));retryAllowed=false;confirm.checked=false;controls();say('جاري تنفيذ العملية التطويرية…','saving');await send(b,c,run,first);
   }catch{if(run.current())say('تعذر حفظ هوية العملية أو التحقق منها؛ لم تُنشأ هوية أخرى.','unavailable');}finally{run.finish();}
  }
  async function lookup(){
   loadScope();const c=ctx(),m=marker;if(!c||busy||!m||storageBlocked)return;retryAllowed=false;const run=begin(c);say('جاري التحقق من المعرّف السابق…','checking');
   try{const b={action:'financial_dev',branch_id:c.branch_id,command:'lookup',payload:{target:m.target,reference_id:m.reference_id}},r=await transport(b,run.current,run.connection);if(!run.current()||marker!==m)return;
    if(r.found)finishSaved(c,r.id);
+   else if(refused)refusedClear(c);
    else{retryAllowed=true;const mem=ff360FinancialPending.get(memoryKey(c));if(!mem&&workspace?.gate_enabled&&m.digest){action.value=m.target;draw();}say(mem?'لم يظهر سجل لهذا المعرّف؛ يمكن إعادة إرسال الطلب نفسه فقط.':m.digest?'لم يظهر سجل؛ أعد قراءة البيانات وإدخال القيم الأصلية نفسها للتحقق من تطابقها قبل الإرسال.':'لا توجد نتيجة مؤكدة والطلب الأصلي غير متاح؛ يلزم التحقق الإداري ولا يسمح بطلب جديد في هذا النطاق.','retry');}
   }catch{if(run.current())say('تعذر التحقق؛ لا يعني ذلك عدم وجود العملية.','uncertain');}finally{run.finish();}
  }
