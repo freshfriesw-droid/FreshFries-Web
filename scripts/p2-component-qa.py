@@ -296,6 +296,12 @@ if os.environ.get('P2_FF360_REGRESSION')=='1':
  assert preview_blob(staff_before)=='f29914c9628ff02841e64befb125c8d219f28335'
  assert preview_blob((root/staff_asset).read_bytes())=='fea7480eba9b9d43395c384ea624fa37168d08fb'
  current_assets[staff_asset]=hashlib.sha256(staff_before).hexdigest()
+ # Decision 267: the pinned courier's order carries the normal fee; pin both full blobs.
+ pinned_asset='assets/ff-pinned-cairo-v38-37.js'
+ pinned_before=(base/pinned_asset).read_bytes()
+ assert preview_blob(pinned_before)=='628469146594dc795c40d6490c8f301c7ff7ce99'
+ assert preview_blob((root/pinned_asset).read_bytes())=='2301f22b890de4b31217a6e7c6d190086fd77d2d'
+ current_assets[pinned_asset]=hashlib.sha256(pinned_before).hexdigest()
  assert current_assets==app_assets(base),'unexpected external JS/CSS delta'
 elif os.environ.get('P2_STEP04_REGRESSION')=='1':
  # STEP13: reverse only the exact form-label additions for the source guard.
