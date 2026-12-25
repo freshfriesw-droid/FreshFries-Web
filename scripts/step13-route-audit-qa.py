@@ -11,7 +11,7 @@ fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/"scripts/a06-nav
 mapping=json.loads((root/"docs/implementation/A06-route-map-20261125.json").read_text())
 keys={x["key"] for x in mapping["routes"]}-{"settings","refresh","logout"}
 direct={
- "home":"home","approvals":"home","new":"serviceOnly","catalog":"home","orders":"staffOrders","late":"ffx-overdue","drivers":"driversRoster","driver":"driverView","cashier":"cashierOrders",
+ "home":"home","approvals":"home","alerts":"home","new":"serviceOnly","catalog":"home","orders":"staffOrders","late":"ffx-overdue","drivers":"driversRoster","driver":"driverView","cashier":"cashierOrders",
  "offers":"offers","attendance":"clockInBtn","burger":"ffBurgerCashierPanel","cashier_finished":"fflCashierFinishedToggle","branch_policy":"ffA05BranchPolicyBtn",
  "staff_link":"managerLinks","applications":"ff61ManageShortcut","application_alerts":"ff63NotificationsShortcut","studio":"studio","data_center":"ff62DataCenter","team":"staffAdminCard","assembly_admin":"staffAdminList","rewards":"ffRewardManager","reports":"reports"
 }

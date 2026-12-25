@@ -17,6 +17,7 @@ on:
       - 'qa/ff360-unsaved-text-ui.py'
       - 'qa/ff360-my-account-ui.py'
       - 'qa/ff360-wider-search-ui.py'
+      - 'qa/ff360-alerts-ui.py'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
@@ -36,6 +37,7 @@ on:
       - 'qa/ff360-unsaved-text-ui.py'
       - 'qa/ff360-my-account-ui.py'
       - 'qa/ff360-wider-search-ui.py'
+      - 'qa/ff360-alerts-ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -86,3 +88,5 @@ jobs:
         run: python qa/ff360-my-account-ui.py
       - name: The manager's wider search
         run: python qa/ff360-wider-search-ui.py
+      - name: Alerts centre
+        run: python qa/ff360-alerts-ui.py

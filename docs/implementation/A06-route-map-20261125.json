@@ -17,6 +17,20 @@
     },
     {
       "group": "الإدارة",
+      "label": "مركز التنبيهات",
+      "key": "alerts",
+      "handler": "navigate(alerts)",
+      "target": "window.scrollTo",
+      "visibility": "manager",
+      "branch": "Authorized snapshot / guarded RPC; no new permission from UI",
+      "alternative": [
+        "top bar bell, other alerts",
+        "sidebar search (when permitted)",
+        "governance module"
+      ]
+    },
+    {
+      "group": "الإدارة",
       "label": "الاعتمادات المعلقة",
       "key": "approvals",
       "handler": "navigate(approvals)",
