@@ -898,6 +898,38 @@ window.ffRequiredDeliveryFee=function(value){
  if(!Number.isSafeInteger(Math.round(amount*100)))throw new Error('رسوم التوصيل تتجاوز الحد المسموح');
  return amount;
 };
+// The approved fee from the distance (POL-009, decisions 256 and 273): 160 riyals a kilometre, 300 at least, by the approved bands.
+window.ffFeeFromDistance=function(km){
+ const text=String(km??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.');if(!/^\d{1,2}(?:\.\d{1,2})?$/.test(text)||Number(text)<=0)return null;
+ const raw=Math.floor(Math.round(Number(text)*100)*160/100),fee=raw<400?300:raw<500?400:raw<660?500:raw<800?700:raw<1000?800:raw<=1200?1000:Math.floor(raw/100)*100;
+ return {km:Number(text),raw,fee,approval:Number(text)>7.5};
+};
+// Free universities: [branch code, first hour, last hour, names], in Aden time.
+window.ffFreeUniversities=[['cairo',9,16,['جامعة العلوم والتكنولوجيا','جامعة الحكمة','جامعة صنعاء']],['khamseen',10,16,['الجامعة اللبنانية']]];
+// Minutes left for a delivery order: the last one is half an hour before the branch closes. null when the hours are not recorded.
+window.ffDeliveryMinutesLeft=function(hours,now=Date.now()){
+ const work=new Date(now-5*36e5),minute=work.getUTCHours()*60+work.getUTCMinutes(),x=(Array.isArray(hours)?hours:[]).find(h=>h?.day_of_week===work.getUTCDay()),m=/^([01]\d|2[0-3]):([0-5]\d)/.exec(x?.closes_at||'');
+ if(!x)return null;if(x.closed===true)return 0;if(!m)return null;return ((Number(m[1])*60+Number(m[2])-480+1440)%1440||1440)-30-minute;
+};
+(()=>{const $=id=>document.getElementById(id),fee=$('newFee'),row=fee?.closest('.row');if(!row)return;
+ const make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;},box=make('div'),km=make('input'),label=make('label','المسافة بالكيلومتر (تحسب الأجرة)'),said=make('p'),rules=make('p'),free=make('div'),use=make('button','استعمال هذه الأجرة');
+ box.id='ffFeeCalc';km.id='ffFeeKm';km.inputMode='decimal';km.maxLength=5;km.autocomplete='off';km.placeholder='مثال 4.2';label.htmlFor=km.id;said.id='ffFeeSaid';rules.id='ffOrderRules';for(const n of [said,rules]){n.className='muted';n.setAttribute('role','status');}use.type='button';use.className='outline';use.hidden=true;free.className='actions';box.append(label,km,said,use,free,rules);row.after(box);
+ let hours=null,hoursKey='',painted='',timer;const branchCode=()=>(typeof data!=='undefined'?data?.branches:[])?.find(b=>String(b.id)===$('newBranch').value)?.code||'';
+ const put=value=>{fee.value=String(value);fee.dispatchEvent(new Event('input',{bubbles:true}));};
+ function distance(){const x=window.ffFeeFromDistance(km.value);use.hidden=!x;said.textContent=!km.value.trim()?'':!x?'اكتب المسافة رقمًا، مثل 4.2':'الأجرة '+x.fee+' ريال ('+x.km+' كم).'+(x.approval?' ⚠️ أبعد من 7.5 كم: خذ موافقة الفرع قبل الاعتماد.':'');use.onclick=()=>{put(x.fee);};}
+ async function paint(){
+  if(!km.value&&!use.hidden)distance();const code=branchCode(),id=$('newBranch').value,hour=new Date(Date.now()+3*36e5).getUTCHours();
+  const open=window.ffFreeUniversities.filter(([b,from,to])=>b===code&&hour>=from&&hour<to).flatMap(x=>x[3]),key=code+open.join();
+  if(key!==painted){painted=key;free.replaceChildren(...open.map(name=>{const b=make('button','توصيل مجاني: '+name);b.type='button';b.className='outline';b.onclick=()=>{km.value='';distance();put(0);said.textContent='توصيل مجاني إلى '+name+'؛ تأكد أن العنوان داخلها.';};return b;}));}
+  const mayRead=!!id&&typeof user!=='undefined'&&!!user&&['manager','customer_service'].includes(data?.role)&&box.getClientRects().length>0,slot=mayRead?user.id+id+Math.floor(Date.now()/6e5):'';
+  if(slot!==hoursKey){hoursKey=slot;hours=null;if(slot)try{const got=(await rpc('ff_a05_branch_policy',{p_branch:id}))?.hours;if(hoursKey!==slot)return;hours=got;}catch{}}
+  const left=window.ffDeliveryMinutesLeft(hours),out=[];if(left!==null&&left<=0)out.push('⚠️ انتهى وقت استقبال طلبات التوصيل في هذا الفرع: آخر طلب قبل الإغلاق بنصف ساعة.');
+  let sum=0;try{sum=ff49ParseItemsAndNotes($('newItems').value,{allowPartial:true}).items.reduce((n,i)=>n+Number(i.price)*Number(i.qty),0);}catch{}
+  if(sum>=20000)out.push('⚠️ طلب كبير (20,000 ريال أو أكثر): يلزم تأكيد الفرع ودفع النصف مقدمًا.');const text=out.join(' ');if(rules.textContent!==text)rules.textContent=text;
+ }
+ const later=()=>{clearTimeout(timer);timer=setTimeout(()=>void paint(),400);};km.addEventListener('input',distance);$('newBranch').addEventListener('change',later);$('newItems').addEventListener('input',later);$('newItems').addEventListener('change',later);setInterval(()=>void paint(),20000);
+ window.addEventListener('ff-assembly-snapshot-success',later);window.addEventListener('ff-luxe-session-reset',()=>{km.value='';hours=null;hoursKey='';rules.textContent='';distance();});
+})();
 </script>
 <script>/* ffb: skip identical re-renders on poll-driven lists */
 /* Stable lists: preserve the browser DOM; do not override Element.prototype.innerHTML. */
@@ -2013,7 +2045,7 @@ resetUI=function(){ff41PriorReset();ff41Reset();};
 // v38.12 — manager-only driver cash reconciliation. RPC access is enforced by Supabase, not by button visibility.
 let ff42Rows=[],ff42Selected=null,ff42Loading=false,ff42DetailLoading=false;
 function ff42LocalDate(){
- const parts=Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Aden',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const parts=Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Aden',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Date.now()-8*36e5));// The working day runs 08:00 to 08:00 (decision 257).
  const p={};for(const v of parts)if(v.type!=='literal')p[v.type]=v.value;
  return `${p.year}-${p.month}-${p.day}`;
 }
@@ -2048,7 +2080,7 @@ const deliveryDay=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\
 const methods=v=>exact(v,['cash','wallet','bank'])&&Object.values(v).every(money);
 function validDriverReconcileRequest(b){return exact(b,['action','branch_id','driver_id','day'])&&b.action==='driver_settlement_reconcile'&&uuid(b.branch_id)&&uuid(b.driver_id)&&day(b.day);}
 function validDriverReconcileResult(r,b){
- if(!validDriverReconcileRequest(b)||!exact(r,['mode','branch_id','driver_id','day','day_basis','posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed','summary','settlement','review_status','has_more','records'])||r.mode!=='driver_settlement_reconciliation_only'||r.branch_id!==b.branch_id||r.driver_id!==b.driver_id||r.day!==b.day||r.day_basis!=='delivery_calendar_day_asia_aden'||['posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed'].some(k=>r[k]!==false))return false;
+ if(!validDriverReconcileRequest(b)||!exact(r,['mode','branch_id','driver_id','day','day_basis','posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed','summary','settlement','review_status','has_more','records'])||r.mode!=='driver_settlement_reconciliation_only'||r.branch_id!==b.branch_id||r.driver_id!==b.driver_id||r.day!==b.day||!['delivery_calendar_day_asia_aden','delivery_business_day_0800_asia_aden'].includes(r.day_basis)||['posting_allowed','commercial_activation','driver_cash_inferred','handover_confirmed'].some(k=>r[k]!==false))return false;
  const s=r.summary,counts=['orders','linked_drafts','linked_invoices','collection_overlap_orders','mismatched_orders'],amounts=['gross','delivery_fees','additions'];
  if(!exact(s,[...counts,...amounts,'pos_collected','pos_refunded'])||counts.some(k=>!count(s[k]))||s.linked_drafts>s.orders||s.linked_invoices>s.linked_drafts||s.collection_overlap_orders>s.linked_invoices||s.mismatched_orders>s.orders||amounts.some(k=>!money(s[k]))||!methods(s.pos_collected)||!methods(s.pos_refunded))return false;
  if(r.has_more!==(s.orders>100)||!Array.isArray(r.records)||r.records.length!==Math.min(s.orders,100))return false;
@@ -3159,7 +3191,10 @@ function ff360RequireOperationalAck(value,expected){
 }
 function ff360OperationalLease(key){const token=Symbol(key);if(ff360OperationalLeases.has(key))return null;ff360OperationalLeases.set(key,token);return ()=>{if(ff360OperationalLeases.get(key)===token)ff360OperationalLeases.delete(key)};}
 window.addEventListener('ff-luxe-session-reset',()=>ff360OperationalLeases.clear());
-function ff49ReserveStages(status,role){
+// direct: the server lets the branch cashier start a booking at once; only customer service or the manager edits or cancels it (decisions 261, 268).
+function ff49ReserveStages(status,role,direct=false){
+ if(direct){const start=['new','reviewed','confirmed'].includes(status),n=start?'preparing':{preparing:'ready',ready:'collected'}[status],named={preparing:'بدء التحضير',ready:'جاهز للاستلام',collected:'سلّم الحجز'},office=['manager','customer_service'].includes(role)&&!['collected','cancelled'].includes(status);
+  return (n&&['manager','cashier'].includes(role)?`<button class="good" data-ff49-reserve-next="${esc(n)}">${esc(named[n])}</button>`:'')+(office?'<button class="outline" data-ff49-reserve-edit="1">تعديل البيانات</button><button class="outline" data-ff49-reserve-cancel="1">إلغاء الحجز</button>':'');}
  const next={new:'reviewed',reviewed:'confirmed',confirmed:'preparing',preparing:'ready',ready:'collected'};
  const labels={reviewed:'تمت المراجعة',confirmed:'تأكيد للكاشير',preparing:'بدء التحضير',ready:'جاهز للاستلام',collected:'سلّم الحجز'};
  const n=next[status],canEarly=['manager','customer_service'].includes(role),canLater=['manager','cashier'].includes(role);
@@ -3176,11 +3211,11 @@ async function ff49OpenReservations(){
 }
 async function ff49RefreshReservations(silent=false){
  const actor=user?.id,role=data?.role,box=$('ff49ReservationsList'),panel=$('ff49ReservationsPanel');if(!actor||!['manager','customer_service','cashier','supervisor'].includes(role)||panel.classList.contains('hidden'))return;
- if(silent&&(ff49ReserveLoad||box.contains(document.activeElement)))return;
+ if(silent&&(ff49ReserveLoad||box.contains(document.activeElement)||box.querySelector('[data-ff49-reserve-form]')))return;
  const seq=++ff49ReserveSeq,sessionCurrent=ff360OperationalContext();ff49ReserveLoad=seq;const current=()=>seq===ff49ReserveSeq&&sessionCurrent()&&!panel.classList.contains('hidden');if(!silent)box.textContent='جاري تحميل الحجوزات...';
  try{const rows=await rpc('ff49_reservations_list',{p_limit:100});if(!current())return;if(silent&&JSON.stringify(rows)===JSON.stringify(ff49Reservations))return;ff49Reservations=rows;
   const names={new:'جديد',reviewed:'تمت المراجعة',confirmed:'مؤكد للكاشير',preparing:'قيد التجهيز',ready:'جاهز للاستلام',collected:'تم الاستلام',cancelled:'ملغي'};
-  box.innerHTML=ff49Reservations.length?ff49Reservations.map(r=>`<div class="ff49-reservation" data-ff49-reserve-id="${esc(r.id)}"><div class="item-top"><strong>${esc(r.customer_name)} — ${esc(branchName(r.branch_id))}</strong><span class="tag ${r.status==='collected'?'ready':'busy'}">${esc(names[r.status]||r.status)}</span></div><p>📞 ${ffLuxeDial(r.customer_phone)} | 📅 ${r.pickup_unspecified?'بدون موعد محدد':new Date(r.pickup_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})}</p><p>${(r.items||[]).map(x=>esc(x.qty)+' × '+esc(x.name)+' — '+amount(Number(x.qty)*Number(x.price))+' ريال'+(x.item_notes?' · '+esc(x.item_notes):'')).join('<br>')}</p>${r.notes?`<p class="muted">${esc(r.notes)}</p>`:''}<div class="actions">${ff49ReserveStages(r.status,data.role)}</div></div>`).join(''):'<div class="empty">لا توجد حجوزات لهذه الفترة.</div>';
+  box.innerHTML=ff49Reservations.length?ff49Reservations.map(r=>`<div class="ff49-reservation" data-ff49-reserve-id="${esc(r.id)}"><div class="item-top"><strong>${esc(r.customer_name)} — ${esc(branchName(r.branch_id))}</strong><span class="tag ${r.status==='collected'?'ready':'busy'}">${esc(names[r.status]||r.status)}</span></div><p>📞 ${ffLuxeDial(r.customer_phone)} | 📅 ${r.pickup_unspecified?'بدون موعد محدد':new Date(r.pickup_at).toLocaleString('ar-YE',{timeZone:'Asia/Aden'})}</p><p>${(r.items||[]).map(x=>esc(x.qty)+' × '+esc(x.name)+' — '+amount(Number(x.qty)*Number(x.price))+' ريال'+(x.item_notes?' · '+esc(x.item_notes):'')).join('<br>')}</p>${r.notes?`<p class="muted">${esc(r.notes)}</p>`:''}<div class="actions">${ff49ReserveStages(r.status,data.role,r.direct===true)}</div></div>`).join(''):'<div class="empty">لا توجد حجوزات لهذه الفترة.</div>';
  }catch(e){if(current()&&!silent)box.textContent='تعذر تحميل الحجوزات: '+e.message;}finally{if(ff49ReserveLoad===seq)ff49ReserveLoad=null}
 }
 $('ff49ReservationsBtn').onclick=ff49OpenReservations; $('ffReserveBottom').onclick=ff49OpenReservations;
@@ -3207,6 +3242,20 @@ document.addEventListener('click',async event=>{
  if(!confirm('تأكيد نقل حالة الحجز إلى '+next+'؟'))return;
  const current=ff360OperationalContext();if(!current()||b.disabled)return;const release=ff360OperationalLease('reservation:'+id);if(!release)return;
  b.disabled=true;try{const result=await rpc('ff49_reservation_transition',{p_id:id,p_next:next,p_note:note});if(!current())return;ff360RequireOperationalAck(result,{reservation_id:id,status:next});toast('تم تحديث الحجز');await ff49RefreshReservations();}catch(e){if(current())toast('تعذر تأكيد تغيير حالة الحجز: '+e.message)}finally{release();if(current()&&b.isConnected)b.disabled=false}
+});
+// Edits the booking's name, phone, time and notes; the items stay as they were priced.
+document.addEventListener('click',event=>{
+ const b=event.target.closest('[data-ff49-reserve-edit]'),card=b?.closest('[data-ff49-reserve-id]'),r=card&&ff49Reservations.find(x=>x.id===card.dataset.ff49ReserveId);if(!r||card.querySelector('[data-ff49-reserve-form]'))return;
+ const form=document.createElement('div'),fields={},field=(key,label,type,value,max)=>{const l=document.createElement('label'),x=document.createElement('input');l.textContent=label+' ';x.type=type;x.value=value;if(max)x.maxLength=max;x.dataset.ff49Edit=key;fields[key]=x;l.append(x);form.append(l);},local=r.pickup_unspecified?'':new Date(Date.parse(r.pickup_at)+3*36e5).toISOString().slice(0,16);
+ form.dataset.ff49ReserveForm='';field('name','اسم العميل','text',r.customer_name,100);field('phone','الهاتف','tel',r.customer_phone,30);field('pickup','موعد الاستلام بتوقيت اليمن (اختياري)','datetime-local',local);field('notes','ملاحظات الحجز','text',r.notes||'',500);
+ const save=document.createElement('button'),back=document.createElement('button'),row=document.createElement('div');save.type=back.type='button';save.className='primary';save.textContent='حفظ التعديل';back.className='outline';back.textContent='رجوع';row.className='actions';row.append(save,back);form.append(row);card.append(form);b.disabled=true;fields.name.focus();
+ back.onclick=()=>{form.remove();b.disabled=false;};
+ save.onclick=async()=>{
+  const pickup=!fields.pickup.value?null:fields.pickup.value===local?r.pickup_at:new Date(fields.pickup.value+':00+03:00').toISOString();
+  const current=ff360OperationalContext();if(!current()||save.disabled)return;const release=ff360OperationalLease('reservation:'+r.id);if(!release)return;save.disabled=back.disabled=true;
+  try{const got=await rpc('ff49_reservation_edit',{p_id:r.id,p_revision:r.revision,p_customer_name:fields.name.value.trim(),p_phone:fields.phone.value.trim(),p_pickup:pickup,p_notes:fields.notes.value.trim()});if(!current())return;ff360RequireOperationalAck(got,{reservation_id:r.id,revision:r.revision+1});form.remove();toast('تم تعديل الحجز');await ff49RefreshReservations();}
+  catch(e){if(current())toast('تعذر تأكيد تعديل الحجز: '+e.message);}finally{release();save.disabled=back.disabled=false;}
+ };
 });
 async function ff49LoadTransfers(){
  const box=$('ff49TransferList');box.textContent='جاري قراءة طلبات النقل...';
@@ -7044,7 +7093,7 @@ const nullable=(v,fn)=>v===null||fn(v);
 const method=v=>['cash','wallet','bank'].includes(v);
 const channel=v=>['local','delivery','reservation'].includes(v);
 const approval=v=>text(v,5,300),reason=v=>text(v,5,500),ref=v=>text(v,1,160),desk=v=>text(v,1,100);
-const targets=['opening_prepare','shift_open','invoice_issue','collect','refund','voucher','shift_close'];
+const targets=['opening_prepare','shift_open','invoice_issue','collect','refund','voucher','shift_close','closing_review','rules_set'];
 const rules={
  lookup:{target:v=>targets.includes(v),reference_id:uuid},
  workspace:{},
@@ -7054,24 +7103,30 @@ const rules={
  collect:{request_id:uuid,invoice_id:uuid,shift_id:uuid,method,amount:positive,external_ref:v=>nullable(v,ref)},
  refund:{request_id:uuid,collection_id:uuid,shift_id:uuid,amount:positive,reason,approval_ref:approval,external_ref:v=>nullable(v,ref)},
  voucher:{request_id:uuid,shift_id:uuid,direction:v=>['in','out'].includes(v),purpose:v=>['custody_receipt','custody_return','operating_expense','owner_withdrawal','other_approved'].includes(v),amount:positive,document_ref:ref,reason,evidence_ref:approval,approval_ref:approval},
- shift_close:{request_id:uuid,shift_id:uuid,amount:money,reason:v=>nullable(v,reason)}
+ shift_close:{request_id:uuid,shift_id:uuid,amount:money,reason:v=>nullable(v,reason)},
+ closing_review:{request_id:uuid,closing_id:uuid,note:reason},
+ rules_set:{request_id:uuid,shift_float:money,drawer_ceiling:positive}
 };
+// A server with the branch money rules (decisions 259, 275) wants the kind of refund and answers with more fields; both shapes are read.
+const shape=b=>b.command==='refund'&&b.payload&&typeof b.payload==='object'&&Object.hasOwn(b.payload,'kind')?{...rules.refund,kind:v=>['cancelled_before_delivery','duplicate_payment'].includes(v)}:rules[b.command];
 const check=(v,r)=>exact(v,Object.keys(r))&&Object.entries(r).every(([k,f])=>f(v[k]));
 function validFinancialRequest(b){
- if(!exact(b,['action','branch_id','command','payload'])||b.action!=='financial_dev'||!uuid(b.branch_id)||!Object.hasOwn(rules,b.command)||!check(b.payload,rules[b.command]))return false;
+ if(!exact(b,['action','branch_id','command','payload'])||b.action!=='financial_dev'||!uuid(b.branch_id)||!Object.hasOwn(rules,b.command)||!check(b.payload,shape(b)))return false;
  const p=b.payload;
  if(b.command==='collect'&&(p.method==='cash'?p.external_ref!==null:p.external_ref===null))return false;
  if(b.command==='voucher'&&!(p.purpose==='other_approved'||(p.purpose==='custody_receipt'?p.direction==='in':p.direction==='out')))return false;
  return true;
 }
 const schemas={desks:{desk_code:desk,cashier_id:uuid},openings:{id:uuid,desk_code:desk,cashier_id:uuid,shift_reference:v=>text(v,1,80),amount:money},shifts:{id:uuid,desk_code:desk,cashier_id:uuid,expected_cash:money},drafts:{id:uuid,channel,business_date:day,cashier_desk_code:v=>nullable(v,desk),total:money},invoices:{id:uuid,channel,total:money,remaining:money},collections:{id:uuid,invoice_id:uuid,method,refundable:money}};
+const ruled={...schemas,shifts:{...schemas.shifts,business_date:day,float_received:v=>typeof v==='boolean',counted_cash:v=>nullable(v,money)},closings:{id:uuid,desk_code:desk,cashier_id:uuid,business_date:day,closed_at:v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v)&&Number.isFinite(Date.parse(v)),expected_cash:money,counted_cash:money,difference:v=>typeof v==='string'&&money(v.replace(/^-/,'')),difference_reason:v=>nullable(v,x=>typeof x==='string'&&x.length<=500)},rules:{shift_float:money,drawer_ceiling:positive}};
 const common=['mode','branch_id','command','gate_enabled','commercial_activation','ledger_posting','inventory_posting'];
 function validFinancialResult(r,b){
  if(!validFinancialRequest(b)||!exact(r,[...common,...(b.command==='workspace'?['business_date','workspace']:b.command==='lookup'?['target','reference_id','found','id']:['id','request_id','opening_id'])])||r.mode!=='financial_development_only'||r.branch_id!==b.branch_id||r.command!==b.command||typeof r.gate_enabled!=='boolean'||['commercial_activation','ledger_posting','inventory_posting'].some(k=>r[k]!==false))return false;
  if(b.command==='lookup')return r.gate_enabled&&r.target===b.payload.target&&r.reference_id===b.payload.reference_id&&typeof r.found==='boolean'&&(r.found?uuid(r.id):r.id===null);
  if(b.command!=='workspace')return r.gate_enabled&&uuid(r.id)&&r.request_id===(b.payload.request_id??null)&&r.opening_id===(b.payload.opening_id??null);
- if(!day(r.business_date)||!exact(r.workspace,Object.keys(schemas)))return false;
- return Object.entries(schemas).every(([k,s])=>Array.isArray(r.workspace[k])&&r.workspace[k].length<=100&&(r.gate_enabled||r.workspace[k].length===0)&&r.workspace[k].every(x=>check(x,s)));
+ const now=r.workspace&&typeof r.workspace==='object'&&Object.hasOwn(r.workspace,'rules')?ruled:schemas;
+ if(!day(r.business_date)||!exact(r.workspace,Object.keys(now)))return false;
+ return Object.entries(now).every(([k,s])=>Array.isArray(r.workspace[k])&&r.workspace[k].length<=100&&(r.gate_enabled||r.workspace[k].length===0)&&r.workspace[k].every(x=>check(x,s)));
 }
 
  const panel=create('section','ff360-module');panel.id='ff360FinancialWorkspace';panel.dir='rtl';
@@ -7080,7 +7135,8 @@ function validFinancialResult(r,b){
  const input=(id,label,type='text')=>{const x=create('input');x.id=id;x.type=type;x.autocomplete='off';x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
  const select=(id,label)=>{const x=create('select');x.id=id;x.setAttribute('aria-label',label);x.style.cssText='width:100%;min-width:0;max-width:100%';return x;};
  const labeled=(name,x)=>{const z=create('label','ff360-muted',name);z.style.cssText='display:block;min-width:0;overflow-wrap:anywhere';z.append(x);return z;};
- const labels={opening_prepare:'اقتراح عهدة افتتاحية',shift_open:'اعتماد وفتح وردية تطويرية',invoice_issue:'إصدار فاتورة تطويرية من مسودة',collect:'إثبات دفعة تطويرية',refund:'مرتجع دفعة تطويرية',voucher:'سند قبض أو صرف تطويري',shift_close:'إقفال وردية تطويرية'};
+ const labels={opening_prepare:'اقتراح عهدة افتتاحية',shift_open:'اعتماد وفتح وردية تطويرية',invoice_issue:'إصدار فاتورة تطويرية من مسودة',collect:'إثبات دفعة تطويرية',refund:'مرتجع دفعة تطويرية',voucher:'سند قبض أو صرف تطويري',shift_close:'إقفال وردية تطويرية',closing_review:'مراجعة إقفال كاشير',rules_set:'مبلغ بداية الوردية وسقف الدرج'};
+ const refundKinds={cancelled_before_delivery:'طلب أُلغي قبل التسليم',duplicate_payment:'دفعة مكررة'};
  const channels={local:'محلي',delivery:'توصيل',reservation:'حجز'};
  const voucherPurposes={custody_receipt:'استلام عهدة',custody_return:'إرجاع عهدة',operating_expense:'مصروف تشغيل',owner_withdrawal:'سحب المالك',other_approved:'غرض آخر معتمد'};
  const methods={cash:'نقدي',wallet:'محفظة',bank:'بنك'};
@@ -7141,7 +7197,7 @@ function validFinancialResult(r,b){
  function valueField(key,label,max=300){const x=input('ff360Fin_'+key,label);x.maxLength=max;fields[key]=x;form.append(labeled(label,x));return x;}
  function amountField(label='المبلغ بالريال اليمني'){const x=valueField('amount',label,19);x.inputMode='decimal';x.placeholder='0.00';return x;}
  function selectField(key,label,items){return chooser(key,label,items.map(([id,name])=>({id,name})),x=>x.name);}
- function shifts(){chooser('shift_id','الوردية المفتوحة',workspace.shifts,x=>x.desk_code+' · '+short(x.id)+' · المتوقع '+x.expected_cash+' ر.ي');}
+ function shifts(){chooser('shift_id','الوردية المفتوحة',workspace.shifts,x=>x.desk_code+' · '+short(x.id)+(x.business_date&&x.business_date<workspace.business_date?' · وردية يوم '+x.business_date+' لم تُقفل':'')+' · المتوقع '+x.expected_cash+' ر.ي'+(x.counted_cash?' · عدّ الكاشير '+x.counted_cash+' ر.ي':x.float_received===false?' · لم يستلم الكاشير العهدة':''));}
  function draw(){
   fields={};form.replaceChildren();confirm.checked=false;
   const a=action.value,w=workspace;
@@ -7149,13 +7205,15 @@ function validFinancialResult(r,b){
   if(form.hidden)return controls();
   if(a==='opening_prepare'){chooser('desk','نقطة الكاشير والموظف',w.desks,x=>x.desk_code+' · '+short(x.cashier_id),(_,i)=>i); // Use array index, not user-entered IDs.
    fields.desk.replaceChildren(new Option('اختر',''),...w.desks.map((x,i)=>new Option(x.desk_code+' · '+short(x.cashier_id),String(i))));
-   valueField('shift_reference','مرجع الوردية',80);amountField('مبلغ العهدة المقترحة');valueField('evidence_ref','مرجع دليل العهدة');
+   valueField('shift_reference','مرجع الوردية',80);amountField('مبلغ العهدة المقترحة');if(w.rules)fields.amount.value=w.rules[0].shift_float;valueField('evidence_ref','مرجع دليل العهدة');
   }else if(a==='shift_open'){chooser('opening_id','اقتراح العهدة',w.openings,x=>x.desk_code+' · '+x.shift_reference+' · '+x.amount+' ر.ي · '+short(x.id));valueField('approval_ref','مرجع الاعتماد');}
   else if(a==='invoice_issue'){chooser('draft_id','المسودة المحفوظة',w.drafts,x=>channels[x.channel]+' · '+x.total+' ر.ي · '+(x.cashier_desk_code||'إدارة')+' · '+short(x.id));shifts();}
   else if(a==='collect'){chooser('invoice_id','الفاتورة',w.invoices,x=>channels[x.channel]+' · المتبقي '+x.remaining+' ر.ي · '+short(x.id));shifts();selectField('method','طريقة الدفع',Object.entries(methods));amountField();valueField('external_ref','مرجع التحويل (يترك فارغًا للنقدي)',160);}
-  else if(a==='refund'){chooser('collection_id','الدفعة الأصلية',w.collections,x=>methods[x.method]+' · المتاح للرد '+x.refundable+' ر.ي · '+short(x.id));shifts();amountField('مبلغ المرتجع');valueField('reason','سبب المرتجع',500);valueField('approval_ref','مرجع الاعتماد');valueField('external_ref','مرجع التحويل العكسي (فارغ للنقدي)',160);}
+  else if(a==='refund'){chooser('collection_id','الدفعة الأصلية',w.collections,x=>methods[x.method]+' · المتاح للرد '+x.refundable+' ر.ي · '+short(x.id));shifts();if(w.rules){selectField('kind','سبب الاسترداد المعتمد',Object.entries(refundKinds));form.append(create('p','ff360-muted','يُرد المبلغ كاملًا فقط. بعد التسليم تعالج الشكوى باستبدال الصنف أو تعويض، دون رد مبلغ.'));}amountField('مبلغ المرتجع');valueField('reason','سبب المرتجع',500);valueField('approval_ref','مرجع الاعتماد');valueField('external_ref','مرجع التحويل العكسي (فارغ للنقدي)',160);}
   else if(a==='voucher'){shifts();selectField('direction','اتجاه السند',[['in','قبض'],['out','صرف']]);selectField('purpose','غرض السند',Object.entries(voucherPurposes));amountField();valueField('document_ref','مرجع المستند',160);valueField('reason','السبب',500);valueField('evidence_ref','مرجع الدليل');valueField('approval_ref','مرجع الاعتماد');}
-  else if(a==='shift_close'){shifts();amountField('النقد المعدود فعليًا في الاختبار');valueField('reason','سبب الفرق إن وجد',500);form.append(create('p','ff360-muted','يُرفض الإقفال ما دام على الوردية جهاز بيع دون إنترنت لم ينهِ الإرسال؛ راجع «أجهزة البيع دون إنترنت» في وحدة الصناديق.'));}
+  else if(a==='shift_close'){shifts();amountField('النقد المعدود فعليًا في الاختبار');valueField('reason','سبب الفرق إن وجد',500);form.append(create('p','ff360-muted','يُرفض الإقفال ما دام على الوردية جهاز بيع دون إنترنت لم ينهِ الإرسال؛ راجع «أجهزة البيع دون إنترنت» في وحدة الصناديق.'));if(w.rules)form.append(create('p','ff360-muted','الأصل أن يعدّ الكاشير النقد ويقفل ورديته بنفسه. إقفالك يصحح العدّ أو يغلق وردية متأخرة، والسبب عندها مطلوب.'));}
+  else if(a==='closing_review'){chooser('closing_id','الإقفال',w.closings,x=>x.desk_code+' · يوم '+x.business_date+' · المتوقع '+x.expected_cash+' · المعدود '+x.counted_cash+' · الفرق '+x.difference+' ر.ي'+(x.difference_reason?' · السبب: '+x.difference_reason:''));valueField('note','ملاحظة المراجعة',500);}
+  else if(a==='rules_set'){amountField('مبلغ بداية الوردية بالريال').value=w.rules[0].shift_float;const x=valueField('ceiling','سقف النقد في الدرج بالريال',19);x.inputMode='decimal';x.value=w.rules[0].drawer_ceiling;form.append(create('p','ff360-muted','يُطبق على هذا الفرع من الآن: عهدة كل وردية جديدة تساوي مبلغ البداية، وتجاوز السقف يظهر تنبيهًا للكاشير بنقل الزائد إلى الخزنة.'));}
   for(const x of Object.values(fields)){x.oninput=x.onchange=()=>{confirm.checked=false;controls();};}
   controls();
  }
@@ -7166,9 +7224,11 @@ function validFinancialResult(r,b){
   else if(a==='shift_open')p={opening_id:val('opening_id'),approval_ref:val('approval_ref')};
   else if(a==='invoice_issue')p={request_id:rid,draft_id:val('draft_id'),shift_id:val('shift_id')};
   else if(a==='collect')p={request_id:rid,invoice_id:val('invoice_id'),shift_id:val('shift_id'),method:val('method'),amount:val('amount'),external_ref:nullable('external_ref')};
-  else if(a==='refund')p={request_id:rid,collection_id:val('collection_id'),shift_id:val('shift_id'),amount:val('amount'),reason:val('reason'),approval_ref:val('approval_ref'),external_ref:nullable('external_ref')};
+  else if(a==='refund')p={request_id:rid,collection_id:val('collection_id'),shift_id:val('shift_id'),amount:val('amount'),reason:val('reason'),approval_ref:val('approval_ref'),external_ref:nullable('external_ref'),...(w.rules?{kind:val('kind')}:{})};
   else if(a==='voucher')p={request_id:rid,shift_id:val('shift_id'),direction:val('direction'),purpose:val('purpose'),amount:val('amount'),document_ref:val('document_ref'),reason:val('reason'),evidence_ref:val('evidence_ref'),approval_ref:val('approval_ref')};
   else if(a==='shift_close')p={request_id:rid,shift_id:val('shift_id'),amount:val('amount'),reason:nullable('reason')};
+  else if(a==='closing_review')p={request_id:rid,closing_id:val('closing_id'),note:val('note')};
+  else if(a==='rules_set')p={request_id:rid,shift_float:val('amount'),drawer_ceiling:val('ceiling')};
   const b={action:'financial_dev',branch_id:c.branch_id,command:a,payload:p};
   return validFinancialRequest(b)?b:null;
  }
@@ -7195,7 +7255,7 @@ function validFinancialResult(r,b){
   try{const r=await transport({action:'financial_dev',branch_id:c.branch_id,command:'workspace',payload:{}},run.current,run.connection);if(!run.current()||r.business_date!==c.business_date)throw Error('day');
    workspace={...r.workspace,gate_enabled:r.gate_enabled,business_date:r.business_date};stamp=Date.now();marker=readMarker(c);
    if(!r.gate_enabled){say('البوابة المالية مغلقة؛ لا يمكن إنشاء أو تنفيذ أي عملية.','closed');}
-   else{if(module!=='accounting')drawCopies();summary.textContent='مسودات '+workspace.drafts.length+' · ورديات مفتوحة '+workspace.shifts.length+' · فواتير '+workspace.invoices.length+' · دفعات '+workspace.collections.length+' — آخر 100 سجل لكل نوع.';action.replaceChildren(new Option('اختر العملية',''),...targets.map(x=>new Option(labels[x],x)));if(marker&&retryAllowed){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
+   else{if(module!=='accounting')drawCopies();summary.textContent='مسودات '+workspace.drafts.length+' · ورديات مفتوحة '+workspace.shifts.length+' · فواتير '+workspace.invoices.length+' · دفعات '+workspace.collections.length+''+(workspace.rules?' · إقفالات تنتظر مراجعتك '+workspace.closings.length+' · ورديات أيام سابقة لم تُقفل '+workspace.shifts.filter(x=>x.business_date<workspace.business_date).length:'')+' — آخر 100 سجل لكل نوع.';action.replaceChildren(new Option('اختر العملية',''),...targets.filter(x=>workspace.rules||!['closing_review','rules_set'].includes(x)).map(x=>new Option(labels[x],x)));if(marker&&retryAllowed){action.value=marker.target;draw();}say(marker?'تحقق من المعرّف السابق قبل تنفيذ أي عملية: '+marker.reference_id:'تم التحقق؛ اختر عملية تطويرية محددة.',marker?'uncertain':'ready');}
   }catch{if(run.current()){resetWorkspace();say('تعذر التحقق من البوابة والبيانات؛ لم ينفذ أي طلب كتابة.','unavailable');}}finally{run.finish();}
  }
  function finishSaved(c,id){try{sessionStorage.removeItem(storageKey(c));}catch{storageBlocked=true;say('تم التحقق من السجل '+id+'؛ تعذر تحديث علامة الاسترجاع.','saved');return;}const sent=ff360FinancialPending.get(memoryKey(c));ff360FinancialPending.delete(memoryKey(c));marker=null;retryAllowed=false;resetWorkspace();say('تم التحقق من العملية التطويرية: '+id+' — لا ترحيل محاسبي أو مخزني. حدّث البيانات قبل العملية التالية.','saved');if(sent?.command==='voucher'){const said=create('p','ff360-muted','');said.setAttribute('role','status');slip.append(...window.ff360SheetButtons(sent.payload.direction==='in'?'سند القبض':'سند الصرف',()=>alive()&&slip.isConnected?voucherSheet(sent,id,c.business_date):null,t=>{said.textContent=t}),said);}}
@@ -7503,6 +7563,13 @@ function branchPicker(){
 }
 const WAITING=[['late','الطلبات المتأخرة'],['orders','طلبات بلا موصل'],['changes','تعديلات الطلبات'],['cases','الشكاوى والتظلمات'],['applications','طلبات الانضمام']];
 // What waits for a decision, gathered from the lists that already exist. It reads only; each decision stays on its own screen.
+// Closings by cashiers that the manager has not reviewed yet (decision 260). A server without the list, or a closed gate, has none waiting.
+async function closingsWaiting(branch_id){
+ const s=await client.auth.getSession(),token=s.data?.session?.access_token;if(s.error||!token)throw Error('session');
+ const response=await fetch(window.FF_CONFIG.url.replace(/\/$/,'')+'/functions/v1/ff360-master-editor',{method:'POST',headers:{'Content-Type':'application/json','apikey':window.FF_CONFIG.key,'Authorization':'Bearer '+token},body:JSON.stringify({action:'financial_dev',branch_id,command:'workspace',payload:{}}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+ const v=await response.json(),w=v?.result?.workspace;if(!response.ok||v?.ok!==true||v.result.mode!=='financial_development_only'||v.result.branch_id!==branch_id||!w||typeof w!=='object')throw Error('contract');
+ const rows=w.closings??[];if(!Array.isArray(rows)||rows.some(c=>['desk_code','business_date','closed_at','expected_cash','counted_cash','difference'].some(k=>typeof c?.[k]!=='string')))throw Error('contract');return rows;
+}
 function appendApprovals(body,alerts=false){
  const owner=actor,epoch=navEpoch,current=ff360OperationalContext(),root=create('section',''),status=create('p','ff360-muted'),lists=create('div','ff360-grid');let ticket=0;
  const alive=n=>n===ticket&&root.isConnected&&current()&&identity()===owner&&actor===owner&&navEpoch===epoch;
@@ -7524,12 +7591,13 @@ function appendApprovals(body,alerts=false){
   ['cases','الشكاوى والتظلمات',async()=>{const [open,review]=await Promise.all(['open','in_review'].map(s=>rpc('ff41_case_list',{p_status:s,p_kind:null,p_limit:100})));const rows=[...listed(open?.items),...listed(review?.items)],count=open.open_count+review.review_count;if(!safeCount(count))throw Error('contract');
    return {rows:rows.map(c=>({title:c.subject,place:branch(c.branch_id),text:(c.status==='open'?'جديدة':'تحت المراجعة')+(c.priority==='high'?' · عاجلة':'')+(c.order_number?' · طلب #'+c.order_number:''),at:c.created_at})),count,partial:rows.length<count}}],
   ['tasks','المهام',async()=>{const all=listed(await window.ff360TasksWaiting());return {rows:all.map(t=>({title:'#'+t.number+' — '+t.title,place:branch(t.branch_id),text:(t.state==='submitted'?'بانتظار قبول النتيجة':'طلب تمديد إلى '+time(t.asked_due))+' · المكلف: '+(t.assignee_name||'—'),at:t.submitted_at||t.created_at})),count:all.length}}],
+  ['reports','إقفال الصناديق',async()=>{const got=await Promise.all((data?.branches||[]).map(async b=>({b,w:await closingsWaiting(b.id)})));if(!got.length)throw Error('contract');const rows=got.flatMap(({b,w})=>w.map(c=>({title:'إقفال '+c.desk_code+' · يوم '+c.business_date,place:branch(b.id),text:'المتوقع '+c.expected_cash+' · المعدود '+c.counted_cash+' · الفرق '+c.difference+' ر.ي'+(c.difference_reason?' · السبب: '+c.difference_reason:''),at:c.closed_at,urgent:c.difference!=='0'})));return {rows,count:rows.length,atLeast:got.some(x=>x.w.length>=100)}},'closings','sales'],
   ['applications','طلبات الانضمام',async()=>{const badge=$x('ff61PendingBadge'),count=badge&&'read' in badge.dataset?Number(badge.textContent):NaN;if(!safeCount(count))throw Error('contract');return {rows:[],count}}]
  ]).filter(([key])=>permitted(key));
  const read=async()=>{
   if(!guard())return;const n=++ticket;refresh.disabled=true;status.textContent='جاري القراءة…';
   if(alerts){late=rpc('ff40_operations_alerts',{p_branch:null});late.catch(()=>{});}
-  const boxes=sources.map(([key,name,,id])=>{const box=create('article','ff360-module'),head=create('h2','',name),number=create('strong','','…'),rows=create('div','');box.dataset.ff360Approvals=id||key;number.style.marginInlineStart='8px';head.append(number);box.append(head,rows);const open=btn(alerts?'فتح للمعالجة':'فتح للقرار',()=>showRoute(key));open.style.marginTop='8px';box.append(open);return {box,number,rows}});
+  const boxes=sources.map(([key,name,,id,at])=>{const box=create('article','ff360-module'),head=create('h2','',name),number=create('strong','','…'),rows=create('div','');box.dataset.ff360Approvals=id||key;number.style.marginInlineStart='8px';head.append(number);box.append(head,rows);const open=btn(alerts?'فتح للمعالجة':'فتح للقرار',()=>at?showModule(at):showRoute(key));open.style.marginTop='8px';box.append(open);return {box,number,rows}});
   lists.replaceChildren(...boxes.map(b=>b.box));let total=0,failed=0,more=false;
   await Promise.all(sources.map(async([key,,load],i)=>{const {number,rows}=boxes[i];
    try{const got=await load();if(!alive(n))return;number.textContent=got.count+(got.atLeast?'+':'');total+=got.count;more||=!!got.atLeast;
@@ -7995,7 +8063,7 @@ new MutationObserver(sync).observe(src,{attributes:true,childList:true,character
  $('ffOrderNext').onclick=nextStep;$('ffOrderBack').onclick=()=>orderStep(Number(orderCard.dataset.ffStep)-1);
  // A clean draft is started explicitly or only after successful server submission.
  function resetDraft(){
-   for(const id of ['newPhone','newArea','newFee','newNotes','newItems','newCustomerName','newFullAddress','ffbQuickInput','ffbMenuSearch']){
+   for(const id of ['newPhone','newArea','newFee','ffFeeKm','newNotes','newItems','newCustomerName','newFullAddress','ffbQuickInput','ffbMenuSearch']){
      const el=$(id);if(el)el.value='';
    }
    const channel=$('newChannel');if(channel)channel.value='phone';
@@ -9566,7 +9634,7 @@ const previewRevisions=new WeakMap();
 
 })();
 </script>
-<script defer src="./assets/ff-pinned-cairo-v38-37.js?v=20261124-preview-guard"></script>
+<script defer src="./assets/ff-pinned-cairo-v38-37.js?v=20261225-fee"></script>
 
 <style id="ff-edit-css">
 #ffEditDialog{border:0;border-radius:var(--ff-p2-radius-panel,18px);width:min(95vw,700px);max-height:90vh;padding:0;direction:rtl;box-shadow:0 20px 70px #0008}
@@ -10209,9 +10277,12 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
 const method=v=>['cash','wallet','bank'].includes(v);
 const ref=v=>typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=160&&!/[\x00-\x1f\x7f]/.test(v);
-const targets=['invoice_issue','collect'];
+const targets=['invoice_issue','collect','shift_receive','shift_count','shift_close'];
 const rules={
  workspace:{},
+ shift_receive:{request_id:uuid,shift_id:uuid},
+ shift_count:{request_id:uuid,shift_id:uuid,amount:money},
+ shift_close:{request_id:uuid,shift_id:uuid,reason:v=>v===null||typeof v==='string'&&v===v.trim()&&v.length>=5&&v.length<=500&&!/[\x00-\x1f\x7f]/.test(v)},
  lookup:{target:v=>targets.includes(v),reference_id:uuid},
  invoice_issue:{request_id:uuid,draft_id:uuid,shift_id:uuid},
  collect:{request_id:uuid,invoice_id:uuid,shift_id:uuid,method,amount:positive,external_ref:v=>v===null||ref(v)}
@@ -10223,7 +10294,8 @@ function validCashierSaleRequest(b){
 }
 const common=['mode','branch_id','desk_code','command','gate_enabled','commercial_activation','ledger_posting','inventory_posting'];
 const unique=v=>new Set(v.map(x=>x?.id)).size===v.length;
-// Expected cash is never part of the answer: the cashier counts the drawer without seeing the figure.
+// Expected cash comes only together with the cashier's own recorded count, so the drawer is counted without seeing the figure (decision 260).
+const shift=x=>!!x&&uuid(x.id)&&stamp(x.opened_at)&&(exact(x,['id','opened_at'])||exact(x,['id','opened_at','business_date','opening_cash','float_received','over_ceiling','counted_cash','expected_cash'])&&day(x.business_date)&&money(x.opening_cash)&&typeof x.float_received==='boolean'&&typeof x.over_ceiling==='boolean'&&(x.counted_cash===null?x.expected_cash===null:money(x.counted_cash)&&money(x.expected_cash)));
 const draft=x=>exact(x,['id','request_id','item_count','total','created_at'])&&uuid(x.id)&&uuid(x.request_id)&&Number.isSafeInteger(x.item_count)&&x.item_count>=1&&x.item_count<=100&&money(x.total)&&stamp(x.created_at);
 const invoice=x=>exact(x,['id','draft_id','technical_number','issued_at','total','remaining'])&&uuid(x.id)&&uuid(x.draft_id)&&x.technical_number==='DEV-'+x.id&&stamp(x.issued_at)&&money(x.total)&&money(x.remaining)&&cents(x.remaining)<=cents(x.total);
 function validCashierSaleResult(r,b){
@@ -10233,14 +10305,15 @@ function validCashierSaleResult(r,b){
  const w=r.workspace;
  if(!day(r.business_date)||!exact(w,['shift','drafts','invoices'])||!Array.isArray(w.drafts)||!Array.isArray(w.invoices)||w.drafts.length>100||w.invoices.length>100)return false;
  if(w.shift===null)return w.drafts.length===0&&w.invoices.length===0;
- return r.gate_enabled&&exact(w.shift,['id','opened_at'])&&uuid(w.shift.id)&&stamp(w.shift.opened_at)&&w.drafts.every(draft)&&w.invoices.every(invoice)&&unique(w.drafts)&&unique(w.invoices);
+ return r.gate_enabled&&shift(w.shift)&&w.drafts.every(draft)&&w.invoices.every(invoice)&&unique(w.drafts)&&unique(w.invoices);
 }
 return {validCashierSaleRequest,validCashierSaleResult};
 })();
 // The pending command survives a cleared preview or a brief loss of scope; another cashier, desk or branch drops it.
 let nativeSaleKey='',nativeSalePending=null,nativeSaleAsk=null,nativeSaleData=null,nativeSaleBusy=false,nativeSaleTicket=0,nativeCopyAsk=null;
 const nativeSaleSay=(message,state='')=>{const n=$('ff360NativeSaleStatus');if(!n)return;n.textContent=message;if(state)n.dataset.status=state;else delete n.dataset.status;};
-const nativeSaleKind=b=>b.command==='collect'?'التحصيل':'إصدار الفاتورة';
+const nativeSaleKind=b=>({collect:'التحصيل',shift_receive:'استلام العهدة',shift_count:'تسجيل العدّ',shift_close:'إقفال الوردية'})[b.command]||'إصدار الفاتورة';
+const nativeSaleDoneText=(item,id)=>({collect:()=>'سُجل التحصيل '+item.payload.amount+' ر.ي.',shift_receive:()=>'سُجل استلامك للعهدة.',shift_count:()=>'سُجل عدّك '+item.payload.amount+' ر.ي.',shift_close:()=>'أُقفلت الوردية وتنتظر مراجعة المدير.'})[item.command]?.()||'صدرت الفاتورة التطويرية DEV-'+id+'.';
 function resetNativeSale(){nativeSaleTicket++;nativeSaleKey='';nativeSalePending=null;nativeSaleAsk=null;nativeCopyAsk=null;nativeSaleData=null;nativeSaleBusy=false;nativeSaleSay('');$('ff360NativeSaleList')?.replaceChildren();}
 function paintNativeSale(){
  const panel=$('ff360NativeSale');if(!panel)return;
@@ -10283,7 +10356,7 @@ async function sendNativeSale(item){
 }
 // The command is confirmed before the list is read again, so a failed reading never turns it back into doubt.
 async function nativeSaleDone(send,current,item,id){
- const ticket=nativeSaleTicket,done=item.command==='collect'?'سُجل التحصيل '+item.payload.amount+' ر.ي.':'صدرت الفاتورة التطويرية DEV-'+id+'.';
+ const ticket=nativeSaleTicket,done=nativeSaleDoneText(item,id);
  try{await nativeSaleLoad(send,current,done);}catch{if(ticket!==nativeSaleTicket)return;nativeSaleData=null;nativeSaleAsk=null;drawNativeSale();nativeSaleSay(done+' تعذر تحديث القائمة؛ اعرضها من جديد.','done');}
 }
 const checkNativeSale=()=>{const item=nativeSalePending;if(!item||nativeSaleBusy)return;return nativeSaleRun(async(send,current)=>{
@@ -10317,9 +10390,15 @@ function drawNativeSale(){
  const out=$('ff360NativeSaleList'),w=nativeSaleData;if(!out)return;out.replaceChildren();if(!w?.shift)return;
  const button=(text,cls,fn)=>{const b=node('button',text);b.type='button';b.className=cls;b.onclick=()=>{if(!nativeSaleBusy&&!nativeSalePending&&nativeSaleData===w)fn();};return b;},card=(...x)=>{const a=node('div');a.className='item';a.append(...x);out.append(a);return a;},actions=(...x)=>{const a=node('div');a.className='actions';a.append(...x);return a;};
  if(nativeSaleAsk){const {item,text}=nativeSaleAsk,ok=button('تأكيد','primary',()=>void sendNativeSale(item));ok.id='ff360NativeSaleConfirm';card(node('p',text),actions(ok,button('رجوع','outline',()=>{nativeSaleAsk=null;drawNativeSale();}))).dataset.ff360SaleAsk=item.command;paintNativeSale();return;}
- for(const x of w.drafts){const a=card(node('p','مسودة '+x.id.slice(0,8)+' · '+x.item_count+' سطر · '+x.total+' ر.ي'),actions(button('إصدار الفاتورة','primary',()=>askNativeSale('invoice_issue',{draft_id:x.id,shift_id:w.shift.id},'إصدار فاتورة تطويرية من المسودة '+x.id.slice(0,8)+' بمبلغ '+x.total+' ر.ي؟ لا تُعدل بعد الإصدار.'))));a.dataset.ff360SaleDraft=x.id;}
+ // The steps of the shift (decisions 259, 260): sign for the float, sell, count the drawer without seeing the figure, then close.
+ const sh=w.shift,ruled=Object.hasOwn(sh,'float_received'),counted=ruled&&sh.counted_cash!==null;
+ if(ruled&&!sh.float_received){card(node('p','وردية يوم '+sh.business_date+' · عهدة البداية '+sh.opening_cash+' ر.ي. عُدّها ثم أكد استلامها؛ لا بيع قبل ذلك.'),actions(button('استلمت العهدة','primary',()=>askNativeSale('shift_receive',{shift_id:sh.id},'استلمت عهدة البداية '+sh.opening_cash+' ر.ي نقدًا؟')))).dataset.ff360SaleShift='receive';paintNativeSale();return;}
+ if(ruled&&sh.over_ceiling&&!counted)card(node('p','⚠️ النقد في الدرج تجاوز السقف. انقل الزائد إلى الخزنة وأبلغ المدير ليسجل سند الصرف.')).dataset.ff360SaleShift='ceiling';
+ if(counted){const minor=v=>{const n=v.startsWith('-'),[a,b='']=v.replace('-','').split('.'),x=BigInt(a)*100n+BigInt(b.padEnd(2,'0'));return n?-x:x},gap=minor(sh.counted_cash)-minor(sh.expected_cash),abs=gap<0n?-gap:gap,text=String(abs/100n)+(abs%100n?'.'+String(abs%100n).padStart(2,'0'):''),why=document.createElement('input'),l=node('label','سبب الفرق ');why.id='ff360NativeCloseReason';why.type='text';why.maxLength=500;why.autocomplete='off';l.append(why);
+  card(node('p','عددت '+sh.counted_cash+' ر.ي · المتوقع '+sh.expected_cash+' ر.ي · '+(gap===0n?'لا فرق':(gap<0n?'عجز ':'زيادة ')+text+' ر.ي')),actions(...(gap===0n?[]:[l]),button('إقفال الوردية','primary',()=>{const reason=gap===0n?null:why.value.trim();if(reason!==null&&reason.length<5){nativeSaleSay('اكتب سبب الفرق من 5 أحرف على الأقل.','invalid');why.focus();return;}askNativeSale('shift_close',{shift_id:sh.id,reason},'إقفال الوردية؟ لا بيع عليها بعد الإقفال.');}))).dataset.ff360SaleShift='close';}
+ if(!counted)for(const x of w.drafts){const a=card(node('p','مسودة '+x.id.slice(0,8)+' · '+x.item_count+' سطر · '+x.total+' ر.ي'),actions(button('إصدار الفاتورة','primary',()=>askNativeSale('invoice_issue',{draft_id:x.id,shift_id:w.shift.id},'إصدار فاتورة تطويرية من المسودة '+x.id.slice(0,8)+' بمبلغ '+x.total+' ر.ي؟ لا تُعدل بعد الإصدار.'))));a.dataset.ff360SaleDraft=x.id;}
  for(const x of w.invoices){
-  const paid=/^0(?:\.0{1,2})?$/.test(x.remaining),a=card(node('p',x.technical_number.slice(0,12)+' · الإجمالي '+x.total+' ر.ي · '+(paid?'مسددة':'المتبقي '+x.remaining+' ر.ي')));a.dataset.ff360SaleInvoice=x.id;a.append(actions(...[58,80].map(n=>{const b=button('طباعة نسخة '+n+' ملم','outline',()=>void printNativeSale(x.id,n));b.dataset.ff360SalePrint=String(n);return b;})));if(nativeCopyAsk?.id===x.id){const why=document.createElement('input'),l=node('label','سبب النسخة ');why.id='ff360NativeCopyReason';why.type='text';why.maxLength=200;why.autocomplete='off';l.append(why);const go=button('طباعة النسخة '+nativeCopyAsk.width+' ملم','primary',()=>{const t=why.value.trim();if(t.length<5){nativeSaleSay('اكتب سببًا من 5 أحرف على الأقل.','invalid');why.focus();return;}void printNativeSale(x.id,nativeCopyAsk.width,t);});go.id='ff360NativeCopyGo';a.append(actions(l,go));}if(paid)continue;
+  const paid=/^0(?:\.0{1,2})?$/.test(x.remaining),a=card(node('p',x.technical_number.slice(0,12)+' · الإجمالي '+x.total+' ر.ي · '+(paid?'مسددة':'المتبقي '+x.remaining+' ر.ي')));a.dataset.ff360SaleInvoice=x.id;a.append(actions(...[58,80].map(n=>{const b=button('طباعة نسخة '+n+' ملم','outline',()=>void printNativeSale(x.id,n));b.dataset.ff360SalePrint=String(n);return b;})));if(nativeCopyAsk?.id===x.id){const why=document.createElement('input'),l=node('label','سبب النسخة ');why.id='ff360NativeCopyReason';why.type='text';why.maxLength=200;why.autocomplete='off';l.append(why);const go=button('طباعة النسخة '+nativeCopyAsk.width+' ملم','primary',()=>{const t=why.value.trim();if(t.length<5){nativeSaleSay('اكتب سببًا من 5 أحرف على الأقل.','invalid');why.focus();return;}void printNativeSale(x.id,nativeCopyAsk.width,t);});go.id='ff360NativeCopyGo';a.append(actions(l,go));}if(paid||counted)continue;
   const method=document.createElement('select'),amount=document.createElement('input'),ref=document.createElement('input'),refLabel=node('label','مرجع التحويل ');for(const [v,t] of [['cash','نقدي'],['wallet','محفظة'],['bank','بنك']])method.append(new Option(t,v));
   amount.type=ref.type='text';amount.inputMode='decimal';amount.autocomplete=ref.autocomplete='off';amount.maxLength=19;ref.maxLength=160;amount.value=x.remaining;amount.dataset.ff360SaleField='amount';method.dataset.ff360SaleField='method';ref.dataset.ff360SaleField='ref';
   const methodLabel=node('label','طريقة الدفع '),amountLabel=node('label','المبلغ ');refLabel.append(ref);method.onchange=()=>{ref.value='';if(method.value==='cash')refLabel.remove();else amountLabel.after(refLabel);};methodLabel.append(method);amountLabel.append(amount);
@@ -10330,7 +10409,10 @@ function drawNativeSale(){
    askNativeSale('collect',{invoice_id:x.id,shift_id:w.shift.id,method:method.value,amount:value,external_ref:reference},'استلمت '+value+' ر.ي '+method.selectedOptions[0].text+(reference?' بمرجع '+reference:'')+' للفاتورة '+x.technical_number.slice(0,12)+'؟');
   })));
  }
- if(!out.childElementCount)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));paintNativeSale();
+ if(!w.invoices.length&&!w.drafts.length)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));
+ if(ruled&&!counted){const n=document.createElement('input'),l=node('label','النقد الذي عددته في الدرج ');n.id='ff360NativeCount';n.type='text';n.inputMode='decimal';n.maxLength=19;n.autocomplete='off';l.append(n);
+  card(node('p','نهاية الوردية: عُدّ النقد أولًا، ثم يظهر المتوقع والفرق. لا بيع بعد تسجيل العدّ، ولا يُسجل إلا مرة واحدة.'),actions(l,button('تسجيل العدّ','outline',()=>{const value=n.value.trim();if(!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(value)){nativeSaleSay('اكتب المبلغ الذي عددته بالأرقام.','invalid');n.focus();return;}askNativeSale('shift_count',{shift_id:sh.id,amount:value},'عددت '+value+' ر.ي في الدرج؟ لا يمكنك تعديل العدّ بعد التأكيد.');}))).dataset.ff360SaleShift='count';}
+ paintNativeSale();
 }
 // F7/D3: the sale while the network is down. Off until the owner approves docs/f7/offline-conflict-rules.md: without FF_CONFIG.offline_sale===true nothing is loaded.
 if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261225a').then(m=>{
@@ -10801,7 +10883,7 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
   if(!preserveFold)hidePanel();
   panel.replaceChildren(...(preserveFold?[foldToggle]:[]),make('h2','إدارة الفرع — '+branch.name),make('p','صلاحية إضافية مقيدة بالفرع المعتمد؛ تبقى وظائف الكاشير كما هي.','muted'));
   const grid=make('div',undefined,'ff360-kpis');
-  for(const [k,label] of [['orders_today','طلبات اليوم'],['active_orders','طلبات جارية'],['completed_orders','طلبات مكتملة'],['late_orders','متأخرة (30 دقيقة)']]){
+  for(const [k,label] of [['orders_today','طلبات اليوم'],['active_orders','طلبات جارية'],['completed_orders','طلبات مكتملة'],['late_orders','متأخرة (60 دقيقة، أو 30 مع الموصل)']]){
    const item=make('article',undefined,'ff360-kpi'),value=make('strong',String(v[k]),'ff360-value');value.dataset.ff360BranchMetric=k;item.append(make('span',label,'muted'),value);grid.append(item);
   }
   const refresh=make('button','تحديث متابعة الفرع','outline');refresh.type='button';refresh.id='ff360BranchManagerRefresh';refresh.setAttribute('aria-label','تحديث متابعة الفرع');refresh.style.setProperty('display','inline-flex','important');refresh.style.setProperty('visibility','visible','important');refresh.style.minHeight='44px';refresh.onclick=()=>void read(true);

@@ -50,6 +50,9 @@ with sync_playwright() as pw:
         ff41_case_list:a=>a.p_status==='open'?{items:[{id:'c1',subject:'<img src=x onerror=alert(1)>',status:'open',priority:'high',branch_id:b,created_at:'2026-12-24T09:00:00Z'}],open_count:1,review_count:0}:{items:[],open_count:1,review_count:0}};
       window.ff360TasksWaiting=async()=>{asked.push('ff360_tasks_read');if(cfg.fail==='ff360_tasks_read')throw Error('offline');return []};
       rpc=async(name,args={})=>{asked.push(name);if(name===cfg.fail)throw Error('offline');if(cfg.slow)await new Promise(r=>setTimeout(r,cfg.slow));if(reply[name])return reply[name](args);return []};
+      client={auth:{getSession:async()=>({data:{session:{access_token:'qa'}},error:null})},removeChannel:async()=>{}};const lines=(i)=>i?[]:cfg.closings??[];
+      window.fetch=async(u,o)=>{const a=o?.body?JSON.parse(o.body):null;if(a?.action!=='financial_dev')throw Error('offline');asked.push('financial:'+a.command);if(cfg.fail==='closings')throw Error('offline');
+       const ws=cfg.old?{desks:[]}:{desks:[],closings:lines(data.branches.findIndex(x=>x.id===a.branch_id)),rules:[]};return new Response(JSON.stringify({ok:true,result:{mode:'financial_development_only',branch_id:a.branch_id,workspace:ws}}),{status:200});};
       const badge=document.getElementById('ff61PendingBadge');ff61ManageShortcut.hidden=false;badge.textContent='2';
       if(cfg.badge===false)delete badge.dataset.read;else badge.dataset.read='';
     }"""
@@ -110,6 +113,26 @@ with sync_playwright() as pw:
     approvals(page)
     ck('a list cut by the server is a minimum, not a total', box(page, 'changes').locator('strong').inner_text() == '30+' and 'على الأقل' in page.locator('[data-ff360-approvals-status]').inner_text())
     ck('a long list is shortened and says so', box(page, 'changes').locator('[data-ff360-approval-row]').count() == 20 and 'مختصرة' in box(page, 'changes').inner_text())
+    page.close()
+
+    page = enter('manager')
+    waiting = {'desk_code': 'qa_desk', 'business_date': '2026-12-24', 'closed_at': '2026-12-24T22:00:00Z', 'expected_cash': '22500', 'counted_cash': '22400', 'difference': '-100', 'difference_reason': 'QA short'}
+    page.evaluate(answers, {'closings': [waiting]})
+    approvals(page)
+    ck('a closing with a difference waits for the manager', box(page, 'closings').locator('strong').inner_text() == '1' and 'QA short' in box(page, 'closings').inner_text() and '-100' in box(page, 'closings').inner_text())
+    box(page, 'closings').locator('button').click()
+    page.wait_for_timeout(300)
+    ck('it opens the money module', page.locator('#ff360FinancialWorkspace').count() == 1)
+    page.close()
+    page = enter('manager')
+    page.evaluate(answers, {'old': True})
+    approvals(page)
+    ck('an older server has no closing waiting', box(page, 'closings').locator('strong').inner_text() == '0')
+    page.close()
+    page = enter('manager')
+    page.evaluate(answers, {'fail': 'closings'})
+    approvals(page)
+    ck('unread closings are not zero', box(page, 'closings').locator('strong').inner_text() == '—')
     page.close()
 
     page = enter('manager')
