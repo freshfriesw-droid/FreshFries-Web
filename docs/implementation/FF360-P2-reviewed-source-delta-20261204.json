@@ -5,6 +5,31 @@
   "scope": "FF360 incremental P2 parity: exact approved app changes; legacy historical P2 remains unchanged and runs separately. Full computed/focus/pixel checks retained for current incremental comparison.",
   "hunks": [
     {
+      "id": "central_menu_01",
+      "before": " const now=Date.parse(c?.serverNow);if(c?.version!=='V14'||!c.options||Object.keys(c.options).length!==30||!c.rules||!c.addonSkus||!Array.isArray(c.onionOptions)||!Number.isFinite(now)||Math.abs(Date.now()-now)>180000)fail('تعذر التحقق من إصدار المنيو أو وقت المرجع');return c;\n",
+      "after": " const now=Date.parse(c?.serverNow);if(c?.version!=='V14'||!c.options||!Object.keys(c.options).length||!c.rules||!c.addonSkus||!Array.isArray(c.onionOptions)||!Number.isFinite(now)||Math.abs(Date.now()-now)>180000)fail('تعذر التحقق من إصدار المنيو أو وقت المرجع');return c;\n}\n// An offer line is sold at the branch and hour the centre approved; the server checks both again when saving.\nfunction offerLine(l,c,branch){\n const list=Array.isArray(c.offerSchedule)?c.offerSchedule.filter(x=>x?.id===l.option_id):[],o=list[0],now=Date.parse(c.serverNow);\n const within=w=>Date.parse(w?.startsAt)<=now&&now<Date.parse(w?.endsAt);\n if(list.length!==1||!/^FF-OFR-(?!000)[0-9]{3}$/.test(o.sku)||o.id!=='ofr_'+o.sku||l.id!==l.option_id||l.sku!==o.sku||!money(o.price)||o.price<1||o.price!==l.unit_price||l.onion!==null||l.addons.length)fail('العرض غير مطابق للمنيو المركزي؛ أعد الاختيار');\n const windows=o.branchWindows===null?[o]:own(o.branchWindows||{},branch)&&Array.isArray(o.branchWindows[branch])?o.branchWindows[branch]:[];\n if(!Array.isArray(o.branches)||!o.branches.includes(branch)||!within(o)||!windows.some(within))fail('العرض غير متاح الآن في هذا الفرع');\n return 'o'+Number(o.sku.slice(7));\n"
+    },
+    {
+      "id": "central_menu_02",
+      "before": "  if(!l||typeof l.id!=='string'||l.id.length>48||seen.has(l.id)||!own(c.options,l.option_id)||!qty(l.quantity)||!money(l.unit_price)||!Array.isArray(l.addons)||l.addons.length>20)fail('صنف أو عرض غير مربوط بالمنيو التشغيلي');seen.add(l.id);\n",
+      "after": "  if(!l||typeof l.id!=='string'||l.id.length>48||seen.has(l.id)||typeof l.option_id!=='string'||!(own(c.options,l.option_id)||(scope!=='burger'&&l.option_id.startsWith('ofr_')))||!qty(l.quantity)||!money(l.unit_price)||!Array.isArray(l.addons)||l.addons.length>20)fail('صنف أو عرض غير مربوط بالمنيو التشغيلي');seen.add(l.id);\n  if(l.option_id.startsWith('ofr_')){const option=offerLine(l,c,message.branch),row=mapped(l.sku,[option],l.unit_price);total+=l.quantity*l.unit_price;result.push({id:row.id,name:row.name,qty:l.quantity,price:l.unit_price,item_notes:'',ff360_option_id:option,ff360_sku:l.sku});continue;}\n"
+    },
+    {
+      "id": "central_menu_03",
+      "before": "  const isBurger=/^b[1-4]$/.test(l.option_id);\n",
+      "after": "  const isBurger=String(base.sku).startsWith('FF-BG-');\n"
+    },
+    {
+      "id": "central_menu_04",
+      "before": "   const breadLink=(id,o)=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.length===0&&((a.id==='white_bread'&&a.sku==='FF-ADD-008'&&id==='a13')||(a.id==='brown_bread'&&a.sku==='FF-ADD-009'&&id==='a14'));\n   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&((o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id))||breadLink(id,o)));\n",
+      "after": "   // The add-on's own linked option, or its only standalone one (bread).\n   const same=Object.entries(c.options).filter(([,o])=>o.sku===a.sku),linked=same.filter(([,o])=>o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id));\n   const opts=(linked.length?linked:same.filter(([,o])=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&!o.linkAddonIds.length)).filter(([,o])=>o.available===true);\n"
+    },
+    {
+      "id": "central_menu_05",
+      "before": "if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261224c').then(m=>{\n",
+      "after": "if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261225a').then(m=>{\n"
+    },
+    {
       "id": "trial_refusal_01",
       "before": " let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;\n",
       "after": " let scopeKey='',generation=0,busy=false,workspace=null,stamp=0,marker=null,storageBlocked=false,retryAllowed=false,refused=false,fields={},rowReaders=[],costStamp=0,costSnapshot=null;\n"

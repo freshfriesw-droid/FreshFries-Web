@@ -1,0 +1,15 @@
+name: FF360 official picker QA
+on:
+  pull_request:
+    paths: ['index.html','qa/ff360-official-picker.test.mjs','qa/fixtures/central-menu.json','.github/workflows/ff360-official-picker-qa.yml']
+permissions:
+  contents: read
+jobs:
+  picker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test qa/ff360-official-picker.test.mjs

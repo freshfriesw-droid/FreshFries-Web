@@ -39,7 +39,7 @@ export function offlineItems(catalog, rows) {
     if (o?.available !== true || o.requiresMeal !== false || !Number.isSafeInteger(o.price) || o.price < 1) continue;
     const found = rows.filter(r => r?.ff360_sku === o.sku && Array.isArray(r.ff360_options) && r.ff360_options.includes(option_id) && r.active !== false);
     if (found.length !== 1 || Number(found[0].price) !== o.price || typeof found[0].name !== 'string' || !found[0].name) continue;
-    out.push(Object.freeze({ option_id, sku: o.sku, name: found[0].name, price: o.price, notes: Object.freeze(/^b[1-4]$/.test(option_id) ? [...catalog.onionOptions] : ['']) }));
+    out.push(Object.freeze({ option_id, sku: o.sku, name: found[0].name, price: o.price, notes: Object.freeze(String(o.sku).startsWith('FF-BG-') ? [...catalog.onionOptions] : ['']) }));
   }
   if (!out.length) throw fail('CATALOG', 'nothing to sell');
   return Object.freeze(out);

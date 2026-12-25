@@ -9901,7 +9901,16 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function readSource(){
  const response=await fetch(SOURCE,{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:'{}',cache:'no-store',signal:AbortSignal.timeout(9000)});
  if(!response.ok)fail('تعذر الاتصال بالمنيو المركزي');const c=await response.json();
- const now=Date.parse(c?.serverNow);if(c?.version!=='V14'||!c.options||Object.keys(c.options).length!==30||!c.rules||!c.addonSkus||!Array.isArray(c.onionOptions)||!Number.isFinite(now)||Math.abs(Date.now()-now)>180000)fail('تعذر التحقق من إصدار المنيو أو وقت المرجع');return c;
+ const now=Date.parse(c?.serverNow);if(c?.version!=='V14'||!c.options||!Object.keys(c.options).length||!c.rules||!c.addonSkus||!Array.isArray(c.onionOptions)||!Number.isFinite(now)||Math.abs(Date.now()-now)>180000)fail('تعذر التحقق من إصدار المنيو أو وقت المرجع');return c;
+}
+// An offer line is sold at the branch and hour the centre approved; the server checks both again when saving.
+function offerLine(l,c,branch){
+ const list=Array.isArray(c.offerSchedule)?c.offerSchedule.filter(x=>x?.id===l.option_id):[],o=list[0],now=Date.parse(c.serverNow);
+ const within=w=>Date.parse(w?.startsAt)<=now&&now<Date.parse(w?.endsAt);
+ if(list.length!==1||!/^FF-OFR-(?!000)[0-9]{3}$/.test(o.sku)||o.id!=='ofr_'+o.sku||l.id!==l.option_id||l.sku!==o.sku||!money(o.price)||o.price<1||o.price!==l.unit_price||l.onion!==null||l.addons.length)fail('العرض غير مطابق للمنيو المركزي؛ أعد الاختيار');
+ const windows=o.branchWindows===null?[o]:own(o.branchWindows||{},branch)&&Array.isArray(o.branchWindows[branch])?o.branchWindows[branch]:[];
+ if(!Array.isArray(o.branches)||!o.branches.includes(branch)||!within(o)||!windows.some(within))fail('العرض غير متاح الآن في هذا الفرع');
+ return 'o'+Number(o.sku.slice(7));
 }
 // Validate against an independently refreshed catalog AND the existing authenticated operational rows.
 function convert(message,c,rows,scope,reference){
@@ -9912,9 +9921,10 @@ function convert(message,c,rows,scope,reference){
   if(found.length!==1||!safeName(found[0].name)||Number(found[0].price)!==price)fail('الصنف غير مربوط أو السعر التشغيلي لم يتزامن بعد؛ حدّث المنيو');return found[0];
  }
  for(const [i,l] of message.lines.entries()){
-  if(!l||typeof l.id!=='string'||l.id.length>48||seen.has(l.id)||!own(c.options,l.option_id)||!qty(l.quantity)||!money(l.unit_price)||!Array.isArray(l.addons)||l.addons.length>20)fail('صنف أو عرض غير مربوط بالمنيو التشغيلي');seen.add(l.id);
+  if(!l||typeof l.id!=='string'||l.id.length>48||seen.has(l.id)||typeof l.option_id!=='string'||!(own(c.options,l.option_id)||(scope!=='burger'&&l.option_id.startsWith('ofr_')))||!qty(l.quantity)||!money(l.unit_price)||!Array.isArray(l.addons)||l.addons.length>20)fail('صنف أو عرض غير مربوط بالمنيو التشغيلي');seen.add(l.id);
+  if(l.option_id.startsWith('ofr_')){const option=offerLine(l,c,message.branch),row=mapped(l.sku,[option],l.unit_price);total+=l.quantity*l.unit_price;result.push({id:row.id,name:row.name,qty:l.quantity,price:l.unit_price,item_notes:'',ff360_option_id:option,ff360_sku:l.sku});continue;}
   const base=c.options[l.option_id],rules=own(c.rules,l.option_id)?c.rules[l.option_id]:[];
-  const isBurger=/^b[1-4]$/.test(l.option_id);
+  const isBurger=String(base.sku).startsWith('FF-BG-');
   if(base.sku!==l.sku||base.available!==true||base.requiresMeal!==false||base.price!==l.unit_price||!money(base.price)||!Array.isArray(rules)||(scope==='burger'&&!isBurger))fail('تغير سعر أو توفر الصنف؛ أعد الاختيار');
   if(rules.length){if(l.quantity!==1||!new RegExp('^'+l.option_id+'~[1-9][0-9]*$').test(l.id))fail('يجب فصل كل وجبة قابلة للتخصيص');}else if(l.id!==l.option_id)fail('معرف سطر غير صحيح');
   if(isBurger?!c.onionOptions.includes(l.onion):l.onion!==null)fail('خيار البصل غير صالح');
@@ -9923,8 +9933,9 @@ function convert(message,c,rows,scope,reference){
   for(const a of l.addons){
    const rule=rules.find(x=>x?.addonId===a?.id);
    if(!a||!rule||seenAdds.has(a.id)||!qty(a.quantity)||!Number.isSafeInteger(rule.maxPerUnit)||a.quantity>rule.maxPerUnit*l.quantity||c.addonSkus[a.id]!==a.sku||!money(a.unit_price))fail('إضافة غير مسموحة لهذه الوجبة');seenAdds.add(a.id);
-   const breadLink=(id,o)=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.length===0&&((a.id==='white_bread'&&a.sku==='FF-ADD-008'&&id==='a13')||(a.id==='brown_bread'&&a.sku==='FF-ADD-009'&&id==='a14'));
-   const opts=Object.entries(c.options).filter(([id,o])=>o.sku===a.sku&&o.available===true&&((o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id))||breadLink(id,o)));
+   // The add-on's own linked option, or its only standalone one (bread).
+   const same=Object.entries(c.options).filter(([,o])=>o.sku===a.sku),linked=same.filter(([,o])=>o.requiresMeal===true&&Array.isArray(o.linkAddonIds)&&o.linkAddonIds.includes(a.id));
+   const opts=(linked.length?linked:same.filter(([,o])=>o.requiresMeal===false&&Array.isArray(o.linkAddonIds)&&!o.linkAddonIds.length)).filter(([,o])=>o.available===true);
    if(opts.length!==1||opts[0][1].price!==a.unit_price)fail('سعر الإضافة أو توفرها تغير');
    // Burger kitchen has no pricing transaction. Its existing RPC allows one row per burger ID;
    // all linked additions are retained as explicit preparation notes, never extra charged rows.
@@ -10322,7 +10333,7 @@ function drawNativeSale(){
  if(!out.childElementCount)out.append(node('p','لا مسودات بانتظار الإصدار ولا فواتير في هذه الوردية.'));paintNativeSale();
 }
 // F7/D3: the sale while the network is down. Off until the owner approves docs/f7/offline-conflict-rules.md: without FF_CONFIG.offline_sale===true nothing is loaded.
-if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261224c').then(m=>{
+if(window.FF_CONFIG.offline_sale===true)import('./scripts/ff360-offline-sale.mjs?v=f7-offline-20261225a').then(m=>{
  let session=null;const host=$('ff360NativePos')?.parentElement;if(!host)return;
  const token=async()=>{const {data:s,error}=await client.auth.getSession(),t=s?.session?.access_token;if(error||!t)throw Object.assign(Error('session'),{status:401});
   const claims=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))));if(claims.sub!==currentActor()||!nativeUuid(claims.session_id))throw Object.assign(Error('session'),{status:401});
