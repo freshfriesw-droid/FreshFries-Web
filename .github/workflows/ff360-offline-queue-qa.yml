@@ -14,6 +14,7 @@ on:
       - 'qa/ff360-phone-header-ui.py'
       - 'qa/ff360-daily-screens-ui.py'
       - 'qa/ff360-approvals-ui.py'
+      - 'qa/ff360-unsaved-text-ui.py'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
@@ -30,6 +31,7 @@ on:
       - 'qa/ff360-phone-header-ui.py'
       - 'qa/ff360-daily-screens-ui.py'
       - 'qa/ff360-approvals-ui.py'
+      - 'qa/ff360-unsaved-text-ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,3 +76,5 @@ jobs:
         run: python qa/ff360-daily-screens-ui.py
       - name: Test the manager page of waiting decisions
         run: python qa/ff360-approvals-ui.py
+      - name: Typed text that was not saved is not lost without asking
+        run: python qa/ff360-unsaved-text-ui.py

@@ -4272,7 +4272,7 @@ const btn=(txt,fn,cls='ff360-btn')=>{const e=create('button',cls,txt);e.type='bu
 let actor=null,view='home',currentModule=null,currentRoute=null,signature='',pending=false;
 let navEpoch='',restoringHistory=false;
 function recordCenterView(replace=false){if(restoringHistory||!actor||!navEpoch)return;const previous=history.state||{};const entry={epoch:navEpoch,view,module:currentModule,route:currentRoute};if(previous.ff360?.epoch===navEpoch&&JSON.stringify(previous.ff360)===JSON.stringify(entry))return;try{history[replace?'replaceState':'pushState']({...previous,ff360:entry},'');}catch{}}
-window.addEventListener('popstate',e=>{if(!actor||!guard())return;const x=e.state?.ff360;if(!x||x.epoch!==navEpoch)return;restoringHistory=true;try{if(x.view==='route'&&routeModule.get(x.route)===x.module&&permitted(x.route))showRoute(x.route);else if(x.view==='module'&&MODULES.some(m=>m[0]===x.module))showModule(x.module);else showHome();}finally{restoringHistory=false;}});
+window.addEventListener('popstate',e=>{if(!actor||!guard())return;const x=e.state?.ff360;if(!x||x.epoch!==navEpoch)return;if(!mayLeave()){recordCenterView();return;}restoringHistory=true;try{if(x.view==='route'&&routeModule.get(x.route)===x.module&&permitted(x.route))showRoute(x.route);else if(x.view==='module'&&MODULES.some(m=>m[0]===x.module))showModule(x.module);else showHome();}finally{restoringHistory=false;}});
 const identity=()=>userLogged()&&data.role==='manager'&&typeof user.id==='string'&&user.id&&doc.body.dataset.access==='staff'?user.id:null;
 const permitted=k=>k==='operations_overview'||k==='settings'||roleAllowed(k);
 // FF360 F3 read-only center: reuse the existing A08 transport and session-aware cache.
@@ -5322,9 +5322,10 @@ function scope(){clearScope();if(!actor)return;main.dataset.ff360View=view==='ro
 function guard(){const id=identity();if(!id||actor!==id){sync();return false}return true;}
 // Center pages do not pass through the older navigation, so they mark their own entry in the menu.
 function markMenu(key){activeKey=key;markActive();}
-function showHome(){if(!guard())return;markMenu('home');view='home';currentModule=currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
-function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;markMenu(key==='digital_menu'?'catalog':'home');view='module';currentModule=key;currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);}
-function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'||key==='approvals'){markMenu(key==='approvals'?key:'home');window.scrollTo(0,0);return}legacyNavigate(key);}
+const mayLeave=()=>window.ff360MayLeave?.(home)!==false;
+function showHome(){if(!guard()||!mayLeave())return;markMenu('home');view='home';currentModule=currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
+function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key)||!mayLeave())return;markMenu(key==='digital_menu'?'catalog':'home');view='module';currentModule=key;currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);}
+function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(!mayLeave())return;if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'||key==='approvals'){markMenu(key==='approvals'?key:'home');window.scrollTo(0,0);return}legacyNavigate(key);}
 
 // F7: existing manager-only engine; no gate activation or commercial posting.
 const ff360FinancialPending=new Map();
@@ -10671,6 +10672,26 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
  };
  document.addEventListener('visibilitychange',()=>void look());setInterval(()=>void look(),60000);
  new MutationObserver(place).observe(document.body,{attributes:true,attributeFilter:['data-access']});
+})();
+</script>
+<script id="ff360-unsaved-text">
+// Long text typed and not sent yet (an order, a complaint, a note) is not lost by a reload, a sign-out or another page of the center without asking.
+(()=>{
+ const typed=new Map(),ASK='يوجد نص مكتوب لم يُحفظ. هل تريد تركه؟';let last=null,left=null;
+ // Kept while it is still in the page, still has text, and differs from what was there before typing.
+ const waiting=root=>{for(const [t,first] of typed)if(!t.isConnected||!t.value.trim()||t.value===first)typed.delete(t);return [...typed.keys()].filter(t=>!root||root.contains(t));};
+ const boxOf=n=>n?.closest?.('dialog,.card,form,article,section')||null;
+ document.addEventListener('focusin',e=>{const t=e.target;if(t instanceof HTMLTextAreaElement&&!t.readOnly&&!typed.has(t))left={t,value:t.value};});
+ document.addEventListener('input',e=>{const t=e.target;if(!(t instanceof HTMLTextAreaElement)||!e.isTrusted||typed.has(t))return;typed.set(t,left?.t===t?left.value:'');});
+ // A sign-out asks before anything else hears the click.
+ document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(!b)return;last={box:boxOf(b),at:Date.now()};
+  if(b.id!=='logoutBtn'&&b.id!=='ff28Logout'||!waiting().length)return;if(window.confirm(ASK))typed.clear();else{e.preventDefault();e.stopImmediatePropagation();}},true);
+ // A save that the server accepted ends the wait for the text beside its button.
+ const WRITE=/_(submit|save|create|send|set|request|transition|close|decide|confirm|reply|cancel|issue|invoice|once|dispatch|rate|update|add|delete)(_|$)|create_delivery|_rate_|receive|command/;
+ const before=rpc;rpc=async function(name,args={}){const from=last&&Date.now()-last.at<3000?last.box:null,result=await before(name,args);if(from&&WRITE.test(String(name)))for(const t of waiting(from))typed.delete(t);return result;};
+ window.addEventListener('beforeunload',e=>{if(waiting().length){e.preventDefault();e.returnValue='';}});
+ window.addEventListener('ff-luxe-session-reset',()=>typed.clear());
+ window.ff360MayLeave=root=>{const list=waiting(root);if(!list.length)return true;if(!window.confirm(ASK))return false;for(const t of list)typed.delete(t);return true;};
 })();
 </script>
 <script id="ff360-screen-awake">
