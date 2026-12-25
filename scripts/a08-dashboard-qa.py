@@ -172,8 +172,8 @@ with sync_playwright() as pw:
 
    # STEP04: real navigation library, structured copies, history and drag.
    library=page.evaluate("()=>window.ffStep04ActionLibrary.map(x=>x.key)")
-   assert len(library)==41 and len(set(library))==41
-   assert {"tasks","catalog","archive","ratings","settlements","team","branch_policy","studio","refresh"}<=set(library)
+   assert len(library)==42 and len(set(library))==42
+   assert {"tasks","branch_work","catalog","archive","ratings","settlements","team","branch_policy","studio","refresh"}<=set(library)
    editor=studio.locator("#ffA08Panels")
    editor.get_by_role("combobox",name="إجراء سريع من المكتبة").select_option("archive")
    action_rows=editor.locator(".ff-a08-action-row")
