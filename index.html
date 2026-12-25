@@ -10694,6 +10694,42 @@ window.ff360OfficialMenu=Object.freeze({convert,linesFor,tagRows});
  window.ff360MayLeave=root=>{const list=waiting(root);if(!list.length)return true;if(!window.confirm(ASK))return false;for(const t of list)typed.delete(t);return true;};
 })();
 </script>
+<script id="ff360-my-account">
+// Each person changes their own password after typing the current one, and can end their sessions on other devices.
+(()=>{'use strict';
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const box=make('div',undefined,'ffx-pref-group'),status=make('p');box.id='ff360MyAccount';box.hidden=true;status.setAttribute('role','status');
+ const field=(id,label,auto)=>{const l=make('label',label),i=make('input');i.type='password';i.id=id;i.autocomplete=auto;i.maxLength=72;l.htmlFor=id;box.append(l,i);return i;};
+ box.append(make('h3','حسابي'));
+ const current=field('ff360PasswordNow','كلمة المرور الحالية','current-password'),next=field('ff360PasswordNew','كلمة المرور الجديدة (10 أحرف على الأقل، فيها حروف وأرقام)','new-password'),again=field('ff360PasswordAgain','كلمة المرور الجديدة مرة أخرى','new-password');
+ const change=make('button','تغيير كلمة المرور','ffx-smallbtn'),others=make('button','الخروج من الأجهزة الأخرى','ffx-smallbtn');change.type=others.type='button';for(const b of [change,others])b.style.cssText='width:100%;margin-top:10px';box.append(change,others,status);
+ const actor=()=>typeof user!=='undefined'&&typeof data!=='undefined'&&document.body.dataset.access==='staff'&&data?.role&&typeof user?.id==='string'?user.id:'';
+ let owner='',busy=false;
+ const clear=()=>{current.value=next.value=again.value='';};
+ const reason=e=>e?.code==='weak_password'?'كلمة المرور الجديدة ضعيفة أو معروفة؛ اختر غيرها':e?.code==='same_password'?'الكلمة الجديدة هي الحالية نفسها':e?.code==='insufficient_aal'?'أكمل التحقق بخطوتين أولًا':e?.code==='reauthentication_needed'?'سجّل الخروج ثم ادخل من جديد وأعد المحاولة':ffLoginError(e);
+ async function run(work){if(busy||!actor())return;busy=true;change.disabled=others.disabled=true;const who=actor(),mine=()=>who===actor();status.textContent='جارٍ التنفيذ…';let said='';try{said=await work(who,mine);}catch(e){said=reason(e);}finally{busy=false;change.disabled=others.disabled=false;}if(mine())status.textContent=said;}
+ change.onclick=()=>{
+  const wrong=!current.value?'اكتب كلمة المرور الحالية.':[...next.value].length<10||!/\p{L}/u.test(next.value)||!/\p{N}/u.test(next.value)?'الجديدة: 10 أحرف على الأقل، فيها حروف وأرقام.':new TextEncoder().encode(next.value).length>72?'كلمة المرور الجديدة طويلة جدًا.':next.value===current.value?'الكلمة الجديدة هي الحالية نفسها.':next.value!==again.value?'الكلمتان الجديدتان غير متطابقتين.':'';
+  if(wrong){status.textContent=wrong;return;}
+  void run(async(who,mine)=>{
+   const old=current.value,fresh=next.value,account=await client.auth.getUser();if(account.error)throw account.error;const u=account.data.user;if(!mine()||u?.id!==who)return '';
+   // The current password is checked in a session of its own, which is closed at once and never stored.
+   const check=window.supabase.createClient(window.FF_CONFIG.url,window.FF_CONFIG.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'ff360-password-check'}});
+   const tried=await check.auth.signInWithPassword({...(u.email?{email:u.email}:{phone:'+'+String(u.phone).replace(/^\+/,'')}),password:old});
+   if(tried.error)return tried.error.code==='invalid_credentials'?'كلمة المرور الحالية غير صحيحة.':reason(tried.error);
+   await check.auth.signOut({scope:'local'}).catch(()=>{});if(!mine()||tried.data.user?.id!==who)return '';
+   const {error}=await client.auth.updateUser({password:fresh,current_password:old});if(error)throw error;if(!mine())return '';clear();
+   const rest=await client.auth.signOut({scope:'others'}).catch(e=>({error:e}));
+   return rest.error?'تغيّرت كلمة المرور. تعذر الخروج من الأجهزة الأخرى؛ أعد المحاولة من الزر أدناه.':'تغيّرت كلمة المرور، وخرج حسابك من الأجهزة الأخرى.';
+  });
+ };
+ others.onclick=()=>{if(!window.confirm('سيخرج حسابك من كل جهاز آخر، ويبقى هذا الجهاز. هل تتابع؟'))return;void run(async()=>{const {error}=await client.auth.signOut({scope:'others'});if(error)throw error;return 'خرج حسابك من الأجهزة الأخرى.';});};
+ function sync(){const who=actor();box.hidden=!who;if(who!==owner){owner=who;clear();status.textContent='';}}
+ function start(){const list=document.querySelector('.ffx-pref-scroll');if(!list)return;list.append(box);document.getElementById('ffx-pref-close')?.addEventListener('click',()=>{if(!busy)clear();});
+  new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['data-access']});window.addEventListener('ff-luxe-session-reset',()=>setTimeout(sync));window.addEventListener('ff-assembly-snapshot-success',()=>setTimeout(sync));sync();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
 <script id="ff360-screen-awake">
 // F12: a kitchen, assembly or cashier screen rings only while it is in sight, so it must not go dark by itself.
 (()=>{

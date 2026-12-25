@@ -15,6 +15,7 @@ on:
       - 'qa/ff360-daily-screens-ui.py'
       - 'qa/ff360-approvals-ui.py'
       - 'qa/ff360-unsaved-text-ui.py'
+      - 'qa/ff360-my-account-ui.py'
       - '.github/workflows/ff360-offline-queue-qa.yml'
   push:
     branches: [main]
@@ -32,6 +33,7 @@ on:
       - 'qa/ff360-daily-screens-ui.py'
       - 'qa/ff360-approvals-ui.py'
       - 'qa/ff360-unsaved-text-ui.py'
+      - 'qa/ff360-my-account-ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -78,3 +80,5 @@ jobs:
         run: python qa/ff360-approvals-ui.py
       - name: Typed text that was not saved is not lost without asking
         run: python qa/ff360-unsaved-text-ui.py
+      - name: Own password and other devices
+        run: python qa/ff360-my-account-ui.py
