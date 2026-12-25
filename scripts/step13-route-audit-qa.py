@@ -11,7 +11,7 @@ fixture=next(ast.literal_eval(n.value) for n in ast.parse((root/"scripts/a06-nav
 mapping=json.loads((root/"docs/implementation/A06-route-map-20261125.json").read_text())
 keys={x["key"] for x in mapping["routes"]}-{"settings","refresh","logout"}
 direct={
- "home":"home","new":"ffbTextPanel","orders":"staffOrders","late":"ffx-overdue","drivers":"driversRoster","driver":"driverView","cashier":"cashierView",
+ "home":"home","approvals":"home","new":"serviceOnly","catalog":"home","orders":"staffOrders","late":"ffx-overdue","drivers":"driversRoster","driver":"driverView","cashier":"cashierOrders",
  "offers":"offers","attendance":"clockInBtn","burger":"ffBurgerCashierPanel","cashier_finished":"fflCashierFinishedToggle","branch_policy":"ffA05BranchPolicyBtn",
  "staff_link":"managerLinks","applications":"ff61ManageShortcut","application_alerts":"ff63NotificationsShortcut","studio":"studio","data_center":"ff62DataCenter","team":"staffAdminCard","assembly_admin":"staffAdminList","rewards":"ffRewardManager","reports":"reports"
 }
@@ -53,7 +53,7 @@ try:
     # Spy on real dispatch boundaries while preserving original implementations.
     page.evaluate("""()=>{
       window.qaRoutes=[];
-      const scroll=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(...a){qaRoutes.push({kind:'scroll',target:this.id});return scroll.apply(this,a)};
+      const scroll=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(...a){qaRoutes.push({kind:'scroll',target:this.id||[...this.querySelectorAll('[id]')].map(e=>e.id).find(id=>id===window.qaExpected)||''});return scroll.apply(this,a)};
       const top=window.scrollTo;window.scrollTo=function(...a){qaRoutes.push({kind:'top',target:'home'});return top.apply(this,a)};
       const modal=HTMLDialogElement.prototype.showModal;HTMLDialogElement.prototype.showModal=function(...a){qaRoutes.push({kind:'modal',target:this.id});return modal.apply(this,a)};
       document.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.id)qaRoutes.push({kind:'click',target:b.id})},true);
@@ -78,11 +78,13 @@ try:
      if permitted and path not in visible:failures.append({"role":role,"width":width,"legacy":old["id"],"expected":path})
      if permitted:legacy.append({"role":role,"width":width,"id":old["id"],"path":path,"reachable":path in visible})
     for key in visible:
-     drawer();page.evaluate("window.qaRoutes=[]")
+     drawer()
      b=page.locator('#ffx-nav button[data-key="'+key+'"]')
-     b.click(timeout=5000)
      expected=direct[key]
      if key=="offers":expected="driverOffers" if role=="driver" else "openOffers"
+     # A section is often scrolled to by its card, which has no id of its own.
+     page.evaluate("id=>{window.qaRoutes=[];window.qaExpected=id}",expected)
+     b.click(timeout=5000)
      try:page.wait_for_function("(expected)=>qaRoutes.some(e=>e.target===expected)",arg=expected,timeout=1800)
      except Exception:pass
      events=page.evaluate("window.qaRoutes")

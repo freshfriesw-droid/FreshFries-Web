@@ -3764,7 +3764,7 @@ const groups=[
  {key:'system',title:'النظام',items:[['شاشة تحكم المدير العام','grid','studio'],['إدارة البيانات والتصفير','folder','data_center'],['أمان النظام','shield','security'],['تدقيق سلامة البيانات','check','integrity'],['عزل الفروع','shield','access'],['جاهزية الإطلاق','check','readiness'],['الاختبار الشامل','check','qa'],['تشخيص النسخة','settings','diagnostics']]}
 ];
 const targets={catalog:'ff51CatalogBtn',customers:'ff51CustomersBtn',archive:'ff51ArchiveBtn',ratings:'ff51RatingsBtn',changes:'ff50ChangesBtn',reservations:'ff49ReservationsBtn',transfer:'ff49TransferBtn',routes:'ff52RoutesBtn',reports:'ff40ReportsBtn',settlements:'ff42SettlementsBtn',messages:'ff39InboxBtn',cases:'ff41CasesBtn',security:'ff43SecurityBtn',integrity:'ff44IntegrityBtn',access:'ff45AccessBtn',readiness:'ff46ReadinessBtn',qa:'ff47QABtn',diagnostics:'ff48DiagnosticsBtn'};
-const roleAllowed=(key)=>{const role=typeof data!=='undefined'&&data?.role||'';if(!role)return false;if(['home','settings'].includes(key))return true;if(key==='reports')return !['customer_service','supervisor'].includes(role)||canAction('view_reports');if(key==='offers')return ['manager','customer_service','supervisor','driver'].includes(role);if(key==='attendance')return role==='driver';if(['burger','cashier_finished'].includes(key))return role==='cashier';if(key==='branch_policy')return ['manager','customer_service','cashier','supervisor'].includes(role);if(key==='staff_link')return role==='manager'&&!$x('managerLinks')?.hidden;if(key==='applications'||key==='application_alerts'){const el=$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut');return !!el&&!el.hidden&&!el.classList.contains('hidden')}if(key==='new')return ['manager','customer_service'].includes(role)&&(typeof canAction==='function'?canAction('create_order'):true);if(['orders','drivers'].includes(key))return ['manager','customer_service','supervisor'].includes(role);if(key==='driver')return role==='driver';if(key==='cashier')return role==='cashier';if(key==='studio'||key==='team'||key==='assembly_admin'||key==='data_center'||key==='rewards')return role==='manager';if(key==='late')return !!($x('ff40AlertsBtn')&&!$x('ff40AlertsBtn').classList.contains('hidden'));
+const roleAllowed=(key)=>{const role=typeof data!=='undefined'&&data?.role||'';if(!role)return false;if(['home','settings'].includes(key))return true;if(key==='reports')return !['customer_service','supervisor'].includes(role)||canAction('view_reports');if(key==='offers')return ['manager','customer_service','supervisor','driver'].includes(role);if(key==='attendance')return role==='driver';if(['burger','cashier_finished'].includes(key))return role==='cashier';if(key==='branch_policy')return ['manager','customer_service','cashier','supervisor'].includes(role);if(key==='staff_link')return role==='manager'&&!$x('managerLinks')?.hidden;if(key==='applications'||key==='application_alerts'){const el=$x(key==='applications'?'ff61ManageShortcut':'ff63NotificationsShortcut');return !!el&&!el.hidden&&!el.classList.contains('hidden')}if(key==='new')return ['manager','customer_service'].includes(role)&&(typeof canAction==='function'?canAction('create_order'):true);if(['orders','drivers'].includes(key))return ['manager','customer_service','supervisor'].includes(role);if(key==='driver')return role==='driver';if(key==='cashier')return role==='cashier';if(key==='approvals'||key==='studio'||key==='team'||key==='assembly_admin'||key==='data_center'||key==='rewards')return role==='manager';if(key==='late')return !!($x('ff40AlertsBtn')&&!$x('ff40AlertsBtn').classList.contains('hidden'));
  const target=$x(targets[key]);return !!(target&&!target.classList.contains('hidden')&&!target.hidden)};
 const oldHeader=doc.querySelector('.head');
 const sidebar=S('aside',{id:'ffx-sidebar','aria-label':'القائمة الرئيسية'});sidebar.inert=true;sidebar.setAttribute('aria-hidden','true');
@@ -4246,14 +4246,14 @@ const MODULES=Object.freeze([
  ['digital_management','الإدارة الرقمية والتسويق','star',['customers','rewards']],
  ['reports','التقارير والرقابة','report',['reports','archive','ratings']],
  ['integration','التكاملات والمزامنة','refresh',['diagnostics']],
- ['governance','الإدارة والحوكمة','shield',['branch_policy','studio','security','integrity','access','readiness','qa','data_center','settings']]
+ ['governance','الإدارة والحوكمة','shield',['approvals','branch_policy','studio','security','integrity','access','readiness','qa','data_center','settings']]
 ].map(Object.freeze));
-const labels=new Map(groups.flatMap(g=>g.items).map(([label,ic,key])=>[key,[label,ic]]));labels.set('operations_overview',['لوحة التشغيل الحالية','home']);labels.set('settings',['إعدادات النظام','settings']);
+const labels=new Map(groups.flatMap(g=>g.items).map(([label,ic,key])=>[key,[label,ic]]));labels.set('operations_overview',['لوحة التشغيل الحالية','home']);labels.set('settings',['إعدادات النظام','settings']);labels.set('approvals',['الاعتمادات المعلقة','check']);
 const routeModule=new Map(MODULES.flatMap(m=>m[3].map(k=>[k,m[0]])));
 const legacyNavigate=navigate;
 // Side menu by daily subject; a function added to a module and not listed here still appears, under the system tools.
 const managerMenu=[
- ['home','الإدارة',['home','studio','reports']],
+ ['home','الإدارة',['home','approvals','studio','reports']],
  ['orders','الطلبات',['orders','late','new','changes','reservations','archive']],
  ['delivery','التوصيل',['drivers','offers','transfer','settlements','routes','assembly_admin']],
  ['clients','العملاء',['customers','cases','messages','ratings','rewards']],
@@ -5320,9 +5320,11 @@ function mark(e){if(!e||!main.contains(e))return;for(let n=e;n&&n!==main;n=n.par
 const sectionIds={reports:['ff76Center','ff40ReportsPanel'],catalog:['ff51CatalogPanel'],customers:['ff51CustomersPanel'],archive:['ff51ArchivePanel'],ratings:['ff51RatingsPanel'],changes:['ff50ChangesPanel'],reservations:['ff49ReservationsPanel','ff52LatePanel'],transfer:['ff49TransferPanel'],routes:['ff52RoutesPanel'],settlements:['ff42Panel'],messages:['ff39Panel'],cases:['ff41Panel'],security:['ff43SecurityPanel'],integrity:['ff44IntegrityPanel'],access:['ff45AccessPanel'],readiness:['ff46ReadinessPanel'],qa:['ff47QAPanel'],diagnostics:['ff48DiagnosticsPanel'],branch_policy:['ffA05BranchCard'],new:['serviceOnly','ffbTextPanel'],orders:['staffOrders','orderSearch','ff49ManualPanel','ff52LatePanel','ff50ChangesPanel','ff49TransferPanel','ff40AlertsPanel'],drivers:['driversRoster'],offers:['openOffers'],late:['ffx-dashboard','ff40AlertsPanel'],team:['staffAdminCard'],assembly_admin:['staffAdminCard'],staff_link:['managerLinks'],rewards:['ffRewardManager'],cashier:['cashierView'],cashier_finished:['cashierView'],burger:['cashierView'],attendance:['driverView'],operations_overview:['ffx-dashboard','metrics','ff40AlertsPanel','staffOrders','orderSearch','driversRoster','openOffers','ff49ManualPanel','ff52LatePanel','ff50ChangesPanel','ff49TransferPanel']};
 function scope(){clearScope();if(!actor)return;main.dataset.ff360View=view==='route'?'route':'directory';if(view==='route')for(const id of sectionIds[currentRoute]||[])mark($x(id));}
 function guard(){const id=identity();if(!id||actor!==id){sync();return false}return true;}
-function showHome(){if(!guard())return;view='home';currentModule=currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
-function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;view='module';currentModule=key;currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);}
-function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'){window.scrollTo(0,0);return}legacyNavigate(key);}
+// Center pages do not pass through the older navigation, so they mark their own entry in the menu.
+function markMenu(key){activeKey=key;markActive();}
+function showHome(){if(!guard())return;markMenu('home');view='home';currentModule=currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);home.querySelector('h1')?.focus({preventScroll:true});}
+function showModule(key){if(!guard()||!MODULES.some(m=>m[0]===key))return;markMenu(key==='digital_menu'?'catalog':'home');view='module';currentModule=key;currentRoute=null;signature='';recordCenterView();scope();render();closeNav();window.scrollTo(0,0);}
+function showRoute(key){if(!guard()||!routeModule.has(key)||!permitted(key))return;if(key==='settings'){legacyNavigate(key);return;}if(key==='catalog'){showModule('digital_menu');return;}view='route';currentModule=routeModule.get(key);currentRoute=key;signature='';recordCenterView();scope();render();closeNav();if(key==='operations_overview'||key==='approvals'){markMenu(key==='approvals'?key:'home');window.scrollTo(0,0);return}legacyNavigate(key);}
 
 // F7: existing manager-only engine; no gate activation or commercial posting.
 const ff360FinancialPending=new Map();
@@ -7458,6 +7460,35 @@ function branchPicker(){
  return pick;
 }
 const WAITING=[['late','الطلبات المتأخرة'],['orders','طلبات بلا موصل'],['changes','تعديلات الطلبات'],['cases','الشكاوى والتظلمات'],['applications','طلبات الانضمام']];
+// What waits for a decision, gathered from the lists that already exist. It reads only; each decision stays on its own screen.
+function appendApprovals(body){
+ const owner=actor,epoch=navEpoch,current=ff360OperationalContext(),root=create('section',''),status=create('p','ff360-muted'),lists=create('div','ff360-grid');let ticket=0;
+ const alive=n=>n===ticket&&root.isConnected&&current()&&identity()===owner&&actor===owner&&navEpoch===epoch;
+ const orderOf=id=>(data?.orders||[]).find(o=>o.id===id),orderName=id=>'طلب #'+(orderOf(id)?.number||String(id).slice(0,8)),branch=id=>id?branchName(id):'';
+ const byAge=rows=>rows.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)),listed=x=>{if(!Array.isArray(x))throw Error('contract');return x};
+ const stage={requested:'بانتظار موافقة الكاشير',approved:'بانتظار اعتماد خدمة العملاء',service_confirmed:'بانتظار تعديل الفاتورة'};
+ const sources=[
+  ['changes','تعديلات الطلبات',async()=>{const all=listed(await rpc('ff50_visible_order_changes',{p_limit:100})),rows=all.filter(c=>Object.hasOwn(stage,c.status)).map(c=>({title:orderName(c.order_id),place:branch(orderOf(c.order_id)?.branch_id),text:stage[c.status]+' · السبب: '+(c.reason||'—')+(Number.isFinite(c.new_total-c.old_total)?' · فرق الأصناف: '+amount(c.new_total-c.old_total)+' ريال':''),at:c.requested_at}));return {rows,count:rows.length,atLeast:all.length>=100}}],
+  ['transfer','نقل الطلب بين الموصلين',async()=>{const all=listed(await rpc('ff49_visible_transfers'));return {rows:all.map(t=>({title:orderName(t.order_id),place:branch(orderOf(t.order_id)?.branch_id),text:'من '+driverName(t.original_driver_id)+' إلى '+driverName(t.new_driver_id)+' · السبب: '+(t.reason||'—'),at:t.requested_at})),count:all.length,atLeast:all.length>=50}}],
+  ['cases','الشكاوى والتظلمات',async()=>{const [open,review]=await Promise.all(['open','in_review'].map(s=>rpc('ff41_case_list',{p_status:s,p_kind:null,p_limit:100})));const rows=[...listed(open?.items),...listed(review?.items)],count=open.open_count+review.review_count;if(!safeCount(count))throw Error('contract');
+   return {rows:rows.map(c=>({title:c.subject,place:branch(c.branch_id),text:(c.status==='open'?'جديدة':'تحت المراجعة')+(c.priority==='high'?' · عاجلة':'')+(c.order_number?' · طلب #'+c.order_number:''),at:c.created_at})),count,partial:rows.length<count}}],
+  ['applications','طلبات الانضمام',async()=>{const badge=$x('ff61PendingBadge'),count=badge&&'read' in badge.dataset?Number(badge.textContent):NaN;if(!safeCount(count))throw Error('contract');return {rows:[],count}}]
+ ].filter(([key])=>permitted(key));
+ const read=async()=>{
+  if(!guard())return;const n=++ticket;refresh.disabled=true;status.textContent='جاري القراءة…';
+  const boxes=sources.map(([key,name])=>{const box=create('article','ff360-module'),head=create('h2','',name),number=create('strong','','…'),rows=create('div','');box.dataset.ff360Approvals=key;number.style.marginInlineStart='8px';head.append(number);box.append(head,rows);const open=btn('فتح للقرار',()=>showRoute(key));open.style.marginTop='8px';box.append(open);return {box,number,rows}});
+  lists.replaceChildren(...boxes.map(b=>b.box));let total=0,failed=0,more=false;
+  await Promise.all(sources.map(async([key,,load],i)=>{const {number,rows}=boxes[i];
+   try{const got=await load();if(!alive(n))return;number.textContent=got.count+(got.atLeast?'+':'');total+=got.count;more||=!!got.atLeast;
+    if(!got.count&&!got.atLeast)rows.append(create('p','ff360-muted','لا شيء معلق.'));
+    for(const x of byAge(got.rows).slice(0,20)){const row=create('div','');row.dataset.ff360ApprovalRow='';row.style.cssText='border-top:1px solid currentColor;padding:8px 0;overflow-wrap:anywhere';row.append(create('b','',x.title+(x.place?' · '+x.place:'')),create('p','ff360-muted',x.text),create('p','ff360-muted','سُجل في: '+time(x.at)));rows.append(row)}
+    if(got.rows.length>20||got.partial||got.atLeast)rows.append(create('p','ff360-muted','القائمة هنا مختصرة؛ افتح الشاشة لعرض الباقي.'));
+   }catch{if(!alive(n))return;failed++;number.textContent='—';rows.append(create('p','ff360-notice','تعذر قراءة هذه القائمة؛ لا يعني ذلك أنها فارغة.'))}}));
+  if(!alive(n))return;refresh.disabled=false;status.textContent=(failed?'المجموع غير مكتمل: ':'المجموع: ')+total+(more?' على الأقل':'')+' · كل الفروع · آخر قراءة '+time(new Date().toISOString());
+ };
+ const refresh=btn('تحديث',()=>void read());status.setAttribute('role','status');status.dataset.ff360ApprovalsStatus='';lists.style.gridTemplateColumns='repeat(auto-fit,minmax(min(100%,300px),1fr))';
+ root.append(create('p','ff360-muted','تجمع هذه الصفحة ما ينتظر قرارًا، الأقدم أولًا. القرار نفسه يتم في شاشته.'),refresh,status,lists);body.append(root);void read();
+}
 function waitingToday(){
  const box=create('section','ff360-waiting');box.append(create('h2','','ما ينتظرني اليوم'));const row=create('div','ff360-actions');box.append(row);
  for(const [key,label] of WAITING){if(!permitted(key))continue;const b=btn('',()=>showRoute(key));b.dataset.ff360Waiting=key;b.append(create('span','',label),create('b',''));row.append(b)}
@@ -7472,7 +7503,7 @@ function paintHomeTop(){
 }
 function render(){if(!actor){home.hidden=true;back.hidden=true;return}const allowed=MODULES.flatMap(m=>m[3].filter(permitted));const sig=JSON.stringify([actor,view,currentModule,currentRoute,allowed,doc.body.classList.contains('ffx-dark')]);if(sig===signature)return;signature=sig;home.hidden=false;back.hidden=view==='home';home.dataset.theme=doc.body.classList.contains('ffx-dark')?'dark':'light';home.replaceChildren();const body=create('div','ff360-body');home.append(body);
  if(view==='home'){const title=create('h1','','مركز القيادة المؤسسي');title.tabIndex=-1;const top=create('div','ff360-toolbar');top.append(title,branchPicker());const modulesAt=create('div','ff360-home-modules');body.append(top,waitingToday(),modulesAt,create('h2','','مؤشرات اليوم'));const kpis=create('div','ff360-kpis');for(const [metric,label,route] of FF360_METRICS){const k=create('article','ff360-kpi');k.dataset.ff360LiveMetric=metric;const name=create('span','ff360-muted',label);name.dataset.ff360MetricLabel='';k.append(name,create('strong','ff360-value','—'),create('small','ff360-muted','بانتظار البيانات'));if(permitted(route))k.append(btn('عرض التفاصيل',()=>showRoute(route)));kpis.append(k)}const liveStatus=create('p','ff360-muted','بانتظار البيانات');liveStatus.dataset.ff360LiveStatus='';liveStatus.setAttribute('role','status');const refreshCenter=btn('تحديث المؤشرات',()=>{if(guard())void refreshDailyKpi(true)});body.append(kpis,liveStatus,refreshCenter);const comparison=create('section','ff360-module');comparison.dataset.ff360BranchComparison='';body.append(comparison);const search=create('input','ff360-search');search.type='search';search.placeholder='ابحث عن وحدة أو وظيفة';search.setAttribute('aria-label','البحث عن وحدة أو وظيفة أو طلب');search.dataset.ff360Search='';search.placeholder='ابحث عن وحدة أو وظيفة أو طلب';modulesAt.append(search);const orderResults=create('div','ff360-grid');orderResults.dataset.ff360OrderResults='';orderResults.hidden=true;modulesAt.append(orderResults);const grid=create('div','ff360-grid');modulesAt.append(grid);const norm=centerNorm;const fill=()=>{if(!guard())return;grid.replaceChildren();for(const [key,title,ic,routes] of MODULES){const names=routes.map(k=>labels.get(k)?.[0]||k).join(' '),catalogTitle=centerRead()?.modules.find(x=>x.module_key===key)?.title_ar||'';if(!norm(title+' '+catalogTitle+' '+names).includes(norm(search.value)))continue;const c=btn('',()=>showModule(key),'ff360-module ff360-module-link');c.dataset.module=key;const symbol=create('span','ff360-symbol');symbol.innerHTML=icon(ic);c.append(symbol,create('h3','',title),create('span','ff360-state',routes.some(permitted)?'وظائف قائمة':'قيد التطوير'));grid.append(c)}if(!grid.children.length)grid.append(create('p','ff360-muted','لا توجد نتائج'));};search.oninput=()=>{fill();paintCenterSearch(centerRead())};fill();return;}
- const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
+ const m=MODULES.find(m=>m[0]===currentModule);if(!m)return;const crumb=create('div','ff360-toolbar');crumb.append(btn('الرئيسية',showHome));if(view==='route')crumb.append(btn(m[1],()=>showModule(m[0])));body.append(crumb,create('h1','',view==='route'?(labels.get(currentRoute)?.[0]||m[1]):m[1]));if(view==='route'&&currentRoute==='approvals'){appendApprovals(body);return;}if(view==='route'){body.append(create('p','ff360-muted','الوظيفة الحالية من النظام القائم.'));return;}
  const grid=create('div','ff360-grid');body.append(grid);for(const k of m[3]){const label=labels.get(k)?.[0]||k;const b=btn(label,()=>showRoute(k),'ff360-module ff360-module-link');b.dataset.route=k;b.disabled=!permitted(k);if(b.disabled)b.append(create('span','ff360-state','غير متاح لحسابك أو لم يُفعّل بعد'));grid.append(b)}if(!m[3].length)body.append(create('p','ff360-notice','هذه الوحدة قيد التطوير، وأقسامها الجاهزة أدناه. الترحيل والتشغيل التجاري مغلقان.'));
  // A long page: its own headings, read when the list is opened because some sections arrive later.
  const jump=create('details','ff360-module'),jumpTo=create('div','ff360-actions'),jumpName=create('summary','','الانتقال إلى قسم في هذه الصفحة');jump.dataset.ff360Sections='';jumpName.style.cssText='min-height:44px;display:flex;align-items:center;cursor:pointer';jump.append(jumpName,jumpTo);body.append(jump);
@@ -8972,7 +9003,7 @@ function ff61ClearPrivate(){
  currentPage=0;totalRows=0;loading=false;
  manageButton.hidden=true;notifyButton.hidden=true;pendingBtn.hidden=true;
  historyBtn.hidden=true;delegateBtn.hidden=true;notifyTabBtn.hidden=true;
- badge.textContent='0';notifyBadge.textContent='0';info.textContent='';
+ badge.textContent='0';delete badge.dataset.read;notifyBadge.textContent='0';info.textContent='';
  clear(content);if(dialog.open)dialog.close();
 }
 window.addEventListener('ff-luxe-session-reset',ff61ClearPrivate);
@@ -9200,14 +9231,14 @@ async function refreshBadge(){
  try{
   const r=await request('alerts',{},true);
   if(!current())return;
-  badge.textContent=String(r.pending_count||0);
+  badge.textContent=String(r.pending_count||0);badge.dataset.read='';
   const ids=new Set(r.ids||[]);
   if(previousPendingIds!==null){const newer=[...ids].filter(id=>!previousPendingIds.has(id));
    if(newer.length){toast('📨 وصل '+newer.length+' طلب انضمام جديد');
     if(typeof sound==='function')try{sound('notification')}catch{}}
   }
   previousPendingIds=ids;
- }catch(err){/* Avoid exposing errors in a noisy background poll. */}
+ }catch(err){/* Avoid exposing errors in a noisy background poll. */if(current())delete badge.dataset.read}
 }
 async function refreshAccess(){
  const id=getActor(),viewer=ff61Viewer();
@@ -9230,7 +9261,7 @@ async function refreshAccess(){
   historyBtn.hidden=!permitted.view;
   delegateBtn.hidden=!(permitted.view&&data?.role==='manager');
   notifyTabBtn.hidden=!permitted.notify;
-  if(!permitted.notify){ff61BadgeToken++;notifyBadge.textContent='0';badge.textContent='0';previousPendingIds=null}
+  if(!permitted.notify){ff61BadgeToken++;notifyBadge.textContent='0';badge.textContent='0';delete badge.dataset.read;previousPendingIds=null}
   if(dialog.open && ((currentTab==='notifications'&&!permitted.notify)||
       (currentTab!=='notifications'&&!permitted.view))) {
    viewToken++;cached=[];clear(content);dialog.close();info.textContent='';
