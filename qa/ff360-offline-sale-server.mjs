@@ -9,7 +9,7 @@ export const NOTES = ['بصل مشوي', 'بدون بصل'];
 export function catalog(now = Date.now()) {
   const options = {};
   for (let i = 1; i <= 26; i++) options['m' + i] = { sku: 'QA-MN-' + i, name: 'QA ' + i, price: 500 + i * 50, available: i !== 26, requiresMeal: false };
-  for (let i = 1; i <= 3; i++) options['b' + i] = { sku: 'QA-BG-' + i, name: 'QA burger ' + i, price: 1500 + i, available: true, requiresMeal: false };
+  for (let i = 1; i <= 3; i++) options['b' + i] = { sku: 'FF-BG-00' + i, name: 'QA burger ' + i, price: 1500 + i, available: true, requiresMeal: false };
   options.a1 = { sku: 'QA-ADD-1', name: 'QA addition', price: 300, available: true, requiresMeal: true, linkAddonIds: ['cheese'] };
   const rows = Object.entries(options).map(([k, o]) => ({ id: 'row-' + k, name: o.name, price: String(o.price), active: true, ff360_sku: o.sku, ff360_options: [k] }));
   return { catalog: { version: 'V14', serverNow: new Date(now).toISOString(), options, rules: {}, addonSkus: { cheese: 'QA-ADD-1' }, onionOptions: NOTES }, rows };
