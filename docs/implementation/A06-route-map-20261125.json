@@ -16,6 +16,19 @@
       ]
     },
     {
+      "group": "الإدارة",
+      "label": "الاعتمادات المعلقة",
+      "key": "approvals",
+      "handler": "navigate(approvals)",
+      "target": "window.scrollTo",
+      "visibility": "manager",
+      "branch": "Authorized snapshot / guarded RPC; no new permission from UI",
+      "alternative": [
+        "sidebar search (when permitted)",
+        "governance module"
+      ]
+    },
+    {
       "group": "الرئيسية",
       "label": "طلب جديد",
       "key": "new",

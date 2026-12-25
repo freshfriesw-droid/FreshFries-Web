@@ -64,6 +64,8 @@ with sync_playwright() as pw:
         approvals(page)
         shell = page.locator('#ff360-primary')
         ck(f'{width} the page opens from the menu', shell.locator('h1').inner_text() == 'الاعتمادات المعلقة')
+        marked = lambda: page.locator('#ffx-nav [aria-current]').evaluate_all('l=>l.map(e=>e.dataset.key)')
+        ck(f'{width} the menu marks the page', marked() == ['approvals'], marked())
         ck(f'{width} order changes: only the waiting ones', box(page, 'changes').locator('strong').inner_text() == '2')
         rows = box(page, 'changes').locator('[data-ff360-approval-row]').all_inner_texts()
         ck(f'{width} oldest first', len(rows) == 2 and 'سبب old' in rows[0] and 'سبب new' in rows[1], rows)
@@ -82,6 +84,9 @@ with sync_playwright() as pw:
         page.go_back()
         page.wait_for_timeout(400)
         ck(f'{width} back returns to the page', shell.locator('h1').inner_text() == 'الاعتمادات المعلقة')
+        page.locator('#ff360-home-button').click()
+        page.wait_for_timeout(200)
+        ck(f'{width} the menu marks home after leaving', marked() == ['home'], marked())
         ck(f'{width} no page error', not page.errors, page.errors)
         page.close()
 
